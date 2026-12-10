@@ -1,6 +1,5 @@
 import mongoose from "mongoose";
 
-// ১. লগইন Refresh Token সেশন (মাল্টি-ডিভাইস সাপোর্ট + লগআউট/রিভোক)
 const authSessionSchema = new mongoose.Schema(
     {
         userId: {
@@ -14,6 +13,15 @@ const authSessionSchema = new mongoose.Schema(
             required: true,
             unique: true,
             select: false
+        },
+        platform: {
+            type: String,
+            enum: ["WEB", "ANDROID_APP", "PWA"],
+            default: "WEB"
+        },
+        fcmToken: {
+            type: String,
+            default: null // ভবিষ্যতে Android Push Notification-এর জন্য
         },
         userAgent: {
             type: String,
@@ -37,7 +45,6 @@ const authSessionSchema = new mongoose.Schema(
 
 authSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
 
-// ২. Hosted OTP Verify চলাকালীন টেম্পোরারি রেজিস্ট্রেশন / ফরগট-পাসওয়ার্ড ডেটা
 const pendingAuthSchema = new mongoose.Schema(
     {
         email: {

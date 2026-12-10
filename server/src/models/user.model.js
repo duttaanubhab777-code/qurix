@@ -100,10 +100,9 @@ const userSchema = new mongoose.Schema(
             type: String,
             default: null
         },
-        classLevel: {
-            type: String,
-            trim: true,
-            default: null
+        classLevels: {
+            type: [String],
+            default: [] // যেমন ["12"], ["11", "12"], বা []
         },
         targetExamIds: [
             {
@@ -111,15 +110,20 @@ const userSchema = new mongoose.Schema(
                 ref: "Exam"
             }
         ],
+
+        // ৩টা লিডারবোর্ডের (Total, Academic, Non-Academic) পয়েন্ট ও স্ট্রিক
         gamification: {
             totalPoints: { type: Number, default: 0, min: 0 },
+            academicPoints: { type: Number, default: 0, min: 0 },
+            nonAcademicPoints: { type: Number, default: 0, min: 0 },
             weeklyPoints: { type: Number, default: 0, min: 0 },
             level: { type: Number, default: 1, min: 1 },
             currentStreak: { type: Number, default: 0, min: 0 },
             longestStreak: { type: Number, default: 0, min: 0 },
             lastActivityDate: { type: Date, default: null }
         },
-        // শেষ ২০টি লগইন IP (auth.service.js থেকে $slice: -20 দিয়ে আপডেট হবে)
+
+        // শেষ ২০টি লগইন IP ও IST সময় (auth.service.js থেকে $slice: -20 দিয়ে আপডেট হবে)
         loginHistory: {
             type: [loginHistorySchema],
             default: [],
@@ -129,9 +133,13 @@ const userSchema = new mongoose.Schema(
     { timestamps: true }
 );
 
+// লিডারবোর্ড ইনডেক্সগুলো
 userSchema.index({ "gamification.totalPoints": -1 });
+userSchema.index({ "gamification.academicPoints": -1 });
+userSchema.index({ "gamification.nonAcademicPoints": -1 });
 userSchema.index({ "gamification.weeklyPoints": -1 });
 
+// পাসওয়ার্ড হ্যাশ (আগে থেকেই bcrypt হ্যাশ থাকলে ডাবল-হ্যাশ স্কিপ করবে)
 userSchema.pre("save", async function () {
     if (!this.isModified("passwordHash")) return;
     if (/^\$2[aby]\$\d{2}\$/.test(this.passwordHash)) return;
