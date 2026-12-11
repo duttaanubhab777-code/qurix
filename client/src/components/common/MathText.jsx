@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import katex from "katex";
+import { convertNaturalMathToLatex } from "../../utils/mathAutoConvert.js";
 
 const escapeHtml = (str = "") =>
   String(str)
@@ -20,13 +21,10 @@ const katexRender = (formula, displayMode = false, fallback = "") => {
   }
 };
 
-/**
- * Plain text অংশে $...$ ছাড়া লেখা সাধারণ LaTeX/Math টোকেন (যেমন E_1, E_n, 1^2, n^2, \frac{1}{2}, \sqrt{x}) অটো-রেন্ডার করে।
- */
-const renderPlainWithAutoMath = (plain = "") => {
+const renderPlainWithBareLatex = (plain = "") => {
   if (!plain) return "";
   const autoMathRe =
-    /(\\(?:frac|sqrt|sum|int|lim|alpha|beta|gamma|delta|theta|lambda|mu|pi|omega|pm|times|cdot|leq|geq|neq|approx|infty)(?:\{[^{}]*\})*|\b[A-Za-z0-9]+(?:_(?:\{[^{}]+\}|[A-Za-z0-9]+)|\^(?:\{[^{}]+\}|[A-Za-z0-9+-]+))+\b)/g;
+    /(\\(?:frac|sqrt|sum|int|lim|alpha|beta|gamma|delta|theta|lambda|mu|pi|omega|pm|times|cdot|leq|geq|neq|approx|infty)(?:\{[^{}]*\})*)/g;
 
   let last = 0;
   let out = "";
@@ -46,10 +44,13 @@ const renderPlainWithAutoMath = (plain = "") => {
   return out;
 };
 
-const renderSegment = (text = "") => {
-  if (!text) return "";
+const renderSegment = (rawText = "") => {
+  if (!rawText) return "";
 
-  // Supports $$...$$, \[...\], $...$, \(...\) + bare LaTeX auto-detection
+  // Auto-convert natural math (a/b, x^2, x², H₂O, sqrt(x), π, <=, etc.) into $...$
+  const text = convertNaturalMathToLatex(rawText);
+
+  // Render $$...$$, \[...\], $...$, \(...\)
   const tokenRegex =
     /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$(?!\$)[\s\S]+?\$|\\\([\s\S]+?\\\))/g;
   let lastIndex = 0;
@@ -58,7 +59,7 @@ const renderSegment = (text = "") => {
 
   while ((match = tokenRegex.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      html += renderPlainWithAutoMath(text.slice(lastIndex, match.index));
+      html += renderPlainWithBareLatex(text.slice(lastIndex, match.index));
     }
 
     const token = match[0];
@@ -82,7 +83,7 @@ const renderSegment = (text = "") => {
   }
 
   if (lastIndex < text.length) {
-    html += renderPlainWithAutoMath(text.slice(lastIndex));
+    html += renderPlainWithBareLatex(text.slice(lastIndex));
   }
 
   return html;

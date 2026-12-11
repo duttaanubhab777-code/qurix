@@ -8,6 +8,7 @@ import LoginPage from "../pages/Login/LoginPage.jsx";
 import RegisterPage from "../pages/Register/RegisterPage.jsx";
 import ForgotPasswordPage from "../pages/ForgotPassword/ForgotPasswordPage.jsx";
 import DashboardPage from "../pages/Dashboard/DashboardPage.jsx";
+import ProfilePage from "../pages/Profile/ProfilePage.jsx";
 import PracticePage from "../pages/Practice/PracticePage.jsx";
 import QuestionBankPage from "../pages/QuestionBank/QuestionBankPage.jsx";
 import TestRunnerPage from "../pages/Test/TestRunnerPage.jsx";
@@ -26,18 +27,21 @@ export default function AppRoutes() {
 
       {/* Main App Shell */}
       <Route element={<AppLayout />}>
+        {/* Public landing & auth routes only */}
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-        <Route path="/practice" element={<PracticePage />} />
-        <Route path="/question-bank" element={<QuestionBankPage />} />
-        <Route path="/questions" element={<Navigate to="/question-bank" replace />} />
-        <Route path="/leaderboards" element={<LeaderboardPage />} />
-        <Route path="/leaderboard" element={<Navigate to="/leaderboards" replace />} />
 
+        {/* All core features require Login/Register */}
         <Route element={<ProtectedRoute />}>
           <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/practice" element={<PracticePage />} />
+          <Route path="/question-bank" element={<QuestionBankPage />} />
+          <Route path="/questions" element={<Navigate to="/question-bank" replace />} />
+          <Route path="/leaderboards" element={<LeaderboardPage />} />
+          <Route path="/leaderboard" element={<Navigate to="/leaderboards" replace />} />
+          <Route path="/profile" element={<ProfilePage />} />
           <Route path="/results" element={<ResultsListPage />} />
           <Route path="/results/:resultId" element={<ResultDetailPage />} />
         </Route>

@@ -30,4 +30,6 @@ const pendingAuthSchema = new mongoose.Schema(
 
 pendingAuthSchema.index({ email: 1, purpose: 1 }, { unique: true });
 
-export const PendingAuth = mongoose.model("PendingAuth", pendingAuthSchema);
+export const PendingAuth =
+  mongoose.models.PendingAuth ||
+  mongoose.model("PendingAuth", pendingAuthSchema);

@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { testApi } from "../../services/test.api.js";
 import { formatDuration, getErrorMessage } from "../../utils/format.js";
+import PopupSelect from "../../components/ui/PopupSelect.jsx";
 import {
   PlayIcon,
   SparklesIcon,
@@ -11,6 +12,19 @@ import {
   LayersIcon,
   AlertTriangleIcon,
 } from "../../components/ui/Icons.jsx";
+
+const DOMAIN_OPTIONS = [
+  {
+    value: "ACADEMIC",
+    label: "Academic (JEE / WBJEE / Boards)",
+    sublabel: "Syllabus-linked subjects & chapters",
+  },
+  {
+    value: "NON_ACADEMIC",
+    label: "Non-Academic (Fun Quiz / Trivia)",
+    sublabel: "General knowledge, anime, pop culture",
+  },
+];
 
 export default function PracticePage() {
   const { isAuthenticated } = useAuth();
@@ -56,6 +70,28 @@ export default function PracticePage() {
       .catch(() => setChapters([]));
   }, [subjectId]);
 
+  const subjectOptions = useMemo(
+    () =>
+      subjects.map((s) => ({
+        value: s._id,
+        label: s.name,
+        sublabel: s.code,
+      })),
+    [subjects]
+  );
+
+  const chapterOptions = useMemo(
+    () => [
+      { value: "", label: "All Chapters", sublabel: "Mix questions across full subject" },
+      ...chapters.map((c) => ({
+        value: c._id,
+        label: c.title || c.name,
+        sublabel: c.term || undefined,
+      })),
+    ],
+    [chapters]
+  );
+
   const launchGeneratedTest = async (payload, key) => {
     if (!isAuthenticated) {
       navigate("/login");
@@ -79,6 +115,10 @@ export default function PracticePage() {
 
   const handleCustomSubmit = (e) => {
     e.preventDefault();
+    if (domain === "ACADEMIC" && !subjectId) {
+      setError("Please select a subject first.");
+      return;
+    }
     const payload =
       domain === "ACADEMIC"
         ? {
@@ -104,19 +144,21 @@ export default function PracticePage() {
     <div className="space-y-6 animate-fade-up">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-[#0B1A4A]">Practice &amp; Mock Tests</h1>
-          <p className="text-sm text-slate-600">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1A4A]">
+            Practice &amp; Mock Tests
+          </h1>
+          <p className="mt-1 text-sm text-slate-600">
             Choose an official exam blueprint or build an adaptive custom test (40% Hard / 40% Medium / 20% Easy).
           </p>
         </div>
 
-        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white p-1">
+        <div className="flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
           {["EN", "BN"].map((lang) => (
             <button
               key={lang}
               type="button"
               onClick={() => setLanguage(lang)}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors ${
+              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
                 language === lang
                   ? "bg-[#0B1A4A] text-white"
                   : "text-slate-600 hover:bg-slate-100"
@@ -137,7 +179,7 @@ export default function PracticePage() {
             key={t.key}
             type="button"
             onClick={() => setTab(t.key)}
-            className={`px-4 py-2.5 text-sm font-semibold border-b-2 transition-colors ${
+            className={`px-4 py-3 text-sm font-bold border-b-2 transition-colors ${
               tab === t.key
                 ? "border-blue-600 text-blue-700"
                 : "border-transparent text-slate-500 hover:text-slate-800"
@@ -149,7 +191,7 @@ export default function PracticePage() {
       </div>
 
       {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm font-medium text-red-700">
           <AlertTriangleIcon className="w-5 h-5 shrink-0 mt-0.5" />
           <span>{error}</span>
         </div>
@@ -160,30 +202,30 @@ export default function PracticePage() {
           {blueprints.map((bp) => (
             <div
               key={bp._id}
-              className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs hover:border-blue-300 transition-all"
+              className="flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xs hover:border-blue-300 hover:shadow-md transition-all"
             >
               <div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-bold text-blue-700">
+                  <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
                     {bp.domain}
                   </span>
                   {bp.term && (
-                    <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
+                    <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
                       {bp.term}
                     </span>
                   )}
                 </div>
-                <h2 className="mt-3 text-base font-bold text-slate-900">{bp.title}</h2>
-                <div className="mt-3 flex flex-wrap gap-3 text-xs text-slate-600">
-                  <span className="inline-flex items-center gap-1">
-                    <ClockIcon className="w-3.5 h-3.5 text-slate-400" />
+                <h2 className="mt-3 text-lg font-bold text-slate-900">{bp.title}</h2>
+                <div className="mt-3 flex flex-wrap gap-3 text-sm text-slate-600">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ClockIcon className="w-4 h-4 text-slate-400" />
                     {formatDuration(bp.durationSeconds)}
                   </span>
-                  <span className="inline-flex items-center gap-1">
-                    <LayersIcon className="w-3.5 h-3.5 text-slate-400" />
+                  <span className="inline-flex items-center gap-1.5">
+                    <LayersIcon className="w-4 h-4 text-slate-400" />
                     {bp.sections?.length || 0} sections
                   </span>
-                  <span className="font-semibold text-[#0B1A4A]">
+                  <span className="font-bold text-[#0B1A4A]">
                     {bp.totalMarks} Marks
                   </span>
                 </div>
@@ -195,7 +237,7 @@ export default function PracticePage() {
                 onClick={() =>
                   launchGeneratedTest({ blueprintId: bp._id, language }, bp._id)
                 }
-                className="mt-5 w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0B1A4A] py-2.5 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60 transition-colors"
+                className="mt-5 w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#0B1A4A] py-3 text-sm font-bold text-white hover:bg-blue-900 disabled:opacity-60 transition-colors"
               >
                 <PlayIcon className="w-4 h-4" />
                 <span>{busyId === bp._id ? "Generating..." : `Start (${language})`}</span>
@@ -206,25 +248,18 @@ export default function PracticePage() {
       ) : (
         <form
           onSubmit={handleCustomSubmit}
-          className="max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xs space-y-4"
+          className="max-w-2xl rounded-3xl border border-slate-200/90 bg-white p-6 sm:p-7 shadow-xs space-y-5"
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1.5">
-                Domain
-              </label>
-              <select
-                value={domain}
-                onChange={(e) => setDomain(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
-              >
-                <option value="ACADEMIC">Academic (JEE / WBJEE / Boards)</option>
-                <option value="NON_ACADEMIC">Non-Academic (Fun Quiz / Trivia)</option>
-              </select>
-            </div>
+            <PopupSelect
+              label="Domain"
+              value={domain}
+              onChange={setDomain}
+              options={DOMAIN_OPTIONS}
+            />
 
             <div>
-              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1.5">
+              <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
                 Number of Questions
               </label>
               <input
@@ -233,52 +268,36 @@ export default function PracticePage() {
                 max={100}
                 value={questionCount}
                 onChange={(e) => setQuestionCount(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
               />
             </div>
           </div>
 
           {domain === "ACADEMIC" ? (
             <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-600 mb-1.5">
-                  Subject
-                </label>
-                <select
-                  required
-                  value={subjectId}
-                  onChange={(e) => setSubjectId(e.target.value)}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
-                >
-                  <option value="">Select Subject</option>
-                  {subjects.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name} ({s.code})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <PopupSelect
+                label="Subject"
+                value={subjectId}
+                onChange={(val) => {
+                  setSubjectId(val);
+                  setChapterId("");
+                }}
+                options={subjectOptions}
+                placeholder="Choose Subject"
+                searchable
+              />
 
-              <div>
-                <label className="block text-xs font-semibold uppercase text-slate-600 mb-1.5">
-                  Chapter (Optional)
-                </label>
-                <select
-                  value={chapterId}
-                  onChange={(e) => setChapterId(e.target.value)}
-                  disabled={!subjectId}
-                  className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm disabled:bg-slate-100"
-                >
-                  <option value="">All Chapters</option>
-                  {chapters.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.title} {c.term ? `(${c.term})` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <PopupSelect
+                label="Chapter (Optional)"
+                value={chapterId}
+                onChange={setChapterId}
+                options={chapterOptions}
+                placeholder={subjectId ? "All Chapters" : "Select subject first"}
+                disabled={!subjectId}
+                searchable
+              />
 
-              <label className="sm:col-span-2 inline-flex items-center gap-2 text-sm text-slate-700">
+              <label className="sm:col-span-2 inline-flex items-center gap-2.5 text-sm font-medium text-slate-700">
                 <input
                   type="checkbox"
                   checked={isPyq}
@@ -290,7 +309,7 @@ export default function PracticePage() {
             </div>
           ) : (
             <div>
-              <label className="block text-xs font-semibold uppercase text-slate-600 mb-1.5">
+              <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
                 Category Slug
               </label>
               <input
@@ -299,7 +318,7 @@ export default function PracticePage() {
                 value={categorySlug}
                 onChange={(e) => setCategorySlug(e.target.value)}
                 placeholder="pop-culture-fun, marvel-comics, anime"
-                className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm"
+                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
               />
             </div>
           )}
@@ -307,7 +326,7 @@ export default function PracticePage() {
           <button
             type="submit"
             disabled={busyId === "custom"}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60 transition-colors"
+            className="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-60 transition-colors"
           >
             <SparklesIcon className="w-4 h-4" />
             <span>

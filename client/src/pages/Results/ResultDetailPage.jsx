@@ -258,8 +258,20 @@ export default function ResultDetailPage() {
                         className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs ${cls}`}
                       >
                         <span className="font-bold text-[#0B1A4A]">{opt.key}.</span>
-                        <div className="flex-1 text-slate-800">
-                          <MathText text={opt.content?.text || ""} />
+                        <div className="flex-1 space-y-2 text-slate-800">
+                          {opt.content?.text && <MathText text={opt.content.text} />}
+                          {opt.content?.assets?.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                              {opt.content.assets.map((asset, aIdx) => (
+                                <img
+                                  key={asset.publicId || aIdx}
+                                  src={asset.secureUrl || asset.url}
+                                  alt={asset.altText || `Option ${opt.key}`}
+                                  className="max-h-32 rounded-xl border border-slate-200 bg-white object-contain"
+                                />
+                              ))}
+                            </div>
+                          )}
                         </div>
                         {isCorrect && (
                           <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white">

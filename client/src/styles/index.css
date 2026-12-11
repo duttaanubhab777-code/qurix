@@ -8,14 +8,21 @@
   --qurix-gold: #f59e0b;
 }
 
-body {
-  font-family: "Inter", system-ui, -apple-system, sans-serif;
-  background-color: #f8fafc;
-  color: #0f172a;
+html {
+  font-size: 16.5px;
+  -webkit-tap-highlight-color: transparent;
 }
 
-h1, h2, h3, .font-display {
-  font-family: "Plus Jakarta Sans", "Inter", system-ui, sans-serif;
+body {
+  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  background-color: #f4f7fb;
+  color: #0f172a;
+  line-height: 1.55;
+}
+
+h1, h2, h3, h4, .font-display {
+  font-family: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
+  letter-spacing: -0.015em;
 }
 
 /* 60fps GPU-friendly animations (transform & opacity only) */
@@ -27,6 +34,17 @@ h1, h2, h3, .font-display {
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -42,7 +60,11 @@ h1, h2, h3, .font-display {
 }
 
 .animate-fade-up {
-  animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeSlideUp 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-modal-pop {
+  animation: modalPop 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .animate-timer-warn {
@@ -54,6 +76,10 @@ h1, h2, h3, .font-display {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.35rem 0;
+}
+
+.katex {
+  font-size: 1.06em;
 }
 
 /* Clean PDF Print layout for Answer Sheet & Result Download */

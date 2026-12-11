@@ -38,8 +38,8 @@ export default function HomePage() {
   const { isAuthenticated } = useAuth();
 
   return (
-    <div className="space-y-12 py-4 animate-fade-up">
-      <section className="relative overflow-hidden rounded-3xl border border-slate-200 bg-white px-6 py-12 shadow-xs sm:px-12 sm:py-16">
+    <div className="space-y-10 py-3 animate-fade-up">
+      <section className="relative overflow-hidden rounded-3xl border border-slate-200/90 bg-white px-6 py-10 shadow-sm sm:px-12 sm:py-16">
         <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-blue-100/70 blur-3xl" />
         <div className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-amber-100/60 blur-3xl" />
 
@@ -50,34 +50,53 @@ export default function HomePage() {
               alt="Qurix — Practice Smarter, Score Better"
               className="h-16 sm:h-20 w-auto object-contain"
             />
-            <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-[#0B1A4A] leading-tight">
+            <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-[#0B1A4A] leading-[1.12]">
               Exam-grade mock tests, built for real rank improvement.
             </h1>
             <p className="max-w-2xl text-base sm:text-lg text-slate-600 leading-relaxed">
               Generate adaptive JEE Main, WBJEE, NEET, WBCHSE Board, and Fun Trivia tests in seconds—complete with KaTeX math, live proctoring, and instant step-by-step solutions.
             </p>
-            <div className="flex flex-wrap items-center gap-3 pt-2">
-              <Link
-                to={isAuthenticated ? "/practice" : "/register"}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#0B1A4A] px-6 py-3 text-sm font-semibold text-white shadow-sm hover:bg-blue-900 transition-colors"
-              >
-                <span>{isAuthenticated ? "Start Practicing" : "Create Free Account"}</span>
-                <ArrowRightIcon className="w-4 h-4" />
-              </Link>
-              <Link
-                to="/question-bank"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-800 hover:bg-slate-50 transition-colors"
-              >
-                <span>Browse Question Bank</span>
-              </Link>
-              <Link
-                to="/leaderboards"
-                className="inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-5 py-3 text-sm font-semibold text-amber-900 hover:bg-amber-100 transition-colors"
-              >
-                <TrophyIcon className="w-4 h-4 text-amber-600" />
-                <span>View Leaderboards</span>
-              </Link>
-            </div>
+
+            {isAuthenticated ? (
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <Link
+                  to="/practice"
+                  className="inline-flex items-center gap-2 rounded-2xl bg-[#0B1A4A] px-6 py-3.5 text-base font-bold text-white shadow-sm hover:bg-blue-900 transition-colors"
+                >
+                  <span>Start Practicing</span>
+                  <ArrowRightIcon className="w-5 h-5" />
+                </Link>
+                <Link
+                  to="/question-bank"
+                  className="inline-flex items-center gap-2 rounded-2xl border border-slate-300 bg-white px-5 py-3.5 text-base font-bold text-slate-800 hover:bg-slate-50 transition-colors"
+                >
+                  <span>Question Bank</span>
+                </Link>
+                <Link
+                  to="/leaderboards"
+                  className="inline-flex items-center gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-base font-bold text-amber-900 hover:bg-amber-100 transition-colors"
+                >
+                  <TrophyIcon className="w-5 h-5 text-amber-600" />
+                  <span>Leaderboards</span>
+                </Link>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <Link
+                  to="/register"
+                  className="inline-flex items-center gap-2 rounded-2xl bg-[#0B1A4A] px-7 py-3.5 text-base font-bold text-white shadow-sm hover:bg-blue-900 transition-colors"
+                >
+                  <span>Create Free Account</span>
+                  <ArrowRightIcon className="w-5 h-5" />
+                </Link>
+                <Link
+                  to="/login"
+                  className="inline-flex items-center gap-2 rounded-2xl border border-slate-300 bg-white px-6 py-3.5 text-base font-bold text-slate-800 hover:bg-slate-50 transition-colors"
+                >
+                  <span>Sign In to Continue</span>
+                </Link>
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-4 flex justify-center">
@@ -87,7 +106,7 @@ export default function HomePage() {
                 alt="Qurix Study Companion"
                 className="mx-auto h-40 w-40 object-contain"
               />
-              <div className="mt-4 flex items-center justify-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-semibold text-[#0B1A4A] shadow-xs border border-slate-100">
+              <div className="mt-4 flex items-center justify-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-bold text-[#0B1A4A] shadow-xs border border-slate-100">
                 <ShieldCheckIcon className="w-4 h-4 text-blue-600" />
                 <span>EN &amp; BN Bilingual Ready</span>
               </div>
@@ -100,12 +119,12 @@ export default function HomePage() {
         {FEATURES.map(({ icon: Icon, title, desc }) => (
           <div
             key={title}
-            className="rounded-2xl border border-slate-200 bg-white p-6 shadow-xs hover:border-blue-200 hover:shadow-md transition-all"
+            className="rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xs hover:border-blue-200 hover:shadow-md transition-all"
           >
-            <div className="inline-flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-blue-600">
-              <Icon className="w-5 h-5" />
+            <div className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+              <Icon className="w-6 h-6" />
             </div>
-            <h2 className="mt-4 text-base font-bold text-slate-900">{title}</h2>
+            <h2 className="mt-4 text-lg font-bold text-slate-900">{title}</h2>
             <p className="mt-2 text-sm text-slate-600 leading-relaxed">{desc}</p>
           </div>
         ))}

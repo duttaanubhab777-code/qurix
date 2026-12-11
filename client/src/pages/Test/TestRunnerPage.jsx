@@ -666,8 +666,20 @@ export default function TestRunnerPage() {
                         >
                           {opt.key}
                         </span>
-                        <div className="flex-1 text-sm text-slate-800">
-                          <MathText text={opt.content?.text || ""} />
+                        <div className="flex-1 space-y-2 text-[15px] text-slate-800">
+                          {opt.content?.text && <MathText text={opt.content.text} />}
+                          {opt.content?.assets?.length > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                              {opt.content.assets.map((asset, aIdx) => (
+                                <img
+                                  key={asset.publicId || aIdx}
+                                  src={asset.secureUrl || asset.url}
+                                  alt={asset.altText || `Option ${opt.key}`}
+                                  className="max-h-36 rounded-xl border border-slate-200 bg-white object-contain"
+                                />
+                              ))}
+                            </div>
+                          )}
                         </div>
                       </button>
                     );

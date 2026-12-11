@@ -77,6 +77,12 @@ export const CheckCircleIcon = ({ className }) => (
   </svg>
 );
 
+export const CheckIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <path d="m5 12.5 4.5 4.5L19 7.5" />
+  </svg>
+);
+
 export const XCircleIcon = ({ className }) => (
   <svg {...baseProps(className)}>
     <circle cx="12" cy="12" r="9" />
@@ -96,6 +102,37 @@ export const CameraIcon = ({ className }) => (
   <svg {...baseProps(className)}>
     <path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z" />
     <circle cx="12" cy="12.5" r="3.2" />
+  </svg>
+);
+
+export const ImageIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <rect x="3" y="4" width="18" height="16" rx="2.5" />
+    <circle cx="8.5" cy="9.5" r="1.5" />
+    <path d="m21 15-5-5-9 9" />
+  </svg>
+);
+
+export const CropIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <path d="M6 2v14a2 2 0 0 0 2 2h14" />
+    <path d="M18 22V8a2 2 0 0 0-2-2H2" />
+  </svg>
+);
+
+export const EyeIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <path d="M2.2 12s3.5-6.5 9.8-6.5S21.8 12 21.8 12s-3.5 6.5-9.8 6.5S2.2 12 2.2 12Z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+export const EyeOffIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <path d="M10.6 5.7A9.6 9.6 0 0 1 12 5.5c6.3 0 9.8 6.5 9.8 6.5a17 17 0 0 1-3.3 4.2" />
+    <path d="M14.1 14.1a3 3 0 0 1-4.2-4.2" />
+    <path d="M6.4 6.5A16.5 16.5 0 0 0 2.2 12s3.5 6.5 9.8 6.5c1.6 0 3.1-.4 4.4-1" />
+    <path d="m3 3 18 18" />
   </svg>
 );
 
@@ -175,6 +212,12 @@ export const ChevronLeftIcon = ({ className }) => (
 export const ChevronRightIcon = ({ className }) => (
   <svg {...baseProps(className)}>
     <path d="m9 18 6-6-6-6" />
+  </svg>
+);
+
+export const ChevronDownIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <path d="m6 9 6 6 6-6" />
   </svg>
 );
 
