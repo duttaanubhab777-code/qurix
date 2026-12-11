@@ -5,7 +5,7 @@ services:
     plan: free
     region: singapore
     autoDeploy: true
-    buildCommand: pnpm install && pnpm run build
+    buildCommand: pnpm install --prod=false && pnpm run build
     startCommand: pnpm start
     healthCheckPath: /api/v1/health
     envVars:

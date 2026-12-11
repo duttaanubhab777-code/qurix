@@ -14,7 +14,8 @@ import apiV1Routes from "./routes/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const clientDistDir = path.resolve(__dirname, "../../../client/dist");
+// __dirname is <repo>/server/src -> ../../client/dist resolves to <repo>/client/dist
+const clientDistDir = path.resolve(__dirname, "../../client/dist");
 const clientIndexHtml = path.join(clientDistDir, "index.html");
 
 const app = express();
@@ -24,29 +25,26 @@ app.set("trust proxy", 1);
 
 // Email Sender / Sync Domain Verification (plain text, above all other routes)
 app.get("/.well-known/sync-verify.txt", (_req, res) => {
-    if (!env.SYNC_VERIFY_TOKEN) {
-        return res.status(404).type("text/plain").send("Not configured");
-    }
-    return res
-        .status(200)
-        .type("text/plain")
-        .send(env.SYNC_VERIFY_TOKEN.trim());
+  if (!env.SYNC_VERIFY_TOKEN) {
+    return res.status(404).type("text/plain").send("Not configured");
+  }
+  return res.status(200).type("text/plain").send(env.SYNC_VERIFY_TOKEN.trim());
 });
 
 app.use(requestIdMiddleware);
 app.use(
-    pinoHttp({
-        logger,
-        genReqId: req => req.id,
-        serializers: {
-            req: req => ({ method: req.method, url: req.url }),
-            res: res => ({ statusCode: res.statusCode })
-        },
-        customSuccessMessage: (req, res) =>
-            `${req.method} ${req.url} -> ${res.statusCode}`,
-        customErrorMessage: (req, res, err) =>
-            `${req.method} ${req.url} -> ${res.statusCode} (${err.message})`
-    })
+  pinoHttp({
+    logger,
+    genReqId: (req) => req.id,
+    serializers: {
+      req: (req) => ({ method: req.method, url: req.url }),
+      res: (res) => ({ statusCode: res.statusCode }),
+    },
+    customSuccessMessage: (req, res) =>
+      `${req.method} ${req.url} -> ${res.statusCode}`,
+    customErrorMessage: (req, res, err) =>
+      `${req.method} ${req.url} -> ${res.statusCode} (${err.message})`,
+  })
 );
 
 applySecurityMiddleware(app);
@@ -60,10 +58,10 @@ app.use("/api/v1", apiV1Routes);
 
 // Single Render Web Service: প্রোডাকশন বিল্ড থাকলে Express থেকেই React client/dist সার্ভ করবে
 if (fs.existsSync(clientIndexHtml)) {
-    app.use(express.static(clientDistDir, { maxAge: "7d", index: false }));
-    app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
-        res.sendFile(clientIndexHtml);
-    });
+  app.use(express.static(clientDistDir, { maxAge: "7d", index: false }));
+  app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+    res.sendFile(clientIndexHtml);
+  });
 }
 
 // 404 এবং সেন্ট্রাল এরর হ্যান্ডলার
