@@ -1,0 +1,12 @@
+{
+  "appId": "com.qurix.app",
+  "appName": "Qurix",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true
+  }
+}

@@ -1,18 +1,19 @@
 {
   "name": "qurix",
   "version": "1.0.0",
-  "description": "",
+  "description": "Qurix automated test and quiz platform",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "pnpm --filter server test",
     "dev": "pnpm -r --parallel dev",
-    "install:all": "npm install --prefix server && npm install --prefix client",
     "build": "pnpm --filter client build",
+    "start": "pnpm --filter server start",
     "dev:server": "pnpm --filter server dev",
-    "dev:client": "pnpm --filter client dev"
+    "dev:client": "pnpm --filter client dev",
+    "seed": "pnpm --filter server seed"
   },
   "keywords": [],
   "author": "Anubhab Dutta",
   "license": "ISC",
   "type": "module",
-  "private": "true"
+  "private": true
 }

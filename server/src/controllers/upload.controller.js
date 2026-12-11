@@ -1,0 +1,68 @@
+import { ApiResponse } from "../utils/ApiResponse.js";
+import { ApiError } from "../utils/ApiError.js";
+import { extractAuditContext } from "../utils/audit.js";
+import * as uploadService from "../services/upload.service.js";
+
+export const uploadAnswerSheet = async (req, res) => {
+  if (!req.file) {
+    throw ApiError.badRequest("Please capture a live answer sheet photo");
+  }
+
+  // Opportunistic 7-day cleanup without requiring an external cronjob
+  uploadService.maybeTriggerOpportunisticCleanup();
+
+  const uploaded = await uploadService.uploadBufferToCloudinary({
+    buffer: req.file.buffer,
+    folder: "qurix/answer-sheets",
+    tags: ["qurix_answer_sheet", `user_${req.user.id}`],
+  });
+
+  return ApiResponse.send(res, 201, "Answer sheet uploaded (auto-deletes in 7 days)", {
+    asset: uploaded,
+    expiresInDays: 7,
+  });
+};
+
+export const uploadQuestionAsset = async (req, res) => {
+  if (!req.file) {
+    throw ApiError.badRequest("Please select an image file");
+  }
+
+  const replacePublicId = req.body?.replacePublicId || "";
+  const uploaded = await uploadService.uploadBufferToCloudinary({
+    buffer: req.file.buffer,
+    folder: "qurix/question-assets",
+    tags: ["qurix_question_asset"],
+    replacePublicId,
+  });
+
+  return ApiResponse.send(res, 201, "Question asset uploaded successfully", {
+    asset: uploaded,
+  });
+};
+
+export const deleteUploadedAsset = async (req, res) => {
+  const publicId = req.body?.publicId || req.query?.publicId;
+  if (!publicId) {
+    throw ApiError.badRequest("publicId is required");
+  }
+
+  const result = await uploadService.destroyCloudinaryAsset(String(publicId));
+  return ApiResponse.send(res, 200, "Asset cleanup processed", result);
+};
+
+export const parseOcrDocument = async (req, res) => {
+  if (!req.file) {
+    throw ApiError.badRequest("Please upload a PDF or image file for OCR");
+  }
+
+  const parsed = await uploadService.extractTextFromUploadedFile(req.file);
+  return ApiResponse.send(res, 200, "Document parsed for review", parsed);
+};
+
+export const cleanupExpiredSheets = async (req, res) => {
+  const summary = await uploadService.cleanupExpiredAnswerSheets(
+    extractAuditContext(req)
+  );
+  return ApiResponse.send(res, 200, "Expired answer sheets cleanup completed", summary);
+};

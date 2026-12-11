@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import express from "express";
 import cookieParser from "cookie-parser";
 import pinoHttp from "pino-http";
@@ -7,6 +10,11 @@ import { applySecurityMiddleware } from "./middleware/security.middleware.js";
 import { notFoundMiddleware } from "./middleware/not-found.middleware.js";
 import { errorMiddleware } from "./middleware/error.middleware.js";
 import apiV1Routes from "./routes/index.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const clientDistDir = path.resolve(__dirname, "../../../client/dist");
+const clientIndexHtml = path.join(clientDistDir, "index.html");
 
 const app = express();
 
@@ -37,6 +45,14 @@ app.use(cookieParser());
 
 // API v1 routes
 app.use("/api/v1", apiV1Routes);
+
+// Single Render Web Service: প্রোডাকশন বিল্ড থাকলে Express থেকেই React client/dist সার্ভ করবে
+if (fs.existsSync(clientIndexHtml)) {
+    app.use(express.static(clientDistDir, { maxAge: "7d", index: false }));
+    app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
+        res.sendFile(clientIndexHtml);
+    });
+}
 
 // 404 এবং সেন্ট্রাল এরর হ্যান্ডলার
 app.use(notFoundMiddleware);

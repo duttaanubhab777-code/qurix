@@ -4,7 +4,12 @@ import { corsMiddleware } from "../config/cors.js";
 
 export const applySecurityMiddleware = (app) => {
   app.disable("x-powered-by");
-  app.use(helmet());
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginEmbedderPolicy: false,
+    })
+  );
   app.use(corsMiddleware);
   app.use(compression());
 };
