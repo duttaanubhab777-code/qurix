@@ -1,0 +1,573 @@
+import { Test } from "../models/test.model.js";
+import { Blueprint } from "../models/blueprint.model.js";
+import { Question } from "../models/question.model.js";
+import { Passage } from "../models/passage.model.js";
+import { TestAttempt } from "../models/attempt.model.js";
+import { Result } from "../models/result.model.js";
+import {
+  QUESTION_DOMAINS,
+  QUESTION_STATUSES,
+  EVALUATION_MODES,
+  SCORING_STRATEGIES,
+} from "../constants/question.constants.js";
+import {
+  BLUEPRINT_STATUSES,
+  TEST_CREATION_MODES,
+  TEST_KINDS,
+  FALLBACK_STRATEGIES,
+} from "../constants/pattern.constants.js";
+import { ROLES } from "../constants/roles.constants.js";
+import { ApiError } from "../utils/ApiError.js";
+import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
+import { escapeRegex } from "../utils/sanitize.js";
+import { selectQuestionsForSection, shuffleArray } from "../utils/random-selection.js";
+import { recordAuditLog } from "../utils/audit.js";
+
+const isAdminRole = (role) => role === ROLES.ADMIN || role === ROLES.SUPER_ADMIN;
+
+const getUserIntelligenceSignals = async (userId, avoidDays = 30) => {
+  const sinceDate =
+    avoidDays > 0 ? new Date(Date.now() - avoidDays * 24 * 60 * 60 * 1000) : null;
+
+  const [recentAttempts, recentResults] = await Promise.all([
+    sinceDate
+      ? TestAttempt.find({ userId, createdAt: { $gte: sinceDate } })
+          .select("responses.questionId")
+          .lean()
+      : Promise.resolve([]),
+    Result.find({ userId })
+      .sort({ evaluatedAt: -1 })
+      .limit(15)
+      .select("topicBreakdown")
+      .lean(),
+  ]);
+
+  const recentlyAttemptedIds = [];
+  for (const att of recentAttempts) {
+    for (const r of att.responses || []) {
+      if (r.questionId) recentlyAttemptedIds.push(r.questionId.toString());
+    }
+  }
+
+  // যেসব টপিকে গড় অ্যাকিউরেসি < 60%, সেগুলো Weak Topic হিসেবে চিহ্নিত হবে
+  const topicStats = new Map();
+  for (const res of recentResults) {
+    for (const tb of res.topicBreakdown || []) {
+      const prev = topicStats.get(tb.key) || { correct: 0, total: 0 };
+      prev.correct += tb.correct || 0;
+      prev.total += (tb.correct || 0) + (tb.incorrect || 0);
+      topicStats.set(tb.key, prev);
+    }
+  }
+
+  const weakTopicSlugs = [];
+  for (const [slug, stat] of topicStats.entries()) {
+    if (stat.total >= 2 && stat.correct / stat.total < 0.6) {
+      weakTopicSlugs.push(slug);
+    }
+  }
+
+  return { recentlyAttemptedIds, weakTopicSlugs };
+};
+
+const buildSnapshotsForQuestions = async ({
+  orderedItems, // [{ questionDoc, sectionKey, markingOverride, shuffleOptions }]
+}) => {
+  const passageIdSet = new Set();
+  const questionSnapshots = [];
+  let position = 1;
+
+  for (const item of orderedItems) {
+    const q = item.questionDoc;
+    if (q.passageId) passageIdSet.add(q.passageId.toString());
+
+    const rawOptions = (q.options || []).map((o) => ({
+      key: o.key,
+      content: o.content,
+    }));
+    const optionsSnapshot = item.shuffleOptions
+      ? shuffleArray(rawOptions)
+      : rawOptions;
+
+    const marksSnapshot = item.markingOverride || q.marks || {
+      positive: 4,
+      negative: 0,
+      partial: 0,
+      strategy: SCORING_STRATEGIES.EXACT_MATCH,
+    };
+
+    questionSnapshots.push({
+      position,
+      sectionKey: item.sectionKey,
+      questionId: q._id,
+      questionVersion: q.version || 1,
+      passageId: q.passageId || null,
+      type: q.type,
+      difficulty: q.difficulty,
+      subjectId: q.subjectId || null,
+      chapterId: q.chapterId || null,
+      topicSlug: q.topicSlug || null,
+      numericConfig: q.numericConfig || {
+        allowDecimal: false,
+        decimalPlaces: 0,
+        allowNegative: false,
+      },
+      contentSnapshot: q.content,
+      optionsSnapshot,
+      marksSnapshot,
+      answerSnapshot: q.answer || {},
+      solutionSnapshot: q.solution || { hint: "", content: { text: "", assets: [] } },
+    });
+
+    position += 1;
+  }
+
+  let passageSnapshots = [];
+  if (passageIdSet.size > 0) {
+    const passages = await Passage.find({ _id: { $in: [...passageIdSet] } }).lean();
+    passageSnapshots = passages.map((p) => ({
+      passageId: p._id,
+      title: p.title || "",
+      contentSnapshot: p.content,
+    }));
+  }
+
+  return { questionSnapshots, passageSnapshots };
+};
+
+const stripSecretSnapshots = (testObj) => ({
+  ...testObj,
+  questionSnapshots: (testObj.questionSnapshots || []).map((q) => {
+    const copy = { ...q };
+    delete copy.answerSnapshot;
+    delete copy.solutionSnapshot;
+    return copy;
+  }),
+});
+
+/**
+ * ইন্টেলিজেন্ট অটো-টেস্ট জেনারেটর (Blueprint অথবা Custom Filter থেকে)
+ */
+export const generateAutoTest = async (payload, user, auditCtx = {}) => {
+  const userId = user.id;
+  const allowPublic = isAdminRole(user.role) && Boolean(payload.isPublic);
+
+  if (payload.blueprintId) {
+    const blueprint = await Blueprint.findById(payload.blueprintId).lean();
+    if (!blueprint) {
+      throw ApiError.notFound("Blueprint not found");
+    }
+    if (
+      blueprint.status !== BLUEPRINT_STATUSES.PUBLISHED &&
+      !isAdminRole(user.role)
+    ) {
+      throw ApiError.badRequest("Selected blueprint is not published");
+    }
+
+    const policy = blueprint.intelligencePolicy || {};
+    const instructions = blueprint.instructions || {};
+    const { recentlyAttemptedIds, weakTopicSlugs } =
+      await getUserIntelligenceSignals(
+        userId,
+        policy.avoidRecentlyAttemptedDays ?? 30
+      );
+
+    // ফিক্সড রুল: preserveSubjectOrder: true — সেকশন order অনুযায়ী সাজানো থাকবে
+    const sortedSections = [...blueprint.sections].sort(
+      (a, b) => (a.order ?? 0) - (b.order ?? 0)
+    );
+
+    const usedQuestionIds = new Set();
+    const orderedItems = [];
+    const testSections = [];
+
+    for (const sec of sortedSections) {
+      const rules = sec.selectionRules || {};
+      const qFilter = {
+        domain: blueprint.domain,
+        status: QUESTION_STATUSES.APPROVED,
+        language: payload.language,
+        type: { $in: rules.questionTypes },
+      };
+
+      if (rules.subjectIds?.length > 0) {
+        qFilter.subjectId = { $in: rules.subjectIds };
+      }
+      if (rules.chapterIds?.length > 0) {
+        qFilter.chapterId = { $in: rules.chapterIds };
+      }
+      if (rules.natures?.length > 0) {
+        qFilter.nature = { $in: rules.natures };
+      }
+      if (blueprint.domain === QUESTION_DOMAINS.NON_ACADEMIC && blueprint.categorySlug) {
+        qFilter.categorySlug = blueprint.categorySlug;
+      }
+      if (blueprint.term) {
+        qFilter["academic.term"] = blueprint.term;
+      }
+
+      const rawCandidates = await Question.find(qFilter)
+        .select("+answer +solution")
+        .lean();
+
+      const candidates = rawCandidates.filter(
+        (q) => !usedQuestionIds.has(q._id.toString())
+      );
+
+      const picked = selectQuestionsForSection({
+        sectionKey: sec.key,
+        candidates,
+        questionCount: sec.questionCount,
+        difficultyMix: rules.difficultyMix || { easy: 20, medium: 40, hard: 40 },
+        chapterRules: rules.chapterRules || {},
+        passageRules: rules.passageRules || {
+          allowPassages: false,
+          maxPassages: 0,
+          atomicGroup: true,
+        },
+        recentlyAttemptedIds,
+        weakTopicSlugs,
+        prioritizeWeakTopics: policy.prioritizeWeakTopics ?? true,
+        shuffleQuestions: instructions.shuffleQuestions ?? true,
+        fallbackStrategy:
+          payload.fallbackStrategy ||
+          policy.fallbackStrategy ||
+          FALLBACK_STRATEGIES.RELAX_DIFFICULTY,
+      });
+
+      for (const q of picked) {
+        usedQuestionIds.add(q._id.toString());
+        orderedItems.push({
+          questionDoc: q,
+          sectionKey: sec.key,
+          markingOverride: sec.marking,
+          shuffleOptions: Boolean(instructions.shuffleOptions),
+        });
+      }
+
+      testSections.push({
+        key: sec.key,
+        title: sec.title,
+        order: sec.order ?? 0,
+        attemptLimit: sec.attemptLimit ?? null,
+        sectionTimeLimitSec: sec.sectionTimeLimitSec ?? null,
+        evaluationMode: sec.evaluationMode || EVALUATION_MODES.AUTO,
+      });
+    }
+
+    const { questionSnapshots, passageSnapshots } = await buildSnapshotsForQuestions({
+      orderedItems,
+    });
+
+    const created = await Test.create({
+      title: payload.title || `${blueprint.title} (${payload.language})`,
+      domain: blueprint.domain,
+      creationMode: TEST_CREATION_MODES.AUTO,
+      testKind:
+        blueprint.domain === QUESTION_DOMAINS.NON_ACADEMIC
+          ? TEST_KINDS.FUN_QUIZ
+          : TEST_KINDS.FULL_SYLLABUS,
+      language: payload.language,
+      blueprintId: blueprint._id,
+      blueprintVersion: blueprint.version,
+      filters: {
+        examId: blueprint.examId || null,
+        categorySlug: blueprint.categorySlug || null,
+      },
+      sections: testSections,
+      passageSnapshots,
+      questionSnapshots,
+      durationSeconds: blueprint.durationSeconds,
+      totalMarks: blueprint.totalMarks,
+      isPublic: allowPublic,
+      status: BLUEPRINT_STATUSES.PUBLISHED,
+      createdBy: userId,
+    });
+
+    return stripSecretSnapshots(created.toObject());
+  }
+
+  // Custom Filter Auto-Test (Chapter-wise / Topic-wise / PYQ / Fun Quiz)
+  const { recentlyAttemptedIds, weakTopicSlugs } =
+    await getUserIntelligenceSignals(userId, 14);
+
+  const qFilter = {
+    domain: payload.domain,
+    status: QUESTION_STATUSES.APPROVED,
+    language: payload.language,
+  };
+
+  if (payload.questionTypes?.length > 0) {
+    qFilter.type = { $in: payload.questionTypes };
+  }
+  if (payload.domain === QUESTION_DOMAINS.ACADEMIC) {
+    if (payload.examId) qFilter["academic.examIds"] = payload.examId;
+    if (payload.subjectIds?.length > 0) qFilter.subjectId = { $in: payload.subjectIds };
+    if (payload.chapterIds?.length > 0) qFilter.chapterId = { $in: payload.chapterIds };
+    if (payload.topicSlugs?.length > 0) qFilter.topicSlug = { $in: payload.topicSlugs };
+    if (typeof payload.isPyq === "boolean") qFilter["source.isPyq"] = payload.isPyq;
+    if (payload.years?.length > 0) qFilter["source.year"] = { $in: payload.years };
+  } else {
+    qFilter.categorySlug = payload.categorySlug;
+  }
+
+  const candidates = await Question.find(qFilter).select("+answer +solution").lean();
+  const picked = selectQuestionsForSection({
+    sectionKey: "PRACTICE_MAIN",
+    candidates,
+    questionCount: payload.questionCount,
+    difficultyMix: payload.difficultyMix || { easy: 20, medium: 40, hard: 40 },
+    passageRules: { allowPassages: true, maxPassages: 2, atomicGroup: true },
+    recentlyAttemptedIds,
+    weakTopicSlugs,
+    prioritizeWeakTopics: true,
+    shuffleQuestions: true,
+    fallbackStrategy: payload.fallbackStrategy || FALLBACK_STRATEGIES.RELAX_REPEAT,
+  });
+
+  const orderedItems = picked.map((q) => ({
+    questionDoc: q,
+    sectionKey: "PRACTICE_MAIN",
+    markingOverride: null,
+    shuffleOptions: true,
+  }));
+
+  const { questionSnapshots, passageSnapshots } = await buildSnapshotsForQuestions({
+    orderedItems,
+  });
+
+  const totalMarks = questionSnapshots.reduce(
+    (sum, q) => sum + Number(q.marksSnapshot?.positive ?? 4),
+    0
+  );
+  const durationSeconds =
+    payload.durationSeconds ||
+    Math.max(180, questionSnapshots.reduce((sum, q) => sum + 90, 0));
+
+  const created = await Test.create({
+    title:
+      payload.title ||
+      (payload.domain === QUESTION_DOMAINS.NON_ACADEMIC
+        ? `Fun Quiz: ${payload.categorySlug}`
+        : `Custom Practice Test (${questionSnapshots.length} Qs)`),
+    domain: payload.domain,
+    creationMode: TEST_CREATION_MODES.AUTO,
+    testKind: payload.testKind,
+    language: payload.language,
+    filters: {
+      examId: payload.examId || null,
+      subjectIds: payload.subjectIds || [],
+      chapterIds: payload.chapterIds || [],
+      topicSlugs: payload.topicSlugs || [],
+      categorySlug: payload.categorySlug || null,
+      isPyq: payload.isPyq ?? null,
+      years: payload.years || [],
+    },
+    sections: [
+      {
+        key: "PRACTICE_MAIN",
+        title: "Main Section",
+        order: 0,
+        attemptLimit: null,
+        sectionTimeLimitSec: null,
+        evaluationMode: EVALUATION_MODES.AUTO,
+      },
+    ],
+    passageSnapshots,
+    questionSnapshots,
+    durationSeconds,
+    totalMarks: Math.max(1, totalMarks),
+    isPublic: allowPublic,
+    status: BLUEPRINT_STATUSES.PUBLISHED,
+    createdBy: userId,
+  });
+
+  if (allowPublic) {
+    await recordAuditLog({
+      ...auditCtx,
+      action: "PUBLIC_TEST_GENERATED",
+      resourceType: "Test",
+      resourceId: created._id,
+      metadata: { title: created.title, questionCount: questionSnapshots.length },
+    });
+  }
+
+  return stripSecretSnapshots(created.toObject());
+};
+
+/**
+ * অ্যাডমিন হাতে প্রশ্ন বেছে Curated Manual Test বানাবে
+ */
+export const createManualTest = async (payload, auditCtx = {}) => {
+  const allIds = [
+    ...new Set(payload.sections.flatMap((s) => s.questionIds.map(String))),
+  ];
+  const questions = await Question.find({
+    _id: { $in: allIds },
+    status: QUESTION_STATUSES.APPROVED,
+  })
+    .select("+answer +solution")
+    .lean();
+
+  const questionMap = new Map(questions.map((q) => [q._id.toString(), q]));
+  const missing = allIds.filter((id) => !questionMap.has(id));
+  if (missing.length > 0) {
+    throw ApiError.badRequest(
+      "Some selected questions were not found or are not APPROVED",
+      missing.map((id) => ({ field: "questionIds", questionId: id }))
+    );
+  }
+
+  const sortedSections = [...payload.sections].sort(
+    (a, b) => (a.order ?? 0) - (b.order ?? 0)
+  );
+
+  const orderedItems = [];
+  const testSections = [];
+  let totalMarks = 0;
+
+  for (const sec of sortedSections) {
+    testSections.push({
+      key: sec.key,
+      title: sec.title,
+      order: sec.order ?? 0,
+      attemptLimit: sec.attemptLimit ?? null,
+      sectionTimeLimitSec: sec.sectionTimeLimitSec ?? null,
+      evaluationMode: sec.evaluationMode || EVALUATION_MODES.AUTO,
+    });
+
+    const secMarksList = [];
+    for (const qid of sec.questionIds) {
+      const q = questionMap.get(String(qid));
+      const marking = sec.markingOverride || q.marks;
+      secMarksList.push(Number(marking?.positive ?? 4));
+      orderedItems.push({
+        questionDoc: q,
+        sectionKey: sec.key,
+        markingOverride: sec.markingOverride || null,
+        shuffleOptions: false,
+      });
+    }
+
+    const countedMarks =
+      sec.attemptLimit && sec.attemptLimit < secMarksList.length
+        ? secMarksList.slice(0, sec.attemptLimit)
+        : secMarksList;
+    totalMarks += countedMarks.reduce((a, b) => a + b, 0);
+  }
+
+  const { questionSnapshots, passageSnapshots } = await buildSnapshotsForQuestions({
+    orderedItems,
+  });
+
+  const created = await Test.create({
+    title: payload.title,
+    domain: payload.domain,
+    creationMode: TEST_CREATION_MODES.MANUAL,
+    testKind: payload.testKind,
+    language: payload.language,
+    sections: testSections,
+    passageSnapshots,
+    questionSnapshots,
+    durationSeconds: payload.durationSeconds,
+    totalMarks: Math.max(1, totalMarks),
+    isPublic: payload.isPublic ?? true,
+    status: BLUEPRINT_STATUSES.PUBLISHED,
+    createdBy: auditCtx.actorId,
+  });
+
+  await recordAuditLog({
+    ...auditCtx,
+    action: "MANUAL_TEST_CREATED",
+    resourceType: "Test",
+    resourceId: created._id,
+    metadata: { title: created.title, totalMarks: created.totalMarks },
+  });
+
+  return stripSecretSnapshots(created.toObject());
+};
+
+export const listTests = async (query = {}, user = null) => {
+  const { page, limit, skip } = parsePagination(query);
+  const filter = { status: BLUEPRINT_STATUSES.PUBLISHED };
+
+  if (query.mine && user) {
+    filter.createdBy = user.id;
+  } else if (user && isAdminRole(user.role)) {
+    if (typeof query.isPublic === "boolean") filter.isPublic = query.isPublic;
+  } else if (user) {
+    filter.$or = [{ isPublic: true }, { createdBy: user.id }];
+  } else {
+    filter.isPublic = true;
+  }
+
+  if (query.domain) filter.domain = query.domain;
+  if (query.testKind) filter.testKind = query.testKind;
+  if (query.language) filter.language = query.language;
+  if (query.search) {
+    filter.title = new RegExp(escapeRegex(query.search), "i");
+  }
+
+  const [items, total] = await Promise.all([
+    Test.find(filter)
+      .select("-questionSnapshots -passageSnapshots")
+      .sort({ createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    Test.countDocuments(filter),
+  ]);
+
+  return {
+    items,
+    meta: buildPaginationMeta({ page, limit, total }),
+  };
+};
+
+export const getTestById = async (id, user = null) => {
+  const test = await Test.findById(id).lean();
+  if (!test) {
+    throw ApiError.notFound("Test not found");
+  }
+
+  const canAccess =
+    test.isPublic ||
+    (user && (isAdminRole(user.role) || test.createdBy.toString() === user.id));
+
+  if (!canAccess) {
+    throw ApiError.forbidden("You do not have access to this test");
+  }
+
+  return stripSecretSnapshots(test);
+};
+
+export const deleteTest = async (id, user, auditCtx = {}) => {
+  const test = await Test.findById(id).lean();
+  if (!test) {
+    throw ApiError.notFound("Test not found");
+  }
+
+  const isOwner = test.createdBy.toString() === user.id;
+  if (!isOwner && !isAdminRole(user.role)) {
+    throw ApiError.forbidden("You do not have permission to delete this test");
+  }
+
+  const hasAttempts = await TestAttempt.exists({ testId: id });
+  if (hasAttempts) {
+    throw ApiError.conflict("Cannot delete a test that already has student attempts");
+  }
+
+  await Test.deleteOne({ _id: id });
+
+  if (isAdminRole(user.role)) {
+    await recordAuditLog({
+      ...auditCtx,
+      action: "TEST_DELETED",
+      resourceType: "Test",
+      resourceId: id,
+      metadata: { title: test.title },
+    });
+  }
+
+  return { id };
+};

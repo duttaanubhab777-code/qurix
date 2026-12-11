@@ -6,6 +6,11 @@ import subjectRoutes from "./subject.routes.js";
 import chapterRoutes from "./chapter.routes.js";
 import passageRoutes from "./passage.routes.js";
 import questionRoutes from "./question.routes.js";
+import blueprintRoutes from "./blueprint.routes.js";
+import testRoutes from "./test.routes.js";
+import attemptRoutes from "./attempt.routes.js";
+import resultRoutes from "./result.routes.js";
+import analyticsRoutes from "./analytics.routes.js";
 
 const router = Router();
 
@@ -16,5 +21,10 @@ router.use("/subjects", subjectRoutes);
 router.use("/chapters", chapterRoutes);
 router.use("/passages", passageRoutes);
 router.use("/questions", questionRoutes);
+router.use("/blueprints", blueprintRoutes);
+router.use("/tests", testRoutes);
+router.use("/attempts", attemptRoutes);
+router.use("/results", resultRoutes);
+router.use("/analytics", analyticsRoutes);
 
 export default router;

@@ -1,0 +1,21 @@
+import { ApiResponse } from "../utils/ApiResponse.js";
+import * as analyticsService from "../services/analytics.service.js";
+
+export const getLeaderboard = async (req, res) => {
+  const { board, entries, myRank, meta } = await analyticsService.getLeaderboard(
+    req.validated.query,
+    req.user?.id || null
+  );
+  return ApiResponse.send(
+    res,
+    200,
+    "Leaderboard fetched successfully",
+    { board, entries, myRank },
+    meta
+  );
+};
+
+export const getStudentOverview = async (req, res) => {
+  const overview = await analyticsService.getStudentOverview(req.user.id);
+  return ApiResponse.send(res, 200, "Student analytics fetched successfully", overview);
+};
