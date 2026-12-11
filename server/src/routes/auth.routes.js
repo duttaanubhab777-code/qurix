@@ -12,14 +12,26 @@ import {
 
 const router = Router();
 
+// Direct auth (Login stays password-only without OTP)
 router.post("/register", authRateLimiter, validate(registerSchema), authController.register);
 router.post("/login", authRateLimiter, validate(loginSchema), authController.login);
 router.post("/refresh", authRateLimiter, validate(refreshTokenSchema), authController.refresh);
 router.post("/logout", authController.logout);
 router.get("/me", requireAuth, authController.getMe);
 
-// Email Sender Zero-Proxy Hosted Verify OTP
-router.post("/otp/send", authRateLimiter, validate(otpController.sendOtpSchema), otpController.sendOtp);
-router.post("/otp/verify", authRateLimiter, validate(otpController.verifyOtpSchema), otpController.verifyOtp);
+// Email Sender Hosted Verify (Zero-Proxy Signed Redirect — 0 outbound HTTP calls)
+router.post(
+  "/otp/register/start",
+  authRateLimiter,
+  validate(otpController.startRegisterOtpSchema),
+  otpController.startRegister
+);
+router.post(
+  "/otp/forgot-password/start",
+  authRateLimiter,
+  validate(otpController.startForgotPasswordOtpSchema),
+  otpController.startForgotPassword
+);
+router.get("/otp/callback", otpController.handleCallback);
 
 export default router;

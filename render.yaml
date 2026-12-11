@@ -17,6 +17,8 @@ services:
         sync: false
       - key: CLIENT_URL
         sync: false
+      - key: APP_DOMAIN
+        sync: false
       - key: ADMIN_EMAILS
         sync: false
       - key: JWT_ACCESS_SECRET
@@ -37,3 +39,5 @@ services:
         sync: false
       - key: EMAIL_SENDER_OTP_BASE
         value: https://email-sender-vercel-otp.vercel.app/api/v1/otp
+      - key: SYNC_VERIFY_TOKEN
+        sync: false

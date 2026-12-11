@@ -6,6 +6,7 @@ import AdminRoute from "./AdminRoute.jsx";
 import HomePage from "../pages/Home/HomePage.jsx";
 import LoginPage from "../pages/Login/LoginPage.jsx";
 import RegisterPage from "../pages/Register/RegisterPage.jsx";
+import ForgotPasswordPage from "../pages/ForgotPassword/ForgotPasswordPage.jsx";
 import DashboardPage from "../pages/Dashboard/DashboardPage.jsx";
 import PracticePage from "../pages/Practice/PracticePage.jsx";
 import QuestionBankPage from "../pages/QuestionBank/QuestionBankPage.jsx";
@@ -28,6 +29,7 @@ export default function AppRoutes() {
         <Route path="/" element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/practice" element={<PracticePage />} />
         <Route path="/question-bank" element={<QuestionBankPage />} />
         <Route path="/questions" element={<Navigate to="/question-bank" replace />} />

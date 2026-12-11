@@ -1,19 +1,27 @@
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { getErrorMessage } from "../../utils/format.js";
 import qurixIcon from "../../assets/images/qurix-icon.png";
-import { AlertTriangleIcon, ArrowRightIcon } from "../../components/ui/Icons.jsx";
+import {
+  AlertTriangleIcon,
+  ArrowRightIcon,
+  CheckCircleIcon,
+} from "../../components/ui/Icons.jsx";
 
 export default function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
   const redirectTo = location.state?.from?.pathname || "/dashboard";
+
+  const verifiedFlag = searchParams.get("verified");
+  const otpError = searchParams.get("otp_error");
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(otpError || "");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
@@ -41,6 +49,17 @@ export default function LoginPage() {
           </p>
         </div>
 
+        {verifiedFlag && (
+          <div className="mt-5 flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-800">
+            <CheckCircleIcon className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>
+              {verifiedFlag === "reset"
+                ? "Password updated! Sign in with your new password."
+                : "Email verified and account created! Sign in below."}
+            </span>
+          </div>
+        )}
+
         {error && (
           <div className="mt-5 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
             <AlertTriangleIcon className="w-4 h-4 shrink-0 mt-0.5" />
@@ -64,9 +83,17 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600 mb-1.5">
-              Password
-            </label>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="block text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Password
+              </label>
+              <Link
+                to="/forgot-password"
+                className="text-xs font-semibold text-blue-600 hover:underline"
+              >
+                Forgot password?
+              </Link>
+            </div>
             <input
               type="password"
               required

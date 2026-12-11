@@ -1,14 +1,15 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { useAuth } from "../../context/AuthContext.jsx";
+import { Link } from "react-router-dom";
+import { authApi } from "../../services/auth.api.js";
 import { getErrorMessage } from "../../utils/format.js";
 import qurixIcon from "../../assets/images/qurix-icon.png";
-import { AlertTriangleIcon, ArrowRightIcon } from "../../components/ui/Icons.jsx";
+import {
+  AlertTriangleIcon,
+  ArrowRightIcon,
+  ShieldCheckIcon,
+} from "../../components/ui/Icons.jsx";
 
 export default function RegisterPage() {
-  const { register } = useAuth();
-  const navigate = useNavigate();
-
   const [form, setForm] = useState({
     fullName: "",
     username: "",
@@ -26,17 +27,23 @@ export default function RegisterPage() {
     setError("");
     setSubmitting(true);
     try {
-      await register({
+      const res = await authApi.startHostedRegister({
         fullName: form.fullName.trim(),
         username: form.username.trim().toLowerCase(),
         email: form.email.trim().toLowerCase(),
         phone: form.phone.trim() || null,
         password: form.password,
       });
-      navigate("/dashboard", { replace: true });
+
+      const verifyUrl = res?.data?.verifyUrl;
+      if (!verifyUrl) {
+        throw new Error("Could not generate Hosted OTP verification link.");
+      }
+
+      // Zero-Proxy Hosted Verify: redirect browser straight to Email Sender Verify Page
+      window.location.href = verifyUrl;
     } catch (err) {
       setError(getErrorMessage(err, "Registration failed"));
-    } finally {
       setSubmitting(false);
     }
   };
@@ -48,7 +55,7 @@ export default function RegisterPage() {
           <img src={qurixIcon} alt="Qurix" className="mx-auto h-14 w-14 object-contain" />
           <h1 className="mt-3 text-2xl font-bold text-[#0B1A4A]">Create your Qurix account</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Track your mock tests, streaks, and leaderboard rank.
+            Verify once via Email Sender Hosted OTP (Sync DM or Gmail).
           </p>
         </div>
 
@@ -139,7 +146,10 @@ export default function RegisterPage() {
             disabled={submitting}
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#0B1A4A] py-2.5 text-sm font-semibold text-white hover:bg-blue-900 disabled:opacity-60 transition-colors"
           >
-            <span>{submitting ? "Creating account..." : "Create Account"}</span>
+            <ShieldCheckIcon className="w-4 h-4" />
+            <span>
+              {submitting ? "Redirecting to OTP Verify..." : "Continue to Verify OTP"}
+            </span>
             <ArrowRightIcon className="w-4 h-4" />
           </button>
         </form>
