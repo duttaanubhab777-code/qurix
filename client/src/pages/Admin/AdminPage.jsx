@@ -19,9 +19,9 @@ import {
   ClockIcon,
   LayersIcon,
   ImageIcon,
-  TrashIcon,
   SparklesIcon,
   CloseIcon,
+  SearchIcon,
 } from "../../components/ui/Icons.jsx";
 
 const DOMAIN_OPTIONS = [
@@ -30,12 +30,15 @@ const DOMAIN_OPTIONS = [
 ];
 
 const QUESTION_TYPE_OPTIONS = [
-  { value: "SINGLE_CORRECT", label: "Single Correct (MCQ)" },
-  { value: "MULTIPLE_CORRECT", label: "Multiple Correct (MSQ)" },
-  { value: "NUMERICAL", label: "Numerical Value" },
-  { value: "TRUE_FALSE", label: "True / False" },
-  { value: "SHORT_ANSWER", label: "Short Answer (Subjective)" },
-  { value: "LONG_ANSWER", label: "Long Answer (Broad)" },
+  { value: "SINGLE_CORRECT", label: "Single Correct (MCQ)", sublabel: "1 right option" },
+  { value: "MULTIPLE_CORRECT", label: "Multiple Correct (MSQ)", sublabel: "1 or more right options" },
+  { value: "ASSERTION_REASON", label: "Assertion & Reason", sublabel: "Statement A & Reason R" },
+  { value: "MATRIX_MATCH", label: "Matrix Match", sublabel: "Match column I & II" },
+  { value: "NUMERICAL", label: "Numerical Value", sublabel: "Decimal / tolerance answer" },
+  { value: "INTEGER", label: "Integer Type", sublabel: "Exact integer answer" },
+  { value: "TRUE_FALSE", label: "True / False", sublabel: "2-choice verification" },
+  { value: "SHORT_ANSWER", label: "Short Answer (Board)", sublabel: "1–3 marks manual grading" },
+  { value: "LONG_ANSWER", label: "Long Answer (Broad)", sublabel: "5+ marks manual grading" },
 ];
 
 const DIFFICULTY_OPTIONS = [
@@ -44,9 +47,106 @@ const DIFFICULTY_OPTIONS = [
   { value: "HARD", label: "Hard" },
 ];
 
+const NATURE_OPTIONS = [
+  { value: "", label: "Not Specified" },
+  { value: "CONCEPTUAL", label: "Conceptual" },
+  { value: "FORMULA_BASED", label: "Formula Based" },
+  { value: "NUMERICAL_HEAVY", label: "Numerical Heavy" },
+  { value: "MEMORY_BASED", label: "Memory Based" },
+  { value: "MULTI_CONCEPT", label: "Multi-Concept (Advanced)" },
+];
+
 const LANGUAGE_OPTIONS = [
   { value: "EN", label: "English (EN)" },
   { value: "BN", label: "বাংলা (BN)" },
+];
+
+const TERM_OPTIONS = [
+  { value: "", label: "None / Full Year" },
+  { value: "SEM_1", label: "Semester 1 (Class 11)" },
+  { value: "SEM_2", label: "Semester 2 (Class 11)" },
+  { value: "SEM_3", label: "Semester 3 (Class 12)" },
+  { value: "SEM_4", label: "Semester 4 (Class 12)" },
+];
+
+const STRATEGY_OPTIONS = [
+  { value: "EXACT_MATCH", label: "Exact Match", sublabel: "JEE Main / NEET / WBJEE Cat-1" },
+  { value: "NUMERICAL_TOLERANCE", label: "Numerical Tolerance", sublabel: "Range or ± tolerance" },
+  { value: "PARTIAL_PROPORTIONAL", label: "Partial Proportional", sublabel: "WBJEE Category-3" },
+  { value: "PARTIAL_PER_OPTION", label: "Partial Per Option", sublabel: "JEE Advanced (+1/opt)" },
+  { value: "MANUAL", label: "Manual Grading", sublabel: "Board Short / Long answers" },
+];
+
+const STATUS_OPTIONS = [
+  { value: "APPROVED", label: "Publish Immediately (APPROVED)" },
+  { value: "DRAFT", label: "Save as Draft (DRAFT)" },
+  { value: "PENDING_REVIEW", label: "Send to Review (PENDING_REVIEW)" },
+];
+
+const PYQ_EXAM_OPTIONS = [
+  { value: "JEE_MAIN", label: "JEE Main" },
+  { value: "JEE_ADV", label: "JEE Advanced" },
+  { value: "WBJEE", label: "WBJEE" },
+  { value: "NEET", label: "NEET UG" },
+  { value: "WBCHSE", label: "WBCHSE Board" },
+  { value: "CBSE", label: "CBSE Board" },
+];
+
+const QUICK_PRESETS = [
+  {
+    label: "JEE Main MCQ",
+    type: "SINGLE_CORRECT",
+    positive: 4,
+    negative: 1,
+    partial: 0,
+    strategy: "EXACT_MATCH",
+    timeSec: 120,
+  },
+  {
+    label: "JEE Numerical",
+    type: "NUMERICAL",
+    positive: 4,
+    negative: 0,
+    partial: 0,
+    strategy: "NUMERICAL_TOLERANCE",
+    timeSec: 120,
+  },
+  {
+    label: "JEE Adv MSQ",
+    type: "MULTIPLE_CORRECT",
+    positive: 4,
+    negative: 2,
+    partial: 1,
+    strategy: "PARTIAL_PER_OPTION",
+    timeSec: 150,
+  },
+  {
+    label: "WBJEE Cat-3",
+    type: "MULTIPLE_CORRECT",
+    positive: 2,
+    negative: 0,
+    partial: 0,
+    strategy: "PARTIAL_PROPORTIONAL",
+    timeSec: 120,
+  },
+  {
+    label: "NEET UG",
+    type: "SINGLE_CORRECT",
+    positive: 4,
+    negative: 1,
+    partial: 0,
+    strategy: "EXACT_MATCH",
+    timeSec: 60,
+  },
+  {
+    label: "Board Broad",
+    type: "LONG_ANSWER",
+    positive: 5,
+    negative: 0,
+    partial: 0,
+    strategy: "MANUAL",
+    timeSec: 240,
+  },
 ];
 
 const LATEX_SNIPPETS = [
@@ -57,9 +157,12 @@ const LATEX_SNIPPETS = [
   { label: "π", code: " π " },
   { label: "θ", code: " θ " },
   { label: "±", code: " ± " },
+  { label: "→", code: " → " },
   { label: "int", code: " $\\int_{a}^{b} f(x)\\,dx$ " },
   { label: "sum", code: " $\\sum_{i=1}^{n}$ " },
 ];
+
+const OPTION_KEYS = ["A", "B", "C", "D", "E", "F"];
 
 const createInitialOptions = () => [
   { key: "A", text: "", assets: [] },
@@ -76,36 +179,86 @@ const makeSubjectCode = (name = "") => {
   return (cleaned.slice(0, 12) || "SUB").padEnd(2, "X");
 };
 
+const OPTION_BASED_TYPES = new Set([
+  "SINGLE_CORRECT",
+  "MULTIPLE_CORRECT",
+  "ASSERTION_REASON",
+  "MATRIX_MATCH",
+]);
+
+const NUMERIC_TYPES = new Set(["NUMERICAL", "INTEGER"]);
+const SUBJECTIVE_TYPES = new Set(["SHORT_ANSWER", "LONG_ANSWER"]);
+
 export default function AdminPage() {
   const [tab, setTab] = useState("create"); // create | ocr | review | grading
   const [subjects, setSubjects] = useState([]);
   const [chapters, setChapters] = useState([]);
+  const [exams, setExams] = useState([]);
   const [notice, setNotice] = useState({ type: "", text: "" });
+  const [seedingSyllabus, setSeedingSyllabus] = useState(false);
 
-  // Create Question Form
+  // Create Question Form — Full Backend Schema
   const [domain, setDomain] = useState("ACADEMIC");
   const [subjectId, setSubjectId] = useState("");
   const [chapterId, setChapterId] = useState("");
+  const [topicSlug, setTopicSlug] = useState("");
+  const [classLevels, setClassLevels] = useState(["11", "12"]);
+  const [selectedExamIds, setSelectedExamIds] = useState([]);
+  const [term, setTerm] = useState("");
   const [categorySlug, setCategorySlug] = useState("pop-culture-fun");
+
   const [type, setType] = useState("SINGLE_CORRECT");
   const [difficulty, setDifficulty] = useState("MEDIUM");
+  const [nature, setNature] = useState("CONCEPTUAL");
   const [language, setLanguage] = useState("EN");
+  const [status, setStatus] = useState("APPROVED");
+  const [estimatedTimeSec, setEstimatedTimeSec] = useState(120);
+  const [tagsInput, setTagsInput] = useState("");
+
   const [stemText, setStemText] = useState("");
   const [questionAssets, setQuestionAssets] = useState([]);
   const [options, setOptions] = useState(createInitialOptions);
   const [correctOptions, setCorrectOptions] = useState(["A"]);
-  const [numericalValue, setNumericalValue] = useState("");
+
+  // Numerical / Integer
+  const [numericValue, setNumericValue] = useState("");
+  const [tolerance, setTolerance] = useState("");
+  const [rangeMin, setRangeMin] = useState("");
+  const [rangeMax, setRangeMax] = useState("");
+  const [unit, setUnit] = useState("");
   const [allowDecimal, setAllowDecimal] = useState(false);
-  const [solutionText, setSolutionText] = useState("");
-  const [solutionAssets, setSolutionAssets] = useState([]);
+  const [decimalPlaces, setDecimalPlaces] = useState(2);
+  const [allowNegative, setAllowNegative] = useState(true);
+
+  // Subjective model answer
+  const [subjectiveAnswer, setSubjectiveAnswer] = useState("");
+
+  // Marks & Scoring Strategy
+  const [scoringStrategy, setScoringStrategy] = useState("EXACT_MATCH");
   const [positiveMarks, setPositiveMarks] = useState(4);
   const [negativeMarks, setNegativeMarks] = useState(1);
+  const [partialMarks, setPartialMarks] = useState(0);
+
+  // PYQ Metadata
+  const [isPyq, setIsPyq] = useState(false);
+  const [pyqExamCode, setPyqExamCode] = useState("JEE_MAIN");
+  const [pyqYear, setPyqYear] = useState(new Date().getFullYear());
+  const [pyqShift, setPyqShift] = useState("");
+  const [pyqReference, setPyqReference] = useState("");
+
+  // Solution & Hint
+  const [solutionHint, setSolutionHint] = useState("");
+  const [solutionText, setSolutionText] = useState("");
+  const [solutionAssets, setSolutionAssets] = useState([]);
+
+  const [dupStatus, setDupStatus] = useState(null);
+  const [checkingDup, setCheckingDup] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Free-Aspect Cropper state: { file, target: 'question' | 'solution' | 'option', optionIdx?: number }
+  // Free-Aspect Cropper state
   const [cropJob, setCropJob] = useState(null);
 
-  // Inline "+ Add New Subject / Chapter" Modals
+  // Inline "+ Add New Subject / Chapter / Topic" Modals
   const [subjectModalOpen, setSubjectModalOpen] = useState(false);
   const [newSubName, setNewSubName] = useState("");
   const [newSubCode, setNewSubCode] = useState("");
@@ -114,7 +267,12 @@ export default function AdminPage() {
   const [chapterModalOpen, setChapterModalOpen] = useState(false);
   const [newChapTitle, setNewChapTitle] = useState("");
   const [newChapTerm, setNewChapTerm] = useState("");
+  const [newChapClass, setNewChapClass] = useState("11");
   const [creatingChap, setCreatingChap] = useState(false);
+
+  const [topicModalOpen, setTopicModalOpen] = useState(false);
+  const [newTopicTitle, setNewTopicTitle] = useState("");
+  const [creatingTopic, setCreatingTopic] = useState(false);
 
   // OCR Bulk Import
   const [ocrLoading, setOcrLoading] = useState(false);
@@ -130,16 +288,22 @@ export default function AdminPage() {
   const [activeGrading, setActiveGrading] = useState(null);
   const [marksDraft, setMarksDraft] = useState({});
 
-  const loadSubjects = () =>
-    catalogueApi
-      .listSubjects({ isActive: true, limit: 100 })
-      .then((res) => setSubjects(res?.data?.subjects || []))
+  const loadCatalogue = () =>
+    Promise.all([
+      catalogueApi.listSubjects({ isActive: true, limit: 100 }),
+      catalogueApi.listExams({ isActive: true, limit: 50 }),
+    ])
+      .then(([subRes, examRes]) => {
+        setSubjects(subRes?.data?.subjects || []);
+        setExams(examRes?.data?.exams || []);
+      })
       .catch(() => {});
 
   const loadChapters = (sid) => {
     if (!sid) {
       setChapters([]);
       setChapterId("");
+      setTopicSlug("");
       return Promise.resolve();
     }
     return catalogueApi
@@ -149,12 +313,57 @@ export default function AdminPage() {
   };
 
   useEffect(() => {
-    loadSubjects();
+    loadCatalogue();
   }, []);
 
   useEffect(() => {
     loadChapters(subjectId);
   }, [subjectId]);
+
+  const activeChapter = useMemo(
+    () => chapters.find((c) => c._id === chapterId) || null,
+    [chapters, chapterId]
+  );
+
+  // Auto-sync classLevels & term when a chapter is selected
+  useEffect(() => {
+    if (!activeChapter) return;
+    if (activeChapter.classLevels?.length > 0) {
+      setClassLevels(activeChapter.classLevels);
+    }
+    if (activeChapter.term) {
+      setTerm(activeChapter.term);
+    }
+  }, [activeChapter]);
+
+  // Auto-align scoringStrategy when question type changes
+  const handleTypeChange = (nextType) => {
+    setType(nextType);
+    if (NUMERIC_TYPES.has(nextType)) {
+      setScoringStrategy("NUMERICAL_TOLERANCE");
+      setAllowDecimal(nextType === "NUMERICAL");
+    } else if (SUBJECTIVE_TYPES.has(nextType)) {
+      setScoringStrategy("MANUAL");
+      setNegativeMarks(0);
+    } else if (nextType === "MULTIPLE_CORRECT") {
+      setScoringStrategy("PARTIAL_PER_OPTION");
+      setPartialMarks(1);
+    } else {
+      setScoringStrategy("EXACT_MATCH");
+      setPartialMarks(0);
+    }
+  };
+
+  const applyPreset = (preset) => {
+    setType(preset.type);
+    setPositiveMarks(preset.positive);
+    setNegativeMarks(preset.negative);
+    setPartialMarks(preset.partial);
+    setScoringStrategy(preset.strategy);
+    setEstimatedTimeSec(preset.timeSec);
+    setAllowDecimal(preset.type === "NUMERICAL");
+    setNotice({ type: "success", text: `Applied "${preset.label}" scoring & type preset.` });
+  };
 
   const subjectOptions = useMemo(
     () =>
@@ -171,9 +380,26 @@ export default function AdminPage() {
       chapters.map((c) => ({
         value: c._id,
         label: c.title || c.name,
-        sublabel: c.term || undefined,
+        sublabel: [
+          c.classLevels?.length ? `Class ${c.classLevels.join("/")}` : "",
+          c.term || "",
+          c.topics?.length ? `${c.topics.length} topics` : "",
+        ]
+          .filter(Boolean)
+          .join(" • "),
       })),
     [chapters]
+  );
+
+  const topicOptions = useMemo(
+    () => [
+      { value: "", label: "General / Whole Chapter" },
+      ...(activeChapter?.topics || []).map((t) => ({
+        value: t.slug,
+        label: t.title,
+      })),
+    ],
+    [activeChapter]
   );
 
   const loadReviewQueue = () => {
@@ -199,14 +425,48 @@ export default function AdminPage() {
     if (tab === "grading") loadPendingGrading();
   }, [tab]);
 
+  const handleSyncOfficialSyllabus = async () => {
+    setSeedingSyllabus(true);
+    setNotice({ type: "", text: "" });
+    try {
+      const res = await catalogueApi.seedOfficialSyllabus();
+      const d = res?.data || {};
+      await loadCatalogue();
+      if (subjectId) await loadChapters(subjectId);
+      setNotice({
+        type: "success",
+        text: `Synced official syllabus: ${d.subjectsSeeded || 10} subjects, ${d.chaptersSeeded || 82} chapters, ${d.examsSeeded || 0} exams & ${d.blueprintsSeeded || 0} blueprints.`,
+      });
+    } catch (err) {
+      setNotice({
+        type: "error",
+        text: getErrorMessage(err, "Only Admins can sync the official syllabus"),
+      });
+    } finally {
+      setSeedingSyllabus(false);
+    }
+  };
+
   const toggleCorrectKey = (key) => {
-    if (type === "MULTIPLE_CORRECT") {
+    if (type === "MULTIPLE_CORRECT" || type === "MATRIX_MATCH") {
       setCorrectOptions((prev) =>
         prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
       );
     } else {
       setCorrectOptions([key]);
     }
+  };
+
+  const toggleClassLevel = (lvl) => {
+    setClassLevels((prev) =>
+      prev.includes(lvl) ? prev.filter((x) => x !== lvl) : [...prev, lvl]
+    );
+  };
+
+  const toggleExamId = (id) => {
+    setSelectedExamIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
   };
 
   // --- Inline Add New Subject ---
@@ -222,10 +482,11 @@ export default function AdminPage() {
         code,
       });
       const created = res?.data?.subject;
-      await loadSubjects();
+      await loadCatalogue();
       if (created?._id) {
         setSubjectId(created._id);
         setChapterId("");
+        setTopicSlug("");
       }
       setNewSubName("");
       setNewSubCode("");
@@ -251,6 +512,7 @@ export default function AdminPage() {
       const res = await catalogueApi.createChapter({
         subjectId,
         title: newChapTitle.trim(),
+        classLevels: newChapClass ? [newChapClass] : [],
         term: newChapTerm.trim() || null,
         order: chapters.length + 1,
       });
@@ -258,6 +520,7 @@ export default function AdminPage() {
       await loadChapters(subjectId);
       if (created?._id) {
         setChapterId(created._id);
+        setTopicSlug("");
       }
       setNewChapTitle("");
       setNewChapTerm("");
@@ -273,7 +536,59 @@ export default function AdminPage() {
     }
   };
 
-  // --- Image Pick -> Open Free-Aspect Cropper -> Upload to Cloudinary ---
+  // --- Inline Add New Topic to Active Chapter ---
+  const handleCreateTopic = async (e) => {
+    e.preventDefault();
+    if (!chapterId || !newTopicTitle.trim()) return;
+    setCreatingTopic(true);
+    setNotice({ type: "", text: "" });
+    try {
+      const res = await catalogueApi.addChapterTopic(chapterId, {
+        title: newTopicTitle.trim(),
+      });
+      const updatedChapter = res?.data?.chapter;
+      await loadChapters(subjectId);
+      const lastTopic = updatedChapter?.topics?.[updatedChapter.topics.length - 1];
+      if (lastTopic?.slug) setTopicSlug(lastTopic.slug);
+      setNewTopicTitle("");
+      setTopicModalOpen(false);
+      setNotice({ type: "success", text: `Topic "${newTopicTitle.trim()}" added.` });
+    } catch (err) {
+      setNotice({ type: "error", text: getErrorMessage(err, "Could not add topic") });
+    } finally {
+      setCreatingTopic(false);
+    }
+  };
+
+  // --- Duplicate Check ---
+  const handleCheckDuplicate = async () => {
+    if (!stemText.trim()) return;
+    setCheckingDup(true);
+    setDupStatus(null);
+    try {
+      const res = await questionApi.checkDuplicate({
+        domain,
+        type,
+        language,
+        content: { text: convertNaturalMathToLatex(stemText.trim()), assets: questionAssets },
+        options: OPTION_BASED_TYPES.has(type)
+          ? options
+              .filter((o) => o.text.trim() || o.assets?.length)
+              .map((o) => ({
+                key: o.key,
+                content: { text: convertNaturalMathToLatex(o.text.trim()), assets: o.assets || [] },
+              }))
+          : [],
+      });
+      setDupStatus(res?.data || { isDuplicate: false });
+    } catch (err) {
+      setNotice({ type: "error", text: getErrorMessage(err, "Duplicate check failed") });
+    } finally {
+      setCheckingDup(false);
+    }
+  };
+
+  // --- Image Cropper -> Cloudinary Upload ---
   const openCropper = (file, target, optionIdx = null) => {
     if (!file) return;
     setCropJob({ file, target, optionIdx });
@@ -343,7 +658,6 @@ export default function AdminPage() {
         )
       );
     }
-    // Zero-Waste immediate Cloudinary cleanup
     uploadApi.deleteAsset(publicId).catch(() => {});
   };
 
@@ -368,7 +682,7 @@ export default function AdminPage() {
   };
 
   const loadCandidateIntoCreator = (cand) => {
-    setType(cand.type || "SINGLE_CORRECT");
+    handleTypeChange(cand.type || "SINGLE_CORRECT");
     setStemText(cand.stem || "");
     if (cand.options?.length >= 2) {
       const filled = ["A", "B", "C", "D"].map((k) => {
@@ -380,7 +694,7 @@ export default function AdminPage() {
     setTab("create");
     setNotice({
       type: "success",
-      text: "Loaded OCR draft into Question Creator. Review and save.",
+      text: "Loaded OCR draft into Question Studio. Review and save.",
     });
   };
 
@@ -403,55 +717,98 @@ export default function AdminPage() {
 
     setSubmitting(true);
     try {
-      const isObj =
-        type === "SINGLE_CORRECT" ||
-        type === "MULTIPLE_CORRECT" ||
-        type === "TRUE_FALSE";
+      const isOptionBased = OPTION_BASED_TYPES.has(type);
+      const isTF = type === "TRUE_FALSE";
+      const isNum = NUMERIC_TYPES.has(type);
+      const isSubj = SUBJECTIVE_TYPES.has(type);
 
-      const formattedOptions =
-        type === "TRUE_FALSE"
-          ? [
-              { key: "A", content: { text: "True", assets: [] } },
-              { key: "B", content: { text: "False", assets: [] } },
-            ]
-          : isObj
-            ? options
-                .filter((o) => o.text.trim() || (o.assets && o.assets.length > 0))
-                .map((o) => ({
-                  key: o.key,
-                  content: {
-                    text: convertNaturalMathToLatex(o.text.trim()),
-                    assets: o.assets || [],
-                  },
-                }))
-            : [];
+      const formattedOptions = isTF
+        ? [
+            { key: "A", content: { text: "True", assets: [] } },
+            { key: "B", content: { text: "False", assets: [] } },
+          ]
+        : isOptionBased
+          ? options
+              .filter((o) => o.text.trim() || (o.assets && o.assets.length > 0))
+              .map((o) => ({
+                key: o.key,
+                content: {
+                  text: convertNaturalMathToLatex(o.text.trim()),
+                  assets: o.assets || [],
+                },
+              }))
+          : [];
+
+      const parsedTags = tagsInput
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+      const answerPayload = {
+        correctOptions: isOptionBased || isTF ? correctOptions : [],
+        ...(isNum
+          ? {
+              numericValue: numericValue !== "" ? Number(numericValue) : null,
+              numericRange: {
+                min: rangeMin !== "" ? Number(rangeMin) : null,
+                max: rangeMax !== "" ? Number(rangeMax) : null,
+              },
+              tolerance: tolerance !== "" ? Number(tolerance) : null,
+              unit: unit.trim() || null,
+            }
+          : {}),
+        ...(isSubj && subjectiveAnswer.trim()
+          ? { textAnswer: convertNaturalMathToLatex(subjectiveAnswer.trim()) }
+          : {}),
+      };
 
       const payload = {
         domain,
-        ...(domain === "ACADEMIC" ? { subjectId, chapterId } : { categorySlug }),
+        ...(domain === "ACADEMIC"
+          ? {
+              subjectId,
+              chapterId,
+              academic: {
+                classLevels,
+                examIds: selectedExamIds,
+                term: term || null,
+              },
+              source: isPyq
+                ? {
+                    isPyq: true,
+                    examCode: pyqExamCode || null,
+                    year: pyqYear ? Number(pyqYear) : null,
+                    shift: pyqShift.trim() || null,
+                    reference: pyqReference.trim(),
+                  }
+                : { isPyq: false },
+            }
+          : { categorySlug }),
+        topicSlug: topicSlug || null,
         type,
         difficulty,
+        nature: nature || null,
         language,
+        status,
+        tags: parsedTags,
+        estimatedTimeSec: Number(estimatedTimeSec) || 60,
         content: {
           text: convertNaturalMathToLatex(stemText.trim()),
           assets: questionAssets,
         },
         options: formattedOptions,
-        answer: {
-          correctOptions: isObj ? correctOptions : [],
-          ...(type === "NUMERICAL" ? { numericValue: Number(numericalValue) } : {}),
-        },
-        ...(type === "NUMERICAL"
+        answer: answerPayload,
+        ...(isNum
           ? {
               numericConfig: {
-                allowDecimal,
-                decimalPlaces: allowDecimal ? 2 : 0,
-                allowNegative: true,
+                allowDecimal: type === "INTEGER" ? false : allowDecimal,
+                decimalPlaces: type === "INTEGER" ? 0 : allowDecimal ? Number(decimalPlaces) : 0,
+                allowNegative,
               },
             }
           : {}),
         solution: {
-          hint: "",
+          hint: convertNaturalMathToLatex(solutionHint.trim()),
           content: {
             text: convertNaturalMathToLatex(solutionText.trim()),
             assets: solutionAssets,
@@ -460,19 +817,26 @@ export default function AdminPage() {
         marks: {
           positive: Number(positiveMarks),
           negative: Number(negativeMarks),
-          partial: 0,
+          partial: Number(partialMarks),
+          strategy: scoringStrategy,
         },
       };
 
       const res = await questionApi.create(payload);
       setNotice({
         type: "success",
-        text: `Question created (${res?.data?.question?.status || "SAVED"}).`,
+        text: `Question saved (${res?.data?.question?.status || status})! Ready for the next question.`,
       });
       setStemText("");
       setQuestionAssets([]);
+      setSolutionHint("");
       setSolutionText("");
       setSolutionAssets([]);
+      setSubjectiveAnswer("");
+      setNumericValue("");
+      setRangeMin("");
+      setRangeMax("");
+      setDupStatus(null);
       setOptions(createInitialOptions());
     } catch (err) {
       setNotice({ type: "error", text: getErrorMessage(err, "Could not create question") });
@@ -481,12 +845,12 @@ export default function AdminPage() {
     }
   };
 
-  const handleReviewDecision = async (questionId, status) => {
+  const handleReviewDecision = async (questionId, nextStatus) => {
     setNotice({ type: "", text: "" });
     try {
-      await questionApi.review(questionId, { status });
+      await questionApi.review(questionId, { status: nextStatus });
       setReviewList((prev) => prev.filter((q) => q._id !== questionId));
-      setNotice({ type: "success", text: `Question marked ${status}.` });
+      setNotice({ type: "success", text: `Question marked ${nextStatus}.` });
     } catch (err) {
       setNotice({ type: "error", text: getErrorMessage(err, "Review update failed") });
     }
@@ -533,6 +897,7 @@ export default function AdminPage() {
 
   return (
     <div className="space-y-6 animate-fade-up">
+      {/* Header + 1-Click Syllabus Sync + Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0B1A4A] text-white shadow-sm">
@@ -540,38 +905,50 @@ export default function AdminPage() {
           </div>
           <div>
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1A4A]">
-              Admin &amp; Reviewer Console
+              Admin Question Studio
             </h1>
             <p className="text-sm text-slate-600">
-              Auto-LaTeX questions, free-ratio cropped diagrams, OCR import, and manual grading.
+              Full JEE, NEET, WBJEE &amp; Board syllabus, auto-LaTeX, cropped diagrams &amp; grading.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
-          {[
-            { key: "create", label: "Create", icon: PlusIcon },
-            { key: "ocr", label: "OCR Import", icon: LayersIcon },
-            { key: "review", label: "Review", icon: CheckCircleIcon },
-            { key: "grading", label: "Grading", icon: ClipboardCheckIcon },
-          ].map((t) => {
-            const Icon = t.icon;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setTab(t.key)}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
-                  tab === t.key
-                    ? "bg-[#0B1A4A] text-white"
-                    : "text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={seedingSyllabus}
+            onClick={handleSyncOfficialSyllabus}
+            className="inline-flex items-center gap-1.5 rounded-2xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60 transition-colors"
+          >
+            <SparklesIcon className="h-4 w-4 text-amber-600" />
+            <span>{seedingSyllabus ? "Syncing Syllabus..." : "Sync Official Syllabus"}</span>
+          </button>
+
+          <div className="flex flex-wrap gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs">
+            {[
+              { key: "create", label: "Create", icon: PlusIcon },
+              { key: "ocr", label: "OCR Import", icon: LayersIcon },
+              { key: "review", label: "Review", icon: CheckCircleIcon },
+              { key: "grading", label: "Grading", icon: ClipboardCheckIcon },
+            ].map((t) => {
+              const Icon = t.icon;
+              return (
+                <button
+                  key={t.key}
+                  type="button"
+                  onClick={() => setTab(t.key)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors ${
+                    tab === t.key
+                      ? "bg-[#0B1A4A] text-white"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                  <span>{t.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -592,70 +969,171 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* TAB 1: CREATE QUESTION */}
+      {/* TAB 1: ADVANCED QUESTION STUDIO */}
       {tab === "create" && (
         <form
           onSubmit={handleCreateQuestion}
           className="space-y-6 rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-7 shadow-xs"
         >
-          <div className="grid gap-4 sm:grid-cols-3">
+          {/* 1-Tap Exam Presets */}
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5">
+            <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500">
+              1-Tap Exam Pattern Preset (Auto-sets Type, Marks &amp; Strategy)
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {QUICK_PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => applyPreset(p)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#0B1A4A] hover:border-blue-500 hover:bg-blue-50 transition-colors"
+                >
+                  {p.label} (+{p.positive}/-{p.negative})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Section A: Classification & Syllabus */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <PopupSelect
               label="Domain"
               value={domain}
               onChange={setDomain}
               options={DOMAIN_OPTIONS}
             />
-
             <PopupSelect
               label="Question Type"
               value={type}
-              onChange={setType}
+              onChange={handleTypeChange}
               options={QUESTION_TYPE_OPTIONS}
             />
-
-            <div className="grid grid-cols-2 gap-3">
-              <PopupSelect
-                label="Difficulty"
-                value={difficulty}
-                onChange={setDifficulty}
-                options={DIFFICULTY_OPTIONS}
-              />
-              <PopupSelect
-                label="Language"
-                value={language}
-                onChange={setLanguage}
-                options={LANGUAGE_OPTIONS}
-              />
-            </div>
+            <PopupSelect
+              label="Difficulty"
+              value={difficulty}
+              onChange={setDifficulty}
+              options={DIFFICULTY_OPTIONS}
+            />
+            <PopupSelect
+              label="Language"
+              value={language}
+              onChange={setLanguage}
+              options={LANGUAGE_OPTIONS}
+            />
           </div>
 
           {domain === "ACADEMIC" ? (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <PopupSelect
-                label="Subject"
-                value={subjectId}
-                onChange={(val) => {
-                  setSubjectId(val);
-                  setChapterId("");
-                }}
-                options={subjectOptions}
-                placeholder="Select Subject"
-                searchable
-                addNewLabel="+ Add New Subject"
-                onAddNew={() => setSubjectModalOpen(true)}
-              />
+            <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4">
+              <div className="grid gap-4 sm:grid-cols-3">
+                <PopupSelect
+                  label="Subject"
+                  value={subjectId}
+                  onChange={(val) => {
+                    setSubjectId(val);
+                    setChapterId("");
+                    setTopicSlug("");
+                  }}
+                  options={subjectOptions}
+                  placeholder="Select Subject"
+                  searchable
+                  addNewLabel="+ Add New Subject"
+                  onAddNew={() => setSubjectModalOpen(true)}
+                />
 
-              <PopupSelect
-                label="Chapter"
-                value={chapterId}
-                onChange={setChapterId}
-                options={chapterOptions}
-                placeholder={subjectId ? "Select Chapter" : "Select Subject first"}
-                disabled={!subjectId}
-                searchable
-                addNewLabel="+ Add New Chapter"
-                onAddNew={subjectId ? () => setChapterModalOpen(true) : null}
-              />
+                <PopupSelect
+                  label="Chapter"
+                  value={chapterId}
+                  onChange={(val) => {
+                    setChapterId(val);
+                    setTopicSlug("");
+                  }}
+                  options={chapterOptions}
+                  placeholder={subjectId ? "Select Chapter" : "Select Subject first"}
+                  disabled={!subjectId}
+                  searchable
+                  addNewLabel="+ Add New Chapter"
+                  onAddNew={subjectId ? () => setChapterModalOpen(true) : null}
+                />
+
+                <PopupSelect
+                  label="Topic"
+                  value={topicSlug}
+                  onChange={setTopicSlug}
+                  options={topicOptions}
+                  placeholder={chapterId ? "Select Topic" : "Select Chapter first"}
+                  disabled={!chapterId}
+                  searchable
+                  addNewLabel="+ Add New Topic"
+                  onAddNew={chapterId ? () => setTopicModalOpen(true) : null}
+                />
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <PopupSelect
+                  label="Question Nature"
+                  value={nature}
+                  onChange={setNature}
+                  options={NATURE_OPTIONS}
+                />
+                <PopupSelect
+                  label="Semester / Term"
+                  value={term}
+                  onChange={setTerm}
+                  options={TERM_OPTIONS}
+                />
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
+                    Class Level
+                  </label>
+                  <div className="flex gap-2">
+                    {["11", "12"].map((lvl) => {
+                      const active = classLevels.includes(lvl);
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => toggleClassLevel(lvl)}
+                          className={`flex-1 rounded-2xl border py-3 text-sm font-bold transition-colors ${
+                            active
+                              ? "border-blue-600 bg-blue-600 text-white"
+                              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                          }`}
+                        >
+                          Class {lvl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {/* Target Exams multi-select pills */}
+              {exams.length > 0 && (
+                <div>
+                  <p className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-600">
+                    Target Exams (Tap to tag)
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {exams.map((ex) => {
+                      const active = selectedExamIds.includes(ex._id);
+                      return (
+                        <button
+                          key={ex._id}
+                          type="button"
+                          onClick={() => toggleExamId(ex._id)}
+                          className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                            active
+                              ? "border-[#0B1A4A] bg-[#0B1A4A] text-white"
+                              : "border-slate-300 bg-white text-slate-700 hover:border-blue-400"
+                          }`}
+                        >
+                          {ex.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
             <div>
@@ -667,25 +1145,36 @@ export default function AdminPage() {
                 required
                 value={categorySlug}
                 onChange={(e) => setCategorySlug(e.target.value)}
-                className="w-full max-w-sm rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
+                className="w-full max-w-sm rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none focus:border-blue-600"
               />
             </div>
           )}
 
-          {/* Smart Auto-Math & Quick Insert Toolbar */}
+          {/* Section B: Smart Auto-Math & Question Stem + Cropped Image */}
           <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-bold uppercase tracking-wide text-[#0B1A4A]">
-                Auto-Math Active: type a/b, x^2, x², H₂O, sqrt(x), π directly
+                Auto-Math: type a/b, x^2, x², 10⁻³, H₂O, sqrt(x), π/2 directly
               </p>
-              <button
-                type="button"
-                onClick={() => setStemText((prev) => convertNaturalMathToLatex(prev))}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition-colors"
-              >
-                <SparklesIcon className="h-3.5 w-3.5" />
-                <span>Convert to LaTeX</span>
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={checkingDup || !stemText.trim()}
+                  onClick={handleCheckDuplicate}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                >
+                  <SearchIcon className="h-3.5 w-3.5" />
+                  <span>{checkingDup ? "Checking..." : "Check Duplicate"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStemText((prev) => convertNaturalMathToLatex(prev))}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                >
+                  <SparklesIcon className="h-3.5 w-3.5" />
+                  <span>Convert to LaTeX</span>
+                </button>
+              </div>
             </div>
             <div className="flex flex-wrap gap-1.5">
               {LATEX_SNIPPETS.map((s) => (
@@ -699,16 +1188,26 @@ export default function AdminPage() {
                 </button>
               ))}
             </div>
+            {dupStatus && (
+              <p
+                className={`text-xs font-bold ${
+                  dupStatus.isDuplicate ? "text-red-700" : "text-emerald-700"
+                }`}
+              >
+                {dupStatus.isDuplicate
+                  ? "Warning: A question with identical content already exists in the Question Bank!"
+                  : "Clean: No duplicate question found."}
+              </p>
+            )}
           </div>
 
-          {/* Question Text + Live KaTeX Preview */}
           <div className="grid gap-4 lg:grid-cols-2">
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
                   Question Text
                 </label>
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition-colors">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100">
                   <ImageIcon className="h-4 w-4" />
                   <span>Add &amp; Crop Image</span>
                   <input
@@ -742,7 +1241,7 @@ export default function AdminPage() {
               {questionAssets.length > 0 && (
                 <div className="mt-3 flex flex-wrap gap-2.5">
                   {questionAssets.map((a) => (
-                    <div key={a.publicId} className="relative group">
+                    <div key={a.publicId} className="relative">
                       <img
                         src={a.secureUrl}
                         alt={a.altText}
@@ -752,7 +1251,7 @@ export default function AdminPage() {
                         type="button"
                         onClick={() => removeAsset("question", a.publicId)}
                         aria-label="Remove question image"
-                        className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-white shadow-sm hover:bg-red-700"
+                        className="absolute -right-2 -top-2 flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-white shadow-sm"
                       >
                         <CloseIcon className="h-3.5 w-3.5" />
                       </button>
@@ -763,12 +1262,30 @@ export default function AdminPage() {
             </div>
           </div>
 
-          {/* Options with Auto-LaTeX Preview & Cropped Image Upload */}
-          {(type === "SINGLE_CORRECT" || type === "MULTIPLE_CORRECT") && (
+          {/* Section C: Adaptive Answer / Options */}
+          {OPTION_BASED_TYPES.has(type) && (
             <div className="space-y-3">
-              <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
-                Options (Tap letter to mark correct • Auto-LaTeX &amp; Cropped Image supported)
-              </p>
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                  Options (Tap letter to mark correct • Auto-LaTeX &amp; Cropped Image)
+                </p>
+                {options.length < OPTION_KEYS.length && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setOptions((prev) => [
+                        ...prev,
+                        { key: OPTION_KEYS[prev.length], text: "", assets: [] },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    <span>Add Option</span>
+                  </button>
+                )}
+              </div>
+
               <div className="grid gap-3.5 sm:grid-cols-2">
                 {options.map((opt, idx) => {
                   const isCorrect = correctOptions.includes(opt.key);
@@ -808,7 +1325,7 @@ export default function AdminPage() {
                         />
                         <label
                           title={`Upload cropped image for Option ${opt.key}`}
-                          className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors"
+                          className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
                         >
                           <ImageIcon className="h-4 w-4" />
                           <input
@@ -861,50 +1378,182 @@ export default function AdminPage() {
             </div>
           )}
 
-          {type === "NUMERICAL" && (
-            <div className="flex flex-wrap items-end gap-4">
-              <div>
-                <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
-                  Correct Numerical Value
-                </label>
-                <input
-                  type="number"
-                  step="any"
-                  required
-                  value={numericalValue}
-                  onChange={(e) => setNumericalValue(e.target.value)}
-                  className="rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px]"
-                />
+          {type === "TRUE_FALSE" && (
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-slate-600">
+                Correct Answer
+              </p>
+              <div className="flex gap-3 max-w-sm">
+                {[
+                  { key: "A", label: "True" },
+                  { key: "B", label: "False" },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setCorrectOptions([opt.key])}
+                    className={`flex-1 rounded-2xl border py-3 text-sm font-bold ${
+                      correctOptions[0] === opt.key
+                        ? "border-emerald-600 bg-emerald-600 text-white"
+                        : "border-slate-300 bg-white text-slate-700"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
               </div>
-              <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 pb-3">
-                <input
-                  type="checkbox"
-                  checked={allowDecimal}
-                  onChange={(e) => setAllowDecimal(e.target.checked)}
-                  className="h-4 w-4 rounded"
-                />
-                Allow Decimal Input
-              </label>
             </div>
           )}
 
-          {/* Marks + Model Solution with Live Preview & Image */}
-          <div className="grid gap-4 sm:grid-cols-4">
+          {NUMERIC_TYPES.has(type) && (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                    Exact Value
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    required={rangeMin === "" || rangeMax === ""}
+                    value={numericValue}
+                    onChange={(e) => setNumericValue(e.target.value)}
+                    placeholder="e.g. 13.6"
+                    className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-[15px]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                    Tolerance (±)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    min={0}
+                    value={tolerance}
+                    onChange={(e) => setTolerance(e.target.value)}
+                    placeholder="e.g. 0.05"
+                    className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-[15px]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                    Range Min (Opt)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={rangeMin}
+                    onChange={(e) => setRangeMin(e.target.value)}
+                    className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-[15px]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                    Range Max (Opt)
+                  </label>
+                  <input
+                    type="number"
+                    step="any"
+                    value={rangeMax}
+                    onChange={(e) => setRangeMax(e.target.value)}
+                    className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-[15px]"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                    Unit (Opt)
+                  </label>
+                  <input
+                    type="text"
+                    value={unit}
+                    onChange={(e) => setUnit(e.target.value)}
+                    placeholder="e.g. m/s, eV"
+                    className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-2.5 text-[15px]"
+                  />
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-5 text-sm font-semibold text-slate-700">
+                {type === "NUMERICAL" && (
+                  <>
+                    <label className="inline-flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={allowDecimal}
+                        onChange={(e) => setAllowDecimal(e.target.checked)}
+                        className="h-4 w-4 rounded"
+                      />
+                      Allow Decimal
+                    </label>
+                    {allowDecimal && (
+                      <label className="inline-flex items-center gap-2">
+                        <span>Decimals:</span>
+                        <input
+                          type="number"
+                          min={1}
+                          max={4}
+                          value={decimalPlaces}
+                          onChange={(e) => setDecimalPlaces(e.target.value)}
+                          className="w-16 rounded-xl border border-slate-300 bg-white px-2.5 py-1 text-sm"
+                        />
+                      </label>
+                    )}
+                  </>
+                )}
+                <label className="inline-flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={allowNegative}
+                    onChange={(e) => setAllowNegative(e.target.checked)}
+                    className="h-4 w-4 rounded"
+                  />
+                  Allow Negative
+                </label>
+              </div>
+            </div>
+          )}
+
+          {SUBJECTIVE_TYPES.has(type) && (
             <div>
               <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
-                Positive Marks
+                Model Subjective Answer Key (Shown to Students &amp; Graders)
+              </label>
+              <textarea
+                rows={3}
+                value={subjectiveAnswer}
+                onChange={(e) => setSubjectiveAnswer(e.target.value)}
+                placeholder="Write key marking points or full derivation..."
+                className="w-full rounded-2xl border border-slate-300 bg-white p-3.5 text-[15px]"
+              />
+            </div>
+          )}
+
+          {/* Section D: Scoring, Timing, PYQ Source & Status */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            <PopupSelect
+              label="Scoring Strategy"
+              value={scoringStrategy}
+              onChange={setScoringStrategy}
+              options={STRATEGY_OPTIONS}
+              className="lg:col-span-2"
+            />
+            <div>
+              <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                + Marks
               </label>
               <input
                 type="number"
                 min={0}
+                step="0.5"
                 value={positiveMarks}
                 onChange={(e) => setPositiveMarks(e.target.value)}
-                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px]"
+                className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-3 text-[15px]"
               />
             </div>
             <div>
-              <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
-                Negative Marks
+              <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                - Negative
               </label>
               <input
                 type="number"
@@ -912,72 +1561,196 @@ export default function AdminPage() {
                 step="0.25"
                 value={negativeMarks}
                 onChange={(e) => setNegativeMarks(e.target.value)}
-                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px]"
+                className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-3 text-[15px]"
               />
             </div>
-            <div className="sm:col-span-2">
-              <div className="mb-1.5 flex items-center justify-between">
-                <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
-                  Model Solution (Auto-LaTeX)
-                </label>
-                <label className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100">
-                  <ImageIcon className="h-3.5 w-3.5 text-blue-600" />
-                  <span>Solution Image</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = "";
-                      if (f) openCropper(f, "solution");
-                    }}
-                  />
-                </label>
-              </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                Partial / Opt
+              </label>
               <input
-                type="text"
-                value={solutionText}
-                onChange={(e) => setSolutionText(e.target.value)}
-                placeholder="e.g. Using E_n = -13.6/n^2 eV..."
-                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px]"
+                type="number"
+                min={0}
+                step="0.25"
+                value={partialMarks}
+                onChange={(e) => setPartialMarks(e.target.value)}
+                className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-3 text-[15px]"
               />
-              {solutionText.trim() && (
-                <div className="mt-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-sm text-slate-800">
-                  <MathText text={solutionText} />
-                </div>
-              )}
-              {solutionAssets.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {solutionAssets.map((a) => (
-                    <div key={a.publicId} className="relative">
-                      <img
-                        src={a.secureUrl}
-                        alt={a.altText}
-                        className="h-20 rounded-xl border border-slate-200 bg-white object-contain"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => removeAsset("solution", a.publicId)}
-                        className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-white"
-                      >
-                        <CloseIcon className="h-3 w-3" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
           </div>
 
-          <div className="flex justify-end pt-2">
+          {/* PYQ Source Box */}
+          {domain === "ACADEMIC" && (
+            <div className="rounded-2xl border border-purple-100 bg-purple-50/40 p-4 space-y-3">
+              <label className="inline-flex items-center gap-2.5 text-sm font-bold text-purple-950 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isPyq}
+                  onChange={(e) => setIsPyq(e.target.checked)}
+                  className="h-4 w-4 rounded text-purple-600"
+                />
+                <span>Mark as Previous Year Question (PYQ)</span>
+              </label>
+
+              {isPyq && (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 pt-1">
+                  <PopupSelect
+                    label="PYQ Exam"
+                    value={pyqExamCode}
+                    onChange={setPyqExamCode}
+                    options={PYQ_EXAM_OPTIONS}
+                  />
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                      Year
+                    </label>
+                    <input
+                      type="number"
+                      min={1980}
+                      max={2035}
+                      value={pyqYear}
+                      onChange={(e) => setPyqYear(e.target.value)}
+                      className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-3 text-[15px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                      Shift / Paper
+                    </label>
+                    <input
+                      type="text"
+                      value={pyqShift}
+                      onChange={(e) => setPyqShift(e.target.value)}
+                      placeholder="e.g. Jan 27 Shift 1"
+                      className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-3 text-[15px]"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                      Reference (Opt)
+                    </label>
+                    <input
+                      type="text"
+                      value={pyqReference}
+                      onChange={(e) => setPyqReference(e.target.value)}
+                      placeholder="e.g. NCERT Ch-4"
+                      className="w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-3 text-[15px]"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Section E: Hint, Solution, Tags, Time & Publish Status */}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                Hint (Optional, Auto-LaTeX)
+              </label>
+              <input
+                type="text"
+                value={solutionHint}
+                onChange={(e) => setSolutionHint(e.target.value)}
+                placeholder="e.g. Apply conservation of angular momentum L = Iω"
+                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px]"
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                Tags (Comma-separated)
+              </label>
+              <input
+                type="text"
+                value={tagsInput}
+                onChange={(e) => setTagsInput(e.target.value)}
+                placeholder="e.g. high-weightage, formula, tricky"
+                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label className="block text-xs font-bold uppercase tracking-wide text-slate-600">
+                Step-by-Step Model Solution (Auto-LaTeX)
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100">
+                <ImageIcon className="h-3.5 w-3.5 text-blue-600" />
+                <span>Add Solution Image</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) openCropper(f, "solution");
+                  }}
+                />
+              </label>
+            </div>
+            <textarea
+              rows={3}
+              value={solutionText}
+              onChange={(e) => setSolutionText(e.target.value)}
+              placeholder="e.g. Using E_n = -13.6/n^2 eV, for n = 2 we get E_2 = -3.4 eV."
+              className="w-full rounded-2xl border border-slate-300 bg-white p-3.5 text-[15px]"
+            />
+            {solutionText.trim() && (
+              <div className="mt-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-800">
+                <MathText text={solutionText} />
+              </div>
+            )}
+            {solutionAssets.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2">
+                {solutionAssets.map((a) => (
+                  <div key={a.publicId} className="relative">
+                    <img
+                      src={a.secureUrl}
+                      alt={a.altText}
+                      className="h-20 rounded-xl border border-slate-200 bg-white object-contain"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => removeAsset("solution", a.publicId)}
+                      className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-red-600 text-white"
+                    >
+                      <CloseIcon className="h-3 w-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3 items-end pt-2 border-t border-slate-100">
+            <PopupSelect
+              label="Save Status"
+              value={status}
+              onChange={setStatus}
+              options={STATUS_OPTIONS}
+            />
+            <div>
+              <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                Estimated Time (sec)
+              </label>
+              <input
+                type="number"
+                min={5}
+                max={3600}
+                value={estimatedTimeSec}
+                onChange={(e) => setEstimatedTimeSec(e.target.value)}
+                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px]"
+              />
+            </div>
             <button
               type="submit"
               disabled={submitting}
-              className="inline-flex items-center gap-2 rounded-2xl bg-blue-600 px-6 py-3.5 text-base font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 transition-colors"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-blue-600 px-6 py-3.5 text-base font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50 transition-colors"
             >
               <PlusIcon className="h-5 w-5" />
-              <span>{submitting ? "Saving..." : "Save Question"}</span>
+              <span>{submitting ? "Saving Question..." : "Save Question"}</span>
             </button>
           </div>
         </form>
@@ -1030,7 +1803,7 @@ export default function AdminPage() {
                     onClick={() => loadCandidateIntoCreator(cand)}
                     className="rounded-xl bg-[#0B1A4A] px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-700"
                   >
-                    Load into Creator
+                    Load into Studio
                   </button>
                 </div>
               ))}
@@ -1247,8 +2020,8 @@ export default function AdminPage() {
                   setNewSubName(e.target.value);
                   if (!newSubCode) setNewSubCode(makeSubjectCode(e.target.value));
                 }}
-                placeholder="e.g. Computer Science"
-                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-[15px] outline-none focus:border-blue-600"
+                placeholder="e.g. Statistics"
+                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-[15px]"
               />
             </div>
             <div>
@@ -1262,8 +2035,8 @@ export default function AdminPage() {
                 maxLength={20}
                 value={newSubCode}
                 onChange={(e) => setNewSubCode(e.target.value.toUpperCase())}
-                placeholder="e.g. CS"
-                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-[15px] font-mono uppercase outline-none focus:border-blue-600"
+                placeholder="e.g. STAT"
+                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-[15px] font-mono uppercase"
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">
@@ -1317,21 +2090,44 @@ export default function AdminPage() {
                 minLength={2}
                 value={newChapTitle}
                 onChange={(e) => setNewChapTitle(e.target.value)}
-                placeholder="e.g. Electrostatics"
-                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-[15px] outline-none focus:border-blue-600"
+                placeholder="e.g. Electromagnetic Waves"
+                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-[15px]"
               />
             </div>
-            <div>
-              <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
-                Semester / Term (Optional)
-              </label>
-              <input
-                type="text"
-                value={newChapTerm}
-                onChange={(e) => setNewChapTerm(e.target.value)}
-                placeholder="e.g. SEM_1, Class 12"
-                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-[15px] outline-none focus:border-blue-600"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                  Class
+                </label>
+                <div className="flex gap-1.5">
+                  {["11", "12"].map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setNewChapClass(c)}
+                      className={`flex-1 rounded-xl border py-2.5 text-sm font-bold ${
+                        newChapClass === c
+                          ? "border-blue-600 bg-blue-600 text-white"
+                          : "border-slate-300 bg-white text-slate-700"
+                      }`}
+                    >
+                      {c}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                  Semester (Opt)
+                </label>
+                <input
+                  type="text"
+                  value={newChapTerm}
+                  onChange={(e) => setNewChapTerm(e.target.value)}
+                  placeholder="SEM_3"
+                  className="w-full rounded-2xl border border-slate-300 px-3.5 py-2.5 text-[15px]"
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-1">
               <button
@@ -1347,6 +2143,61 @@ export default function AdminPage() {
                 className="rounded-xl bg-[#0B1A4A] px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-900 disabled:opacity-50"
               >
                 {creatingChap ? "Adding..." : "Add Chapter"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* POPUP MODAL: ADD NEW TOPIC */}
+      {topicModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-4"
+          onClick={() => setTopicModalOpen(false)}
+        >
+          <form
+            onSubmit={handleCreateTopic}
+            onClick={(e) => e.stopPropagation()}
+            className="animate-modal-pop w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-extrabold text-[#0B1A4A]">Add New Topic</h3>
+              <button
+                type="button"
+                onClick={() => setTopicModalOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600"
+              >
+                <CloseIcon className="h-5 w-5" />
+              </button>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold uppercase text-slate-600">
+                Topic Title
+              </label>
+              <input
+                type="text"
+                required
+                minLength={2}
+                value={newTopicTitle}
+                onChange={(e) => setNewTopicTitle(e.target.value)}
+                placeholder="e.g. Gauss's Law in Dielectrics"
+                className="w-full rounded-2xl border border-slate-300 px-4 py-3 text-[15px]"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setTopicModalOpen(false)}
+                className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={creatingTopic}
+                className="rounded-xl bg-[#0B1A4A] px-5 py-2.5 text-sm font-bold text-white hover:bg-blue-900 disabled:opacity-50"
+              >
+                {creatingTopic ? "Adding..." : "Add Topic"}
               </button>
             </div>
           </form>

@@ -4,6 +4,8 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { extractAuditContext } from "../utils/audit.js";
 import { objectIdSchema } from "../validators/common.validator.js";
 import * as adminService from "../services/admin.service.js";
+import { seedSubjectsAndChapters } from "../database/seeds/subjects.seed.js";
+import { seedExamsAndBlueprints } from "../database/seeds/exam-blueprints.seed.js";
 
 export const updateUserRoleSchema = z.object({
   params: z.object({ id: objectIdSchema }),
@@ -29,4 +31,20 @@ export const updateUserRole = async (req, res) => {
     extractAuditContext(req)
   );
   return ApiResponse.send(res, 200, "User role updated successfully", { user });
+};
+
+export const seedOfficialSyllabus = async (_req, res) => {
+  const subjectResult = await seedSubjectsAndChapters();
+  const examResult = await seedExamsAndBlueprints();
+  return ApiResponse.send(
+    res,
+    200,
+    "Official JEE, NEET, WBJEE & Board syllabus synced successfully",
+    {
+      subjectsSeeded: subjectResult.subjectsSeeded,
+      chaptersSeeded: subjectResult.chaptersSeeded,
+      examsSeeded: examResult.examsSeeded,
+      blueprintsSeeded: examResult.blueprintsSeeded,
+    }
+  );
 };

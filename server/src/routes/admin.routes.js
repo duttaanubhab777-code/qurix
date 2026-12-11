@@ -17,5 +17,10 @@ router.patch(
   validate(adminController.updateUserRoleSchema),
   adminController.updateUserRole
 );
+router.post(
+  "/seed-syllabus",
+  requireRole(ROLES.ADMIN, ROLES.SUPER_ADMIN),
+  adminController.seedOfficialSyllabus
+);
 
 export default router;
