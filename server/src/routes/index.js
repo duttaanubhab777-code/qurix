@@ -1,10 +1,16 @@
 import { Router } from "express";
 import healthRoutes from "./health.routes.js";
 import authRoutes from "./auth.routes.js";
+import examRoutes from "./exam.routes.js";
+import subjectRoutes from "./subject.routes.js";
+import chapterRoutes from "./chapter.routes.js";
 
 const router = Router();
 
 router.use("/health", healthRoutes);
 router.use("/auth", authRoutes);
+router.use("/exams", examRoutes);
+router.use("/subjects", subjectRoutes);
+router.use("/chapters", chapterRoutes);
 
 export default router;

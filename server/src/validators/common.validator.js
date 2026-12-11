@@ -8,3 +8,12 @@ export const objectIdSchema = z
 export const platformSchema = z
   .enum(["WEB", "ANDROID_APP", "PWA"])
   .default("WEB");
+
+export const booleanQuerySchema = z
+  .union([z.boolean(), z.enum(["true", "false"])])
+  .transform((val) => (typeof val === "boolean" ? val : val === "true"));
+
+export const paginationQueryFields = {
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+};
