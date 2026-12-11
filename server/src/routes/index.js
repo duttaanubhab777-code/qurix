@@ -4,6 +4,8 @@ import authRoutes from "./auth.routes.js";
 import examRoutes from "./exam.routes.js";
 import subjectRoutes from "./subject.routes.js";
 import chapterRoutes from "./chapter.routes.js";
+import passageRoutes from "./passage.routes.js";
+import questionRoutes from "./question.routes.js";
 
 const router = Router();
 
@@ -12,5 +14,7 @@ router.use("/auth", authRoutes);
 router.use("/exams", examRoutes);
 router.use("/subjects", subjectRoutes);
 router.use("/chapters", chapterRoutes);
+router.use("/passages", passageRoutes);
+router.use("/questions", questionRoutes);
 
 export default router;

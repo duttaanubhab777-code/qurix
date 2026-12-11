@@ -15,12 +15,7 @@ const extractAccessToken = (req) => {
   return null;
 };
 
-export const requireAuth = async (req, _res, next) => {
-  const token = extractAccessToken(req);
-  if (!token) {
-    throw ApiError.unauthorized("Authentication required");
-  }
-
+const resolveAuthenticatedUser = async (token) => {
   const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET);
   const user = await User.findById(decoded.sub).lean();
 
@@ -38,11 +33,37 @@ export const requireAuth = async (req, _res, next) => {
       ? ROLES.STUDENT
       : user.role;
 
-  req.user = {
+  return {
     ...user,
     id: user._id.toString(),
     role: effectiveRole,
   };
+};
 
+export const requireAuth = async (req, _res, next) => {
+  const token = extractAccessToken(req);
+  if (!token) {
+    throw ApiError.unauthorized("Authentication required");
+  }
+
+  req.user = await resolveAuthenticatedUser(token);
+  next();
+};
+
+/**
+ * পাবলিক রাউটে টোকেন থাকলে req.user সেট করে, না থাকলে বা এক্সপায়ার হলে req.user = null রেখে এগিয়ে যায়।
+ */
+export const optionalAuth = async (req, _res, next) => {
+  const token = extractAccessToken(req);
+  if (!token) {
+    req.user = null;
+    return next();
+  }
+
+  try {
+    req.user = await resolveAuthenticatedUser(token);
+  } catch {
+    req.user = null;
+  }
   next();
 };
