@@ -106,3 +106,26 @@ h1, h2, h3, h4, .font-display {
     border: 1px solid #cbd5e1 !important;
   }
 }
+
+
+/* Print / Save as PDF rules */
+@media print {
+  header, nav, footer, .print\:hidden {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+}

@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { questionApi } from "../../services/question.api.js";
 import { uploadApi } from "../../services/upload.api.js";
@@ -461,6 +462,13 @@ export default function CodeImportTab({
             <Button size="xs" variant="outline" icon={DownloadIcon} onClick={handleDownloadSample}>
               Download Template
             </Button>
+            <Link
+              to="/admin/code-upload-docs"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/80 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition-colors active:scale-95"
+            >
+              <DownloadIcon className="h-3.5 w-3.5" />
+              <span>Docs &amp; PDF</span>
+            </Link>
             <Button
               size="xs"
               variant="primary"

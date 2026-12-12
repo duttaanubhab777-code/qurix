@@ -16,6 +16,7 @@ import ResultsListPage from "../pages/Results/ResultsListPage.jsx";
 import ResultDetailPage from "../pages/Results/ResultDetailPage.jsx";
 import LeaderboardPage from "../pages/Analytics/LeaderboardPage.jsx";
 import AdminPage from "../pages/Admin/AdminPage.jsx";
+import CodeUploadDocsPage from "../pages/Admin/CodeUploadDocsPage.jsx";
 
 export default function AppRoutes() {
   return (
@@ -49,6 +50,7 @@ export default function AppRoutes() {
           <Route path="/question-bank" element={<QuestionBankPage />} />
           <Route path="/questions" element={<Navigate to="/question-bank" replace />} />
           <Route path="/admin" element={<AdminPage />} />
+          <Route path="/admin/code-upload-docs" element={<CodeUploadDocsPage />} />
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

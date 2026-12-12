@@ -297,14 +297,15 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items 
   };
 };
 
+const toObjectId = (val) =>
+  val && mongoose.Types.ObjectId.isValid(val) ? new mongoose.Types.ObjectId(val) : null;
+
 export const listQuestions = async (query = {}, { isPrivileged = false } = {}) => {
   const { page, limit, skip } = parsePagination(query);
-  const filter = {};
+  const baseScope = isPrivileged ? {} : { status: QUESTION_STATUSES.APPROVED };
+  const filter = { ...baseScope };
 
-  // স্টুডেন্ট / পাবলিক রিকোয়েস্টে শুধু APPROVED প্রশ্নই দেখাবে
-  if (!isPrivileged) {
-    filter.status = QUESTION_STATUSES.APPROVED;
-  } else if (query.status) {
+  if (isPrivileged && query.status) {
     filter.status = query.status;
   }
 
@@ -314,12 +315,24 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   if (query.nature) filter.nature = query.nature;
   if (query.language) filter.language = query.language;
   if (query.translationGroupId) filter.translationGroupId = query.translationGroupId;
-  if (query.passageId) filter.passageId = query.passageId;
-  if (query.subjectId) filter.subjectId = query.subjectId;
-  if (query.chapterId) filter.chapterId = query.chapterId;
+
+  const passageOid = toObjectId(query.passageId);
+  if (passageOid) filter.passageId = passageOid;
+
+  const subjectOid = toObjectId(query.subjectId);
+  if (subjectOid) filter.subjectId = subjectOid;
+
+  const chapterOid = toObjectId(query.chapterId);
+  if (chapterOid) filter.chapterId = chapterOid;
+
   if (query.topicSlug) filter.topicSlug = query.topicSlug;
-  if (query.examId) filter["academic.examIds"] = query.examId;
-  if (query.boardId) filter["academic.boardIds"] = query.boardId;
+
+  const examOid = toObjectId(query.examId);
+  if (examOid) filter["academic.examIds"] = examOid;
+
+  const boardOid = toObjectId(query.boardId);
+  if (boardOid) filter["academic.boardIds"] = boardOid;
+
   if (query.classLevel) filter["academic.classLevels"] = query.classLevel;
   if (query.term) filter["academic.term"] = query.term;
   if (query.categorySlug) filter.categorySlug = query.categorySlug;
@@ -342,30 +355,85 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
 
   if (query.search) {
     const regex = new RegExp(escapeRegex(query.search), "i");
-    filter.$or = [{ "content.text": regex }, { tags: regex }];
+    filter.$or = [{ "content.text": regex }, { tags: regex }, { topicSlug: regex }];
   }
 
-  let dbQuery = Question.find(filter)
-    .populate("subjectId", "name slug code")
-    .populate("chapterId", "title slug term")
-    .populate("passageId", "title language difficulty")
-    .sort({ createdAt: -1 })
-    .skip(skip)
-    .limit(limit);
+  const includeAnswer = Boolean(isPrivileged && query.includeAnswer === true);
+  const hasActiveFilters = Object.keys(filter).length > Object.keys(baseScope).length;
 
-  // শুধু Admin/Reviewer চাইলে answer ও solution সিলেক্ট করতে পারবে
-  if (isPrivileged && query.includeAnswer === true) {
-    dbQuery = dbQuery.select("+answer +solution");
-  }
+  const itemsPipeline = [
+    { $match: filter },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $skip: skip },
+    { $limit: limit },
+    {
+      $lookup: {
+        from: "subjects",
+        localField: "subjectId",
+        foreignField: "_id",
+        pipeline: [{ $project: { name: 1, slug: 1, code: 1 } }],
+        as: "_subjectDoc",
+      },
+    },
+    {
+      $lookup: {
+        from: "chapters",
+        localField: "chapterId",
+        foreignField: "_id",
+        pipeline: [{ $project: { title: 1, slug: 1, term: 1 } }],
+        as: "_chapterDoc",
+      },
+    },
+    {
+      $lookup: {
+        from: "passages",
+        localField: "passageId",
+        foreignField: "_id",
+        pipeline: [{ $project: { title: 1, language: 1, difficulty: 1 } }],
+        as: "_passageDoc",
+      },
+    },
+    {
+      $addFields: {
+        subjectId: { $ifNull: [{ $arrayElemAt: ["$_subjectDoc", 0] }, "$subjectId"] },
+        chapterId: { $ifNull: [{ $arrayElemAt: ["$_chapterDoc", 0] }, "$chapterId"] },
+        passageId: { $ifNull: [{ $arrayElemAt: ["$_passageDoc", 0] }, "$passageId"] },
+      },
+    },
+    {
+      $project: {
+        _subjectDoc: 0,
+        _chapterDoc: 0,
+        _passageDoc: 0,
+        ...(includeAnswer ? {} : { answer: 0, solution: 0 }),
+      },
+    },
+  ];
 
-  const [items, total] = await Promise.all([
-    dbQuery.lean(),
-    Question.countDocuments(filter),
+  // Single-pass Mongoose $facet aggregate pagination:
+  // returns paginated items + exact filtered count + overall total in bank!
+  const [aggResult] = await Question.aggregate([
+    {
+      $facet: {
+        items: itemsPipeline,
+        filteredMeta: [{ $match: filter }, { $count: "total" }],
+        overallMeta: [{ $match: baseScope }, { $count: "totalAll" }],
+      },
+    },
   ]);
+
+  const items = aggResult?.items || [];
+  const filteredTotal = aggResult?.filteredMeta?.[0]?.total ?? 0;
+  const totalInBank = aggResult?.overallMeta?.[0]?.totalAll ?? filteredTotal;
 
   return {
     items,
-    meta: buildPaginationMeta({ page, limit, total }),
+    meta: {
+      ...buildPaginationMeta({ page, limit, total: filteredTotal }),
+      filteredTotal,
+      totalInBank,
+      hasActiveFilters,
+    },
   };
 };
 

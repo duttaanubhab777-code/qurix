@@ -22,12 +22,26 @@ import {
   AlertTriangleIcon,
 } from "../../components/ui/Icons.jsx";
 
+const PAGE_SIZE = 15;
+
 const STATUS_OPTIONS = [
   { value: "", label: "All Statuses" },
   { value: "APPROVED", label: "Approved" },
   { value: "PENDING_REVIEW", label: "Pending Review" },
   { value: "DRAFT", label: "Draft" },
   { value: "REJECTED", label: "Rejected" },
+];
+
+const TYPE_OPTIONS = [
+  { value: "", label: "All Types" },
+  { value: "SINGLE_CORRECT", label: "Single Correct (MCQ)" },
+  { value: "MULTIPLE_CORRECT", label: "Multiple Correct" },
+  { value: "INTEGER", label: "Integer" },
+  { value: "NUMERICAL", label: "Numerical" },
+  { value: "SHORT_ANSWER", label: "Short Answer" },
+  { value: "LONG_ANSWER", label: "Long Answer" },
+  { value: "ASSERTION_REASON", label: "Assertion-Reason" },
+  { value: "TRUE_FALSE", label: "True / False" },
 ];
 
 const DIFFICULTY_OPTIONS = [
@@ -50,26 +64,41 @@ const STATUS_BADGE = {
   REJECTED: "bg-red-50 text-red-700 border-red-200",
 };
 
+const EMPTY_FILTERS = {
+  subjectId: "",
+  chapterId: "",
+  type: "",
+  status: "",
+  difficulty: "",
+  language: "",
+  search: "",
+  isPyq: "",
+};
+
 export default function QuestionBankPage() {
   const { isAdmin } = useAuth();
   const navigate = useNavigate();
 
   const [subjects, setSubjects] = useState([]);
+  const [chapters, setChapters] = useState([]);
   const [questions, setQuestions] = useState([]);
-  const [totalCount, setTotalCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    limit: PAGE_SIZE,
+    total: 0,
+    totalPages: 1,
+    hasNextPage: false,
+    hasPrevPage: false,
+    filteredTotal: 0,
+    totalInBank: 0,
+    hasActiveFilters: false,
+  });
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState({ type: "", text: "" });
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
-
-  const [filters, setFilters] = useState({
-    subjectId: "",
-    status: "",
-    difficulty: "",
-    language: "",
-    search: "",
-    isPyq: "",
-  });
+  const [filters, setFilters] = useState(EMPTY_FILTERS);
 
   useEffect(() => {
     catalogueApi
@@ -77,6 +106,17 @@ export default function QuestionBankPage() {
       .then((res) => setSubjects(res?.data?.subjects || []))
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!filters.subjectId) {
+      setChapters([]);
+      return;
+    }
+    catalogueApi
+      .listChapters({ subjectId: filters.subjectId, limit: 200 })
+      .then((res) => setChapters(res?.data?.chapters || []))
+      .catch(() => setChapters([]));
+  }, [filters.subjectId]);
 
   const subjectOptions = useMemo(
     () => [
@@ -86,12 +126,32 @@ export default function QuestionBankPage() {
     [subjects]
   );
 
+  const chapterOptions = useMemo(
+    () => [
+      { value: "", label: filters.subjectId ? "All Chapters" : "Select Subject First" },
+      ...chapters.map((c) => ({ value: c._id, label: c.title })),
+    ],
+    [chapters, filters.subjectId]
+  );
+
   const debouncedSearch = useDebounce(filters.search, 350);
+
+  const updateFilter = (patch) => {
+    setPage(1);
+    setFilters((prev) => ({ ...prev, ...patch }));
+  };
+
+  const clearFilters = () => {
+    setPage(1);
+    setFilters(EMPTY_FILTERS);
+  };
 
   const fetchQuestions = useCallback(() => {
     setLoading(true);
-    const params = { limit: 40, includeAnswer: true };
+    const params = { page, limit: PAGE_SIZE, includeAnswer: true };
     if (filters.subjectId) params.subjectId = filters.subjectId;
+    if (filters.chapterId) params.chapterId = filters.chapterId;
+    if (filters.type) params.type = filters.type;
     if (filters.status) params.status = filters.status;
     if (filters.difficulty) params.difficulty = filters.difficulty;
     if (filters.language) params.language = filters.language;
@@ -101,19 +161,47 @@ export default function QuestionBankPage() {
     questionApi
       .list(params)
       .then((res) => {
-        setQuestions(res?.data?.questions || []);
-        setTotalCount(res?.meta?.total ?? res?.data?.questions?.length ?? 0);
+        const list = res?.data?.questions || [];
+        const meta = res?.meta || {};
+        setQuestions(list);
+        setPagination({
+          page: meta.page ?? page,
+          limit: meta.limit ?? PAGE_SIZE,
+          total: meta.total ?? list.length,
+          totalPages: Math.max(1, meta.totalPages ?? 1),
+          hasNextPage: Boolean(meta.hasNextPage),
+          hasPrevPage: Boolean(meta.hasPrevPage),
+          filteredTotal: meta.filteredTotal ?? meta.total ?? list.length,
+          totalInBank: meta.totalInBank ?? meta.total ?? list.length,
+          hasActiveFilters: Boolean(meta.hasActiveFilters),
+        });
       })
       .catch((err) => {
         setQuestions([]);
         setNotice({ type: "error", text: getErrorMessage(err, "Could not load questions") });
       })
       .finally(() => setLoading(false));
-  }, [filters.subjectId, filters.status, filters.difficulty, filters.language, filters.isPyq, debouncedSearch]);
+  }, [
+    page,
+    filters.subjectId,
+    filters.chapterId,
+    filters.type,
+    filters.status,
+    filters.difficulty,
+    filters.language,
+    filters.isPyq,
+    debouncedSearch,
+  ]);
 
   useEffect(() => {
     fetchQuestions();
   }, [fetchQuestions]);
+
+  const handlePageChange = (nextPage) => {
+    if (nextPage < 1 || nextPage > pagination.totalPages || nextPage === page) return;
+    setPage(nextPage);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
@@ -121,7 +209,12 @@ export default function QuestionBankPage() {
     try {
       await questionApi.remove(deleteTarget._id);
       setQuestions((prev) => prev.filter((q) => q._id !== deleteTarget._id));
-      setTotalCount((c) => Math.max(0, c - 1));
+      setPagination((p) => ({
+        ...p,
+        total: Math.max(0, p.total - 1),
+        filteredTotal: Math.max(0, p.filteredTotal - 1),
+        totalInBank: Math.max(0, p.totalInBank - 1),
+      }));
       setNotice({ type: "success", text: "Question deleted permanently." });
       setDeleteTarget(null);
     } catch (err) {
@@ -131,22 +224,37 @@ export default function QuestionBankPage() {
     }
   };
 
+  const startIdx = pagination.filteredTotal === 0 ? 0 : (pagination.page - 1) * pagination.limit + 1;
+  const endIdx = Math.min(pagination.page * pagination.limit, pagination.filteredTotal);
+
+  const visiblePages = useMemo(() => {
+    const totalP = pagination.totalPages;
+    if (totalP <= 5) return Array.from({ length: totalP }, (_, i) => i + 1);
+    const start = Math.max(1, Math.min(page - 2, totalP - 4));
+    return Array.from({ length: 5 }, (_, i) => start + i);
+  }, [page, pagination.totalPages]);
+
   return (
-    <div className="space-y-6 animate-fade-up">
+    <div className="space-y-5 animate-fade-up">
       <Toast type={notice.type} text={notice.text} onClose={() => setNotice({ type: "", text: "" })} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1A4A]">
               Admin Question Bank
             </h1>
-            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700">
-              {totalCount} total
+            <span className="rounded-full bg-[#0B1A4A] px-3 py-0.5 text-xs font-extrabold text-white">
+              {pagination.totalInBank} Total in Bank
             </span>
+            {pagination.hasActiveFilters && (
+              <span className="rounded-full bg-blue-50 border border-blue-200 px-3 py-0.5 text-xs font-extrabold text-blue-700">
+                {pagination.filteredTotal} Matching Filters
+              </span>
+            )}
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            Admin-only bank with answers, solution diagrams, instant edit, and delete controls.
+            Admin-only bank with aggregate pagination, live filtered counts, answers, and instant edit/delete.
           </p>
         </div>
 
@@ -161,57 +269,114 @@ export default function QuestionBankPage() {
       </div>
 
       {/* Filters */}
-      <div className="grid gap-3 rounded-3xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs sm:grid-cols-2 lg:grid-cols-6">
-        <div className="relative sm:col-span-2">
-          <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            value={filters.search}
-            onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
-            onKeyDown={(e) => e.key === "Enter" && fetchQuestions()}
-            placeholder="Search questions or tags..."
-            className="w-full rounded-2xl border border-slate-300 bg-white pl-10 pr-4 py-3 text-[15px] outline-none focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
+      <div className="rounded-3xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="relative sm:col-span-2">
+            <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={filters.search}
+              onChange={(e) => updateFilter({ search: e.target.value })}
+              onKeyDown={(e) => e.key === "Enter" && fetchQuestions()}
+              placeholder="Search questions, topics, or tags..."
+              className="w-full rounded-2xl border border-slate-300 bg-white pl-10 pr-4 py-3 text-[15px] outline-none focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
+            />
+          </div>
+
+          <PopupSelect
+            value={filters.subjectId}
+            onChange={(val) => updateFilter({ subjectId: val, chapterId: "" })}
+            options={subjectOptions}
+            placeholder="All Subjects"
+            searchable
+          />
+
+          <PopupSelect
+            value={filters.chapterId}
+            onChange={(val) => updateFilter({ chapterId: val })}
+            options={chapterOptions}
+            placeholder="All Chapters"
+            disabled={!filters.subjectId}
+            searchable
           />
         </div>
 
-        <PopupSelect
-          value={filters.subjectId}
-          onChange={(val) => setFilters((f) => ({ ...f, subjectId: val }))}
-          options={subjectOptions}
-          placeholder="All Subjects"
-          searchable
-        />
-
-        <PopupSelect
-          value={filters.status}
-          onChange={(val) => setFilters((f) => ({ ...f, status: val }))}
-          options={STATUS_OPTIONS}
-          placeholder="All Statuses"
-        />
-
-        <PopupSelect
-          value={filters.difficulty}
-          onChange={(val) => setFilters((f) => ({ ...f, difficulty: val }))}
-          options={DIFFICULTY_OPTIONS}
-          placeholder="Difficulty"
-        />
-
-        <div className="flex gap-2">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <PopupSelect
-            className="flex-1"
+            value={filters.type}
+            onChange={(val) => updateFilter({ type: val })}
+            options={TYPE_OPTIONS}
+            placeholder="All Types"
+          />
+
+          <PopupSelect
+            value={filters.status}
+            onChange={(val) => updateFilter({ status: val })}
+            options={STATUS_OPTIONS}
+            placeholder="All Statuses"
+          />
+
+          <PopupSelect
+            value={filters.difficulty}
+            onChange={(val) => updateFilter({ difficulty: val })}
+            options={DIFFICULTY_OPTIONS}
+            placeholder="Difficulty"
+          />
+
+          <PopupSelect
             value={filters.language}
-            onChange={(val) => setFilters((f) => ({ ...f, language: val }))}
+            onChange={(val) => updateFilter({ language: val })}
             options={LANGUAGE_OPTIONS}
             placeholder="EN/BN"
           />
-          <button
-            type="button"
-            onClick={fetchQuestions}
-            className="inline-flex items-center justify-center rounded-2xl bg-[#0B1A4A] px-3.5 text-white hover:bg-blue-900 transition-colors active:scale-95"
-            aria-label="Apply filters"
-          >
-            <FilterIcon className="w-4 h-4" />
-          </button>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => updateFilter({ isPyq: filters.isPyq === "true" ? "" : "true" })}
+              className={`flex-1 rounded-2xl border px-3 py-3 text-xs font-extrabold transition-all ${
+                filters.isPyq === "true"
+                  ? "border-purple-600 bg-purple-600 text-white shadow-xs"
+                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
+            >
+              {filters.isPyq === "true" ? "PYQ Only ✓" : "PYQ Only"}
+            </button>
+            <button
+              type="button"
+              onClick={fetchQuestions}
+              className="inline-flex items-center justify-center rounded-2xl bg-[#0B1A4A] px-3.5 py-3 text-white hover:bg-blue-900 transition-colors active:scale-95"
+              aria-label="Apply filters"
+            >
+              <FilterIcon className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {/* Live Filtered Count & Page Summary Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs font-semibold text-slate-600">
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              Showing <strong className="text-slate-900">{startIdx}–{endIdx}</strong> of{" "}
+              <strong className="text-blue-700">{pagination.filteredTotal}</strong>{" "}
+              {pagination.hasActiveFilters ? "matching questions" : "questions"}
+            </span>
+            {pagination.hasActiveFilters && (
+              <span className="text-slate-400">
+                (out of <strong className="text-slate-700">{pagination.totalInBank}</strong> total in bank)
+              </span>
+            )}
+          </div>
+
+          {pagination.hasActiveFilters && (
+            <button
+              type="button"
+              onClick={clearFilters}
+              className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors"
+            >
+              Clear All Filters
+            </button>
+          )}
         </div>
       </div>
 
@@ -221,224 +386,278 @@ export default function QuestionBankPage() {
           <span>Loading questions...</span>
         </div>
       ) : questions.length === 0 ? (
-        <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-          No questions matched your filters.
+        <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center space-y-2">
+          <p className="text-sm font-semibold text-slate-600">No questions matched your filters.</p>
+          {pagination.hasActiveFilters && (
+            <Button size="sm" variant="outline" onClick={clearFilters}>
+              Reset Filters
+            </Button>
+          )}
         </div>
       ) : (
-        <div className="space-y-4">
-          {questions.map((q) => {
-            const correctKeys = q.answer?.correctOptions || [];
-            const hasSolution =
-              q.solution?.content?.text ||
-              q.solution?.content?.assets?.length > 0 ||
-              q.solution?.hint ||
-              q.answer?.textAnswer ||
-              q.answer?.modelAnswerText;
+        <>
+          <div className="space-y-4">
+            {questions.map((q) => {
+              const correctKeys = q.answer?.correctOptions || [];
+              const hasSolution =
+                q.solution?.content?.text ||
+                q.solution?.content?.assets?.length > 0 ||
+                q.solution?.hint ||
+                q.answer?.textAnswer ||
+                q.answer?.modelAnswerText;
 
-            return (
-              <div
-                key={q._id}
-                className="rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-3.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 ${
-                        STATUS_BADGE[q.status] || STATUS_BADGE.DRAFT
-                      }`}
-                    >
-                      {q.status}
-                    </span>
-                    <span className="rounded-full bg-blue-50 px-3 py-0.5 text-blue-700">
-                      {q.type}
-                    </span>
-                    <span
-                      className={`rounded-full px-3 py-0.5 ${
-                        q.difficulty === "HARD"
-                          ? "bg-red-50 text-red-700"
-                          : q.difficulty === "MEDIUM"
-                            ? "bg-amber-50 text-amber-800"
-                            : "bg-emerald-50 text-emerald-700"
-                      }`}
-                    >
-                      {q.difficulty}
-                    </span>
-                    <span className="rounded-full bg-slate-100 px-3 py-0.5 text-slate-700">
-                      {q.language}
-                    </span>
-                    {q.subjectId?.name && (
-                      <span className="text-slate-600 font-semibold">{q.subjectId.name}</span>
-                    )}
-                    {q.chapterId?.title && (
-                      <span className="text-slate-400 font-medium">• {q.chapterId.title}</span>
-                    )}
-                    {q.source?.isPyq && (
-                      <span className="rounded-full bg-purple-50 px-3 py-0.5 text-purple-700">
-                        PYQ {q.source.examCode || ""} {q.source.year || ""}
-                      </span>
-                    )}
-                  </div>
-
-                  {/* Admin Controls */}
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="xs"
-                      variant="soft"
-                      icon={EditIcon}
-                      onClick={() => navigate(`/admin?edit=${q._id}`)}
-                    >
-                      Edit
-                    </Button>
-                    {isAdmin && (
-                      <Button
-                        size="xs"
-                        variant="danger"
-                        icon={TrashIcon}
-                        onClick={() => setDeleteTarget(q)}
+              return (
+                <div
+                  key={q._id}
+                  className="rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 ${
+                          STATUS_BADGE[q.status] || STATUS_BADGE.DRAFT
+                        }`}
                       >
-                        Delete
-                      </Button>
-                    )}
-                  </div>
-                </div>
+                        {q.status}
+                      </span>
+                      <span className="rounded-full bg-blue-50 px-3 py-0.5 text-blue-700">
+                        {q.type}
+                      </span>
+                      <span
+                        className={`rounded-full px-3 py-0.5 ${
+                          q.difficulty === "HARD"
+                            ? "bg-red-50 text-red-700"
+                            : q.difficulty === "MEDIUM"
+                              ? "bg-amber-50 text-amber-800"
+                              : "bg-emerald-50 text-emerald-700"
+                        }`}
+                      >
+                        {q.difficulty}
+                      </span>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600">
+                        {q.language}
+                      </span>
+                      {q.marks && (
+                        <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-700">
+                          +{q.marks.positive ?? 4}/-{q.marks.negative ?? 0}
+                        </span>
+                      )}
+                      {q.subjectId?.name && (
+                        <span className="text-slate-600 font-semibold">{q.subjectId.name}</span>
+                      )}
+                      {q.chapterId?.title && (
+                        <span className="text-slate-400 font-medium">• {q.chapterId.title}</span>
+                      )}
+                      {q.source?.isPyq && (
+                        <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-purple-700">
+                          PYQ {q.source.examCode || ""} {q.source.year || ""}
+                        </span>
+                      )}
+                    </div>
 
-                {q.content?.text && (
-                  <div className="text-base text-slate-900 leading-relaxed">
-                    <MathText text={q.content.text} />
-                  </div>
-                )}
-
-                {q.content?.assets?.length > 0 && (
-                  <div className="space-y-3">
-                    {q.content.assets.map((asset, i) => (
-                      <DiagramImage
-                        key={asset.publicId || i}
-                        src={asset.secureUrl || asset.url}
-                        alt={asset.altText || `Question diagram ${i + 1}`}
-                        variant="full"
-                      />
-                    ))}
-                  </div>
-                )}
-
-                {q.options?.length > 0 && (
-                  <div className="grid gap-2.5 sm:grid-cols-2 pt-1">
-                    {q.options.map((opt) => {
-                      const isCorrect = correctKeys.includes(opt.key);
-                      return (
-                        <div
-                          key={opt.key}
-                          className={`flex flex-col gap-2 rounded-2xl border px-3.5 py-2.5 text-[15px] ${
-                            isCorrect
-                              ? "border-emerald-300 bg-emerald-50/70"
-                              : "border-slate-200 bg-slate-50/70"
-                          }`}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/admin?edit=${q._id}`)}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition-colors active:scale-95"
+                      >
+                        <EditIcon className="h-3.5 w-3.5" />
+                        Edit
+                      </button>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(q)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50/70 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 transition-colors active:scale-95"
                         >
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="flex items-start gap-2 min-w-0">
-                              <span className="font-bold text-[#0B1A4A]">{opt.key}.</span>
-                              {opt.content?.text && <MathText text={opt.content.text} />}
+                          <TrashIcon className="h-3.5 w-3.5" />
+                          Delete
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {q.content?.text && (
+                    <div className="text-[15px] text-slate-900 leading-relaxed font-medium">
+                      <MathText text={q.content.text} />
+                    </div>
+                  )}
+
+                  {q.content?.assets?.length > 0 && (
+                    <div className="space-y-3">
+                      {q.content.assets.map((asset, idx) => (
+                        <DiagramImage
+                          key={asset.publicId || idx}
+                          src={asset.secureUrl || asset.url}
+                          alt={asset.altText || "Question diagram"}
+                          variant="full"
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {q.options?.length > 0 && (
+                    <div className="grid gap-2.5 sm:grid-cols-2 pt-1">
+                      {q.options.map((opt) => {
+                        const isCorrect = correctKeys.includes(opt.key);
+                        return (
+                          <div
+                            key={opt.key}
+                            className={`rounded-2xl border px-3.5 py-2.5 text-sm space-y-2 ${
+                              isCorrect
+                                ? "border-emerald-300 bg-emerald-50/70 text-emerald-950"
+                                : "border-slate-200 bg-slate-50/70 text-slate-700"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-2 min-w-0">
+                                <span className="font-bold text-[#0B1A4A]">{opt.key}.</span>
+                                {opt.content?.text && <MathText text={opt.content.text} />}
+                              </div>
+                              {isCorrect && (
+                                <CheckCircleIcon className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+                              )}
                             </div>
-                            {isCorrect && (
-                              <CheckCircleIcon className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+                            {opt.content?.assets?.length > 0 && (
+                              <div className="space-y-2 pl-5">
+                                {opt.content.assets.map((asset, idx) => (
+                                  <DiagramImage
+                                    key={asset.publicId || idx}
+                                    src={asset.secureUrl || asset.url}
+                                    alt={asset.altText || `Option ${opt.key}`}
+                                    variant="option"
+                                  />
+                                ))}
+                              </div>
                             )}
                           </div>
-                          {opt.content?.assets?.length > 0 && (
-                            <div className="space-y-2 pl-5">
-                              {opt.content.assets.map((asset, idx) => (
-                                <DiagramImage
-                                  key={asset.publicId || idx}
-                                  src={asset.secureUrl || asset.url}
-                                  alt={asset.altText || `Option ${opt.key}`}
-                                  variant="option"
-                                />
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {(q.type === "NUMERICAL" || q.type === "INTEGER") && q.answer && (() => {
-                  const numVal = q.answer.numericValue ?? q.answer.numericalValue;
-                  const rMin = q.answer.numericRange?.min ?? q.answer.rangeMin;
-                  const rMax = q.answer.numericRange?.max ?? q.answer.rangeMax;
-                  const displayVal =
-                    numVal !== null && numVal !== undefined
-                      ? String(numVal)
-                      : rMin !== null && rMin !== undefined && rMax !== null && rMax !== undefined
-                      ? `${rMin} – ${rMax}`
-                      : "—";
-                  return (
-                    <div className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 border border-emerald-200">
-                      <span>
-                        Answer: {displayVal}
-                        {q.answer.tolerance ? ` (±${q.answer.tolerance})` : ""}
-                        {q.answer.unit ? ` ${q.answer.unit}` : ""}
-                      </span>
+                        );
+                      })}
                     </div>
-                  );
-                })()}
+                  )}
 
-                {hasSolution && (
-                  <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-2 text-sm">
-                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-blue-800">
-                      Model Solution
-                    </p>
-                    {(q.answer?.textAnswer || q.answer?.modelAnswerText) && (
-                      <div className="text-slate-800 font-medium">
-                        <MathText text={q.answer.textAnswer || q.answer.modelAnswerText} />
+                  {(q.type === "NUMERICAL" || q.type === "INTEGER") && q.answer && (() => {
+                    const numVal = q.answer.numericValue ?? q.answer.numericalValue;
+                    const rMin = q.answer.numericRange?.min ?? q.answer.rangeMin;
+                    const rMax = q.answer.numericRange?.max ?? q.answer.rangeMax;
+                    const displayVal =
+                      numVal !== null && numVal !== undefined
+                        ? String(numVal)
+                        : rMin !== null && rMin !== undefined && rMax !== null && rMax !== undefined
+                        ? `${rMin} – ${rMax}`
+                        : "—";
+                    return (
+                      <div className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 border border-emerald-200">
+                        <span>
+                          Answer: {displayVal}
+                          {q.answer.tolerance ? ` (±${q.answer.tolerance})` : ""}
+                          {q.answer.unit ? ` ${q.answer.unit}` : ""}
+                        </span>
                       </div>
-                    )}
-                    {q.solution?.content?.text && (
-                      <div className="text-slate-700 leading-relaxed">
-                        <MathText text={q.solution.content.text} />
-                      </div>
-                    )}
-                    {q.solution?.content?.assets?.length > 0 && (
-                      <div className="space-y-3 pt-1">
-                        {q.solution.content.assets.map((asset, i) => (
-                          <DiagramImage
-                            key={asset.publicId || i}
-                            src={asset.secureUrl || asset.url}
-                            alt={asset.altText || `Solution diagram ${i + 1}`}
-                            variant="full"
-                            className="border-blue-200/90"
-                          />
-                        ))}
-                      </div>
-                    )}
-                    {q.solution?.hint && (
-                      <p className="text-xs text-slate-600">
-                        <b>Hint:</b> <MathText text={q.solution.hint} />
+                    );
+                  })()}
+
+                  {hasSolution && (
+                    <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-2 text-sm">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-blue-800">
+                        Model Solution
                       </p>
-                    )}
-                  </div>
-                )}
+                      {(q.answer?.textAnswer || q.answer?.modelAnswerText) && (
+                        <div className="text-slate-800 font-medium">
+                          <MathText text={q.answer.textAnswer || q.answer.modelAnswerText} />
+                        </div>
+                      )}
+                      {q.solution?.content?.text && (
+                        <div className="text-slate-700 leading-relaxed">
+                          <MathText text={q.solution.content.text} />
+                        </div>
+                      )}
+                      {q.solution?.content?.assets?.length > 0 && (
+                        <div className="space-y-3 pt-1">
+                          {q.solution.content.assets.map((asset, i) => (
+                            <DiagramImage
+                              key={asset.publicId || i}
+                              src={asset.secureUrl || asset.url}
+                              alt={asset.altText || `Solution diagram ${i + 1}`}
+                              variant="full"
+                              className="border-blue-200/90"
+                            />
+                          ))}
+                        </div>
+                      )}
+                      {q.solution?.hint && (
+                        <p className="text-xs text-slate-600">
+                          <b>Hint:</b> <MathText text={q.solution.hint} />
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Aggregate Pagination Bar */}
+          {pagination.totalPages > 1 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-xs">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!pagination.hasPrevPage}
+                onClick={() => handlePageChange(page - 1)}
+              >
+                ← Prev
+              </Button>
+
+              <div className="flex items-center gap-1.5">
+                {visiblePages.map((pNum) => (
+                  <button
+                    key={pNum}
+                    type="button"
+                    onClick={() => handlePageChange(pNum)}
+                    className={`h-9 min-w-[36px] rounded-xl px-2.5 text-xs font-extrabold transition-all ${
+                      pNum === page
+                        ? "bg-[#0B1A4A] text-white shadow-xs"
+                        : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {pNum}
+                  </button>
+                ))}
+                <span className="ml-2 text-xs font-semibold text-slate-500">
+                  Page {pagination.page} of {pagination.totalPages}
+                </span>
               </div>
-            );
-          })}
-        </div>
+
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!pagination.hasNextPage}
+                onClick={() => handlePageChange(page + 1)}
+              >
+                Next →
+              </Button>
+            </div>
+          )}
+        </>
       )}
 
-      {/* Delete Confirmation Modal */}
+      {/* Delete confirmation modal */}
       <Modal
         open={Boolean(deleteTarget)}
         onClose={() => !deleting && setDeleteTarget(null)}
         title="Delete Question?"
-        subtitle="This removes the question and its Cloudinary images permanently"
+        subtitle="This permanently removes the question and its uploaded images."
         icon={AlertTriangleIcon}
-        tone="red"
+        tone="danger"
         footer={
           <>
-            <Button variant="outline" disabled={deleting} onClick={() => setDeleteTarget(null)}>
+            <Button variant="outline" size="sm" onClick={() => setDeleteTarget(null)} disabled={deleting}>
               Cancel
             </Button>
             <Button
               variant="danger"
-              icon={TrashIcon}
+              size="sm"
               loading={deleting}
               loadingText="Deleting..."
               onClick={handleConfirmDelete}
@@ -448,9 +667,10 @@ export default function QuestionBankPage() {
           </>
         }
       >
-        <p className="text-sm text-slate-600">
-          Are you sure you want to delete this question? Existing submitted test results keep their
-          own snapshots, so past student scores will not break.
+        <p className="text-sm text-slate-600 leading-relaxed">
+          Are you sure you want to delete this question from{" "}
+          <strong className="text-slate-900">{deleteTarget?.subjectId?.name || "the bank"}</strong>?
+          Existing student attempts remain intact, but this question will no longer appear in future tests.
         </p>
       </Modal>
     </div>
