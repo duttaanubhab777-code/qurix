@@ -1,39 +1,31 @@
 import { createContext, useContext, useEffect, useState, useCallback } from "react";
 import { authApi } from "../services/auth.api.js";
-import { tokenStore, AUTH_EXPIRED_EVENT } from "../services/api.js";
+import { AUTH_EXPIRED_EVENT } from "../services/api.js";
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => tokenStore.getCachedUser());
-  const [loading, setLoading] = useState(() =>
-    Boolean(tokenStore.getAccess() || tokenStore.getRefresh())
-  );
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   const fetchProfile = useCallback(async () => {
     try {
-      const res = await authApi.getMe();
-      const nextUser = res?.data?.user || null;
-      setUser(nextUser);
-      tokenStore.setCachedUser(nextUser);
+      const res = await authApi.me();
+      setUser(res?.data?.user || null);
     } catch (err) {
       const status = err?.response?.status;
       if (status === 401 || status === 403) {
-        tokenStore.clear();
         setUser(null);
       }
-      // On network error / Render 502-504 cold start, keep cached user & tokens intact
+      // On transient network/5xx errors, keep existing in-memory session state
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (tokenStore.getAccess() || tokenStore.getRefresh()) {
-      fetchProfile();
-    } else {
-      setLoading(false);
-    }
+    // Always verify session via HttpOnly cookies on app boot (auto-refreshes if accessToken expired)
+    fetchProfile();
   }, [fetchProfile]);
 
   useEffect(() => {
@@ -47,29 +39,24 @@ export function AuthProvider({ children }) {
 
   const login = async (credentials) => {
     const res = await authApi.login(credentials);
-    const { user: u, accessToken, refreshToken } = res.data;
-    tokenStore.setTokens(accessToken, refreshToken);
-    tokenStore.setCachedUser(u);
+    const u = res?.data?.user || null;
     setUser(u);
     return u;
   };
 
   const register = async (payload) => {
     const res = await authApi.register(payload);
-    const { user: u, accessToken, refreshToken } = res.data;
-    tokenStore.setTokens(accessToken, refreshToken);
-    tokenStore.setCachedUser(u);
+    const u = res?.data?.user || null;
     setUser(u);
     return u;
   };
 
   const logout = async () => {
     try {
-      await authApi.logout(tokenStore.getRefresh());
+      await authApi.logout();
     } catch {
       // ignore network error during logout
     } finally {
-      tokenStore.clear();
       setUser(null);
     }
   };

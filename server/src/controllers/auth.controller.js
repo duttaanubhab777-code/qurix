@@ -5,14 +5,13 @@ import * as authService from "../services/auth.service.js";
 const ACCESS_COOKIE_MS = 2 * 60 * 60 * 1000;
 const REFRESH_COOKIE_MS = 30 * 24 * 60 * 60 * 1000;
 
-const setAuthCookies = (res, accessToken, refreshToken) => {
-  res.cookie("accessToken", accessToken, getAuthCookieOptions(ACCESS_COOKIE_MS));
-  res.cookie("refreshToken", refreshToken, getAuthCookieOptions(REFRESH_COOKIE_MS));
+const setAuthCookies = (res, req, accessToken, refreshToken) => {
+  res.cookie("accessToken", accessToken, getAuthCookieOptions(ACCESS_COOKIE_MS, req));
+  res.cookie("refreshToken", refreshToken, getAuthCookieOptions(REFRESH_COOKIE_MS, req));
 };
 
-const clearAuthCookies = (res) => {
-  const opts = getAuthCookieOptions(0);
-  delete opts.maxAge;
+const clearAuthCookies = (res, req) => {
+  const opts = getAuthCookieOptions(0, req);
   res.clearCookie("accessToken", opts);
   res.clearCookie("refreshToken", opts);
 };
@@ -25,32 +24,38 @@ const getRequestMeta = (req) => ({
 
 export const register = async (req, res) => {
   const result = await authService.registerUser(req.body, getRequestMeta(req));
-  setAuthCookies(res, result.accessToken, result.refreshToken);
+  setAuthCookies(res, req, result.accessToken, result.refreshToken);
 
-  return ApiResponse.send(res, 201, "Account registered successfully", result);
+  return ApiResponse.send(res, 201, "Account registered successfully", {
+    user: result.user,
+  });
 };
 
 export const login = async (req, res) => {
   const result = await authService.loginUser(req.body, getRequestMeta(req));
-  setAuthCookies(res, result.accessToken, result.refreshToken);
+  setAuthCookies(res, req, result.accessToken, result.refreshToken);
 
-  return ApiResponse.send(res, 200, "Logged in successfully", result);
+  return ApiResponse.send(res, 200, "Logged in successfully", {
+    user: result.user,
+  });
 };
 
 export const refresh = async (req, res) => {
-  // Prefer body refreshToken (actively synced by SPA), fallback to HttpOnly cookie
-  const candidates = [req.body?.refreshToken, req.cookies?.refreshToken].filter(Boolean);
+  // Pure HttpOnly cookie first, optional body fallback for non-browser API clients
+  const candidates = [req.cookies?.refreshToken, req.body?.refreshToken].filter(Boolean);
   const result = await authService.refreshSession(candidates, getRequestMeta(req));
-  setAuthCookies(res, result.accessToken, result.refreshToken);
+  setAuthCookies(res, req, result.accessToken, result.refreshToken);
 
-  return ApiResponse.send(res, 200, "Session refreshed successfully", result);
+  return ApiResponse.send(res, 200, "Session refreshed successfully", {
+    user: result.user,
+  });
 };
 
 export const logout = async (req, res) => {
-  const candidates = [req.body?.refreshToken, req.cookies?.refreshToken].filter(Boolean);
+  const candidates = [req.cookies?.refreshToken, req.body?.refreshToken].filter(Boolean);
   await authService.logoutSession(candidates);
 
-  clearAuthCookies(res);
+  clearAuthCookies(res, req);
 
   return ApiResponse.send(res, 200, "Logged out successfully");
 };
