@@ -2,8 +2,8 @@ import mongoose from "mongoose";
 
 const topicSubSchema = new mongoose.Schema(
     {
-        title: { type: String, required: true, trim: true }, // যেমন "Gauss Law"
-        slug: { type: String, required: true, lowercase: true, trim: true } // যেমন "gauss-law"
+        title: { type: String, required: true, trim: true }, // e.g. "Gauss Law"
+        slug: { type: String, required: true, lowercase: true, trim: true } // e.g. "gauss-law"
     },
     { _id: false }
 );
@@ -19,22 +19,22 @@ const chapterSchema = new mongoose.Schema(
         title: {
             type: String,
             required: true,
-            trim: true // যেমন "Electrostatics"
+            trim: true // e.g. "Electrostatics"
         },
         slug: {
             type: String,
             required: true,
             lowercase: true,
-            trim: true // যেমন "electrostatics"
+            trim: true // e.g. "electrostatics"
         },
         classLevels: {
             type: [String],
-            default: [] // যেমন ["12"], ["11", "12"], বা শুধু কুইজ ইউজার হলে []
+            default: []
         },
         term: {
             type: String,
             trim: true,
-            default: null // WBCHSE-র জন্য "SEM_1".."SEM_4", না থাকলে null
+            default: null // WBCHSE "SEM_1".."SEM_4" or null
         },
         order: {
             type: Number,
@@ -53,8 +53,8 @@ const chapterSchema = new mongoose.Schema(
     { timestamps: true }
 );
 
-// একই সাবজেক্টের ভেতর একই slug দুবার হতে পারবে না
 chapterSchema.index({ subjectId: 1, slug: 1 }, { unique: true });
-chapterSchema.index({ subjectId: 1, classLevel: 1, term: 1, order: 1 });
+// B4: Fixed field name classLevel -> classLevels
+chapterSchema.index({ subjectId: 1, classLevels: 1, term: 1, order: 1 });
 
 export const Chapter = mongoose.model("Chapter", chapterSchema);

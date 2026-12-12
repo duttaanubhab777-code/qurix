@@ -15,7 +15,7 @@ import {
   FALLBACK_STRATEGIES,
   FALLBACK_STRATEGY_VALUES,
 } from "../constants/pattern.constants.js";
-import { objectIdSchema, paginationQueryFields } from "./common.validator.js";
+import { objectIdSchema, cataloguePaginationQueryFields } from "./common.validator.js";
 
 const nullableTrimmed = (max = 80) =>
   z
@@ -199,7 +199,7 @@ export const listBlueprintsSchema = z.object({
     term: z.string().trim().max(40).optional(),
     status: z.enum(BLUEPRINT_STATUS_VALUES).optional(),
     search: z.string().trim().max(100).optional(),
-    ...paginationQueryFields,
+    ...cataloguePaginationQueryFields,
   }),
 });
 

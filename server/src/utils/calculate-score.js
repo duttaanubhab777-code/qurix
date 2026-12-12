@@ -12,7 +12,7 @@ import {
 const round2 = (num) => Math.round((Number(num) + Number.EPSILON) * 100) / 100;
 
 /**
- * একটি প্রশ্নের রেসপন্স যাচাই করে নম্বর ও স্ট্যাটাস রিটার্ন করে।
+ * Evaluates a single question response and returns { status, marksAwarded, maxMarks }.
  */
 export const scoreSingleQuestion = ({
   questionSnapshot,
@@ -40,7 +40,6 @@ export const scoreSingleQuestion = ({
     };
   }
 
-  // বোর্ডের Short/Broad প্রশ্ন অথবা MANUAL স্ট্র্যাটেজি
   const isManual =
     strategy === SCORING_STRATEGIES.MANUAL ||
     SUBJECTIVE_TYPES.has(questionSnapshot.type) ||
@@ -117,7 +116,7 @@ export const scoreSingleQuestion = ({
     };
   }
 
-  // WBJEE Category III: কোনো ভুল অপশন থাকলে 0 (বা -negative); সব ঠিক হলে full; আংশিক ঠিক হলে আনুপাতিক
+  // WBJEE Category III: any wrong option -> 0 (or -negative); exact -> full; subset -> proportional
   if (strategy === SCORING_STRATEGIES.PARTIAL_PROPORTIONAL) {
     if (hasWrongOption) {
       return {
@@ -142,7 +141,7 @@ export const scoreSingleQuestion = ({
     };
   }
 
-  // JEE Advanced: প্রতিটি সঠিক অপশনের জন্য +partial (ডিফল্ট 1), কোনো ভুল অপশন থাকলে -negative
+  // JEE Advanced: +partial per correct option (default 1), any wrong option -> -negative
   if (strategy === SCORING_STRATEGIES.PARTIAL_PER_OPTION) {
     if (hasWrongOption) {
       return {
@@ -174,6 +173,10 @@ export const scoreSingleQuestion = ({
   };
 };
 
+/**
+ * C10 Policy: PARTIAL answers are tracked separately from full CORRECT answers
+ * so accuracy and points can distinguish full mastery from partial credit.
+ */
 const addToBreakdown = (map, key, label, item) => {
   if (!key) return;
   const k = String(key);
@@ -183,6 +186,7 @@ const addToBreakdown = (map, key, label, item) => {
       label: label || k,
       totalQuestions: 0,
       correct: 0,
+      partial: 0,
       incorrect: 0,
       unanswered: 0,
       obtainedMarks: 0,
@@ -197,8 +201,10 @@ const addToBreakdown = (map, key, label, item) => {
   entry.obtainedMarks = round2(entry.obtainedMarks + item.marksAwarded);
   entry.timeSpentSec += Number(item.timeSpentSec || 0);
 
-  if (item.status === "CORRECT" || item.status === "PARTIAL") {
+  if (item.status === "CORRECT") {
     entry.correct += 1;
+  } else if (item.status === "PARTIAL") {
+    entry.partial += 1;
   } else if (item.status === "INCORRECT") {
     entry.incorrect += 1;
   } else if (item.status === "UNANSWERED") {
@@ -208,7 +214,7 @@ const addToBreakdown = (map, key, label, item) => {
 
 const finalizeBreakdown = (map) =>
   [...map.values()].map((entry) => {
-    const evaluated = entry.correct + entry.incorrect;
+    const evaluated = entry.correct + entry.partial + entry.incorrect;
     return {
       ...entry,
       accuracyPercent:
@@ -217,7 +223,7 @@ const finalizeBreakdown = (map) =>
   });
 
 /**
- * পুরো TestAttempt মূল্যায়ন করে Result ও প্রতি প্রশ্নের বিস্তারিত স্কোর তৈরি করে।
+ * Evaluates a full TestAttempt and returns aggregate score + per-question breakdown.
  */
 export const evaluateTestAttempt = ({ testDoc, attemptDoc }) => {
   const sectionMap = new Map(
@@ -235,6 +241,7 @@ export const evaluateTestAttempt = ({ testDoc, attemptDoc }) => {
 
   let obtainedMarks = 0;
   let correctCount = 0;
+  let partialCount = 0;
   let incorrectCount = 0;
   let unansweredCount = 0;
   let pendingManualCount = 0;
@@ -253,7 +260,6 @@ export const evaluateTestAttempt = ({ testDoc, attemptDoc }) => {
 
     let score;
     if (attempted && attemptLimit !== null && currentSecAttempted >= attemptLimit) {
-      // বোর্ডের "যেকোনো Nটি" লিমিট পার হয়ে গেলে অতিরিক্ত উত্তর স্কোরে যোগ হবে না
       score = {
         status: "UNANSWERED",
         marksAwarded: 0,
@@ -273,8 +279,10 @@ export const evaluateTestAttempt = ({ testDoc, attemptDoc }) => {
 
     obtainedMarks = round2(obtainedMarks + score.marksAwarded);
 
-    if (score.status === "CORRECT" || score.status === "PARTIAL") {
+    if (score.status === "CORRECT") {
       correctCount += 1;
+    } else if (score.status === "PARTIAL") {
+      partialCount += 1;
     } else if (score.status === "INCORRECT") {
       incorrectCount += 1;
     } else if (score.status === "PENDING_MANUAL") {
@@ -335,7 +343,7 @@ export const evaluateTestAttempt = ({ testDoc, attemptDoc }) => {
 
   const totalMarks = Number(testDoc.totalMarks || 1);
   const percentage = totalMarks > 0 ? round2((obtainedMarks / totalMarks) * 100) : 0;
-  const evaluatedAutoCount = correctCount + incorrectCount;
+  const evaluatedAutoCount = correctCount + partialCount + incorrectCount;
   const accuracyPercent =
     evaluatedAutoCount > 0 ? round2((correctCount / evaluatedAutoCount) * 100) : 0;
 
@@ -345,6 +353,7 @@ export const evaluateTestAttempt = ({ testDoc, attemptDoc }) => {
     percentage,
     accuracyPercent,
     correctCount,
+    partialCount,
     incorrectCount,
     unansweredCount,
     pendingManualCount,

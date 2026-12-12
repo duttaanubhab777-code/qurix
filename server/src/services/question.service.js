@@ -30,6 +30,7 @@ import {
   extractAssetPublicIds,
   cleanupReplacedAssets,
   destroyAssetsByPublicIds,
+  filterUnreferencedPublicIds,
 } from "./cloudinary.service.js";
 import { syncPassageQuestionCount } from "./passage.service.js";
 
@@ -362,77 +363,37 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   const includeAnswer = Boolean(isPrivileged && query.includeAnswer === true);
   const hasActiveFilters = Object.keys(filter).length > Object.keys(baseScope).length;
 
-  const itemsPipeline = [
-    { $match: filter },
-    { $sort: { createdAt: -1, _id: -1 } },
-    { $skip: skip },
-    { $limit: limit },
-    {
-      $lookup: {
-        from: "subjects",
-        localField: "subjectId",
-        foreignField: "_id",
-        pipeline: [{ $project: { name: 1, slug: 1, code: 1 } }],
-        as: "_subjectDoc",
-      },
-    },
-    {
-      $lookup: {
-        from: "chapters",
-        localField: "chapterId",
-        foreignField: "_id",
-        pipeline: [{ $project: { title: 1, slug: 1, term: 1 } }],
-        as: "_chapterDoc",
-      },
-    },
-    {
-      $lookup: {
-        from: "passages",
-        localField: "passageId",
-        foreignField: "_id",
-        pipeline: [{ $project: { title: 1, language: 1, difficulty: 1 } }],
-        as: "_passageDoc",
-      },
-    },
-    {
-      $addFields: {
-        subjectId: { $ifNull: [{ $arrayElemAt: ["$_subjectDoc", 0] }, "$subjectId"] },
-        chapterId: { $ifNull: [{ $arrayElemAt: ["$_chapterDoc", 0] }, "$chapterId"] },
-        passageId: { $ifNull: [{ $arrayElemAt: ["$_passageDoc", 0] }, "$passageId"] },
-      },
-    },
-    {
-      $project: {
-        _subjectDoc: 0,
-        _chapterDoc: 0,
-        _passageDoc: 0,
-        ...(includeAnswer ? {} : { answer: 0, solution: 0 }),
-      },
-    },
-  ];
+  const safeLimit = Math.min(limit, 100);
+  let itemsQuery = Question.find(filter)
+    .sort({ createdAt: -1, _id: -1 })
+    .skip(skip)
+    .limit(safeLimit)
+    .populate("subjectId", "name slug code")
+    .populate("chapterId", "title slug term")
+    .populate("passageId", "title language difficulty");
 
-  // Single-pass Mongoose $facet aggregate pagination:
-  // returns paginated items + exact filtered count + overall total in bank!
-  const [aggResult] = await Question.aggregate([
-    {
-      $facet: {
-        items: itemsPipeline,
-        filteredMeta: [{ $match: filter }, { $count: "total" }],
-        overallMeta: [{ $match: baseScope }, { $count: "totalAll" }],
-      },
-    },
+  if (includeAnswer) {
+    itemsQuery = itemsQuery.select("+answer +solution");
+  }
+
+  const [items, filteredTotal, totalInBank] = await Promise.all([
+    itemsQuery.lean(),
+    Question.countDocuments(filter),
+    !hasActiveFilters
+      ? Promise.resolve(null)
+      : isPrivileged
+        ? Question.estimatedDocumentCount()
+        : Question.countDocuments(baseScope),
   ]);
 
-  const items = aggResult?.items || [];
-  const filteredTotal = aggResult?.filteredMeta?.[0]?.total ?? 0;
-  const totalInBank = aggResult?.overallMeta?.[0]?.totalAll ?? filteredTotal;
+  const resolvedTotalInBank = totalInBank === null ? filteredTotal : totalInBank;
 
   return {
     items,
     meta: {
-      ...buildPaginationMeta({ page, limit, total: filteredTotal }),
+      ...buildPaginationMeta({ page, limit: safeLimit, total: filteredTotal }),
       filteredTotal,
-      totalInBank,
+      totalInBank: resolvedTotalInBank,
       hasActiveFilters,
     },
   };
@@ -754,7 +715,34 @@ export const updateQuestion = async (id, payload, auditCtx = {}, actor = null) =
     if (payload.metadata) question.metadata = payload.metadata;
   }
 
-  // Approved question edits: bump version; if edited by a teacher, return to PENDING_REVIEW (A4)
+  // B2: Role-aware status updates on edit
+  if (payload.status) {
+    if (actorRole === ROLES.TEACHER) {
+      question.status =
+        payload.status === QUESTION_STATUSES.APPROVED
+          ? QUESTION_STATUSES.PENDING_REVIEW
+          : payload.status;
+    } else if (isAdminRole(actorRole)) {
+      if (
+        payload.status === QUESTION_STATUSES.APPROVED &&
+        actorRole === ROLES.ADMIN &&
+        question.createdBy?.toString() === actorId
+      ) {
+        const settings = await getAppSettings();
+        question.status = settings.allowSelfApprove
+          ? QUESTION_STATUSES.APPROVED
+          : QUESTION_STATUSES.PENDING_REVIEW;
+      } else {
+        question.status = payload.status;
+      }
+      if (question.status === QUESTION_STATUSES.APPROVED) {
+        question.reviewedBy = auditCtx.actorId;
+        question.reviewedAt = new Date();
+      }
+    }
+  }
+
+  // Approved question edits: bump version; if edited by a teacher, return to PENDING_REVIEW (A4/B2)
   if (
     question.status === QUESTION_STATUSES.APPROVED &&
     (payload.content || payload.options || payload.answer || payload.solution)
@@ -767,9 +755,11 @@ export const updateQuestion = async (id, payload, auditCtx = {}, actor = null) =
 
   await question.save();
 
-  // Zero-Waste Cloudinary cleanup: যে ছবিগুলো রিপ্লেস বা বাদ দেওয়া হয়েছে সেগুলো মুছে ফেলবে
+  // B1: Reference-counted Cloudinary cleanup (never destroys assets still referenced by another doc)
   const nextPublicIds = extractAssetPublicIds(question);
-  await cleanupReplacedAssets(previousPublicIds, nextPublicIds);
+  await cleanupReplacedAssets(previousPublicIds, nextPublicIds, {
+    excludeQuestionId: question._id,
+  });
 
   // প্যাসেজ বদলালে পুরোনো ও নতুন দুটো প্যাসেজেরই questionCount সিঙ্ক হবে
   const newPassageIdStr = nextPassageId ? nextPassageId.toString() : null;
@@ -982,7 +972,8 @@ export const deleteQuestion = async (id, auditCtx = {}, actor = null) => {
 
   const publicIds = extractAssetPublicIds(question);
   await Question.deleteOne({ _id: id });
-  await destroyAssetsByPublicIds(publicIds);
+  const unreferenced = await filterUnreferencedPublicIds(publicIds);
+  await destroyAssetsByPublicIds(unreferenced);
 
   if (question.passageId) {
     await syncPassageQuestionCount(question.passageId);
@@ -1001,4 +992,92 @@ export const deleteQuestion = async (id, auditCtx = {}, actor = null) => {
   });
 
   return { id };
+};
+
+const BULK_IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+const bulkIdempotencyCache = new Map();
+
+const pruneBulkIdempotencyCache = () => {
+  const now = Date.now();
+  for (const [k, v] of bulkIdempotencyCache.entries()) {
+    if (now - v.ts > BULK_IDEMPOTENCY_TTL_MS) {
+      bulkIdempotencyCache.delete(k);
+    }
+  }
+};
+
+/**
+ * B5: Bulk question creation endpoint (max 200 items, per-item results, idempotency key).
+ * Teachers can only create DRAFT / PENDING_REVIEW (never APPROVED).
+ */
+export const bulkCreateQuestions = async (
+  { items = [], idempotencyKey = "" } = {},
+  auditCtx = {},
+  actorRole = ROLES.TEACHER
+) => {
+  pruneBulkIdempotencyCache();
+  const normRole = normalizeRole(actorRole);
+  const cacheKey = idempotencyKey
+    ? `${auditCtx.actorId || "anon"}:${String(idempotencyKey).trim()}`
+    : "";
+
+  if (cacheKey && bulkIdempotencyCache.has(cacheKey)) {
+    return { ...bulkIdempotencyCache.get(cacheKey).payload, replayed: true };
+  }
+
+  const capped = items.slice(0, 200);
+  const results = [];
+  let created = 0;
+  let duplicates = 0;
+  let errors = 0;
+
+  for (let i = 0; i < capped.length; i += 1) {
+    const rawItem = capped[i];
+    try {
+      const sanitizedItem = { ...rawItem };
+      if (!isAdminRole(normRole)) {
+        sanitizedItem.status =
+          sanitizedItem.status === QUESTION_STATUSES.PENDING_REVIEW
+            ? QUESTION_STATUSES.PENDING_REVIEW
+            : QUESTION_STATUSES.DRAFT;
+      }
+      const doc = await createQuestion(sanitizedItem, auditCtx, normRole);
+      created += 1;
+      results.push({ index: i, status: "CREATED", id: doc._id.toString() });
+    } catch (err) {
+      if (err?.statusCode === 409) {
+        duplicates += 1;
+        results.push({
+          index: i,
+          status: "DUPLICATE",
+          error: err.message,
+          existingQuestionId: err.errors?.[0]?.existingQuestionId || null,
+        });
+      } else {
+        errors += 1;
+        results.push({
+          index: i,
+          status: "ERROR",
+          error: err?.message || "Failed to create question",
+        });
+      }
+    }
+  }
+
+  const payload = {
+    results,
+    summary: {
+      total: capped.length,
+      created,
+      duplicates,
+      errors,
+    },
+    ...(idempotencyKey && { idempotencyKey }),
+  };
+
+  if (cacheKey) {
+    bulkIdempotencyCache.set(cacheKey, { ts: Date.now(), payload });
+  }
+
+  return payload;
 };

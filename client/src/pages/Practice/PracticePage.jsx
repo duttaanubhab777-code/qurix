@@ -105,16 +105,18 @@ export default function PracticePage() {
 
   useEffect(() => {
     Promise.all([
-      testApi.listBlueprints({ limit: 50 }),
-      catalogueApi.listSubjects({ isActive: true, limit: 50 }),
-      catalogueApi.listExams({ isActive: true, limit: 50 }),
+      testApi.listBlueprints({ limit: 200 }),
+      catalogueApi.listSubjects({ isActive: true, limit: 200 }),
+      catalogueApi.listExams({ isActive: true, limit: 200 }),
     ])
       .then(([bpRes, subRes, examRes]) => {
         setBlueprints(bpRes?.data?.blueprints || []);
         setSubjects(subRes?.data?.subjects || []);
         setExams(examRes?.data?.exams || []);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setError(getErrorMessage(err, "Could not load practice catalogue. Please refresh to retry."));
+      });
   }, []);
 
   useEffect(() => {

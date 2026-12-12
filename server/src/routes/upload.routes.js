@@ -14,7 +14,7 @@ import {
 
 const router = Router();
 
-// Live camera answer sheet photo upload (auto-deletes after 7 days)
+// Live camera answer sheet photo upload (auto-deletes after 7 days; C6 per-attempt/question bounds)
 router.post(
   "/answer-sheet",
   requireAuth,
@@ -42,7 +42,7 @@ router.delete(
   uploadController.deleteUploadedAsset
 );
 
-// Bulk PDF / Image OCR review pipeline (A9: strict 5/min/user rate limit)
+// Synchronous Bulk PDF / Image OCR review pipeline (A9: strict 5/min/user rate limit)
 router.post(
   "/ocr-parse",
   requireAuth,
@@ -50,6 +50,23 @@ router.post(
   ocrRateLimiter,
   uploadOcrMiddleware,
   uploadController.parseOcrDocument
+);
+
+// B6: Asynchronous OCR Job API (POST /uploads/ocr-jobs -> GET /uploads/ocr-jobs/:id)
+router.post(
+  "/ocr-jobs",
+  requireAuth,
+  requirePermission(PERMISSIONS.QUESTION_CREATE),
+  ocrRateLimiter,
+  uploadOcrMiddleware,
+  uploadController.createOcrJob
+);
+
+router.get(
+  "/ocr-jobs/:id",
+  requireAuth,
+  requirePermission(PERMISSIONS.QUESTION_CREATE),
+  uploadController.getOcrJob
 );
 
 // Smart Paste: parse pasted question text into structured candidate(s)

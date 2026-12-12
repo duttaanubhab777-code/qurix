@@ -256,6 +256,7 @@ export const updateQuestionSchema = z.object({
           content: optionalContentInputSchema.optional(),
         })
         .optional(),
+      status: z.enum(QUESTION_STATUS_VALUES).optional(),
       allowDuplicate: z.boolean().optional(),
 
       // ACADEMIC updates
@@ -392,5 +393,12 @@ export const checkDuplicateQuestionSchema = z.object({
     language: z.enum(LANGUAGE_VALUES).optional().default(LANGUAGES.EN),
     content: contentInputSchema,
     options: z.array(optionInputSchema).max(10).optional().default([]),
+  }),
+});
+
+export const bulkCreateQuestionsSchema = z.object({
+  body: z.object({
+    idempotencyKey: z.string().trim().max(120).optional(),
+    items: z.array(z.any()).min(1).max(200),
   }),
 });

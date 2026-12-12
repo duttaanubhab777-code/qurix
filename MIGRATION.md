@@ -1,30 +1,33 @@
-# Qurix Phase 1 — Migration & Deployment Notes
+# Qurix — Phase 2 Migration & Index Notes
 
-## 1. New / Updated Environment Variables (`server/.env` & Render Dashboard)
-All new variables have safe defaults so existing deployments will not crash on boot, but setting `SUPER_ADMIN_EMAILS` is recommended:
+**Phase**: Phase 2 — Data Integrity & Reliability (`B1–B12`, `C1–C11`)
 
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `SUPER_ADMIN_EMAILS` | Falls back to `ADMIN_EMAILS` | Comma-separated emails eligible for verified `SUPER_ADMIN` bootstrap (replaces `ADMIN_EMAILS`, which still works as a deprecated alias). |
-| `MAX_SESSIONS_PER_USER` | `5` | Maximum concurrent active refresh sessions per user (oldest sessions are revoked when exceeded). |
-| `ENABLE_CAPACITOR_ORIGINS` | `false` | Set to `true` only if serving an Android/iOS Capacitor shell (`capacitor://localhost`, `http://localhost`). |
-| `OCR_CONCURRENCY` | `2` | Reserved concurrency limit for OCR processing on Render free tier (512 MB RAM). |
+## 1. Environment Variables
+No new required environment variables in Phase 2.
 
-## 2. One-Time Database Migration (Legacy `REVIEWER` → `TEACHER`)
-Phase 1 promotes `REVIEWER` to the canonical `TEACHER` role (while keeping runtime normalization for safety). After deploying Phase 1, run the idempotent migration script once against your MongoDB database:
+## 2. Database Indexes (Run Once After Deploy)
+Phase 2 adds new indexes for indexed pagination (`B3`), asset reference counting (`B1`), chapter class-level filtering (`B7`), expired-attempt sweeping (`C8`), and student/weekly analytics (`C11`).
 
+Run the existing idempotent index sync script once against your MongoDB database:
 ```bash
-node server/scripts/migrate-reviewer-to-teacher.js
+node server/scripts/sync-indexes.js
 ```
 
-## 3. Bootstrapping / Seeding a Super Admin
-- **Automatic on boot**: On server startup, any existing verified user whose email is listed in `SUPER_ADMIN_EMAILS` (or `ADMIN_EMAILS`) is automatically promoted to `SUPER_ADMIN`.
-- **Manual CLI seed** (optional, e.g., fresh database):
-  ```bash
-  node server/src/database/seeds/admin.seed.js --email owner@example.com --password "StrongPassword123!"
-  ```
+New / updated indexes covered:
+- `Chapter`: `{ subjectId: 1, classLevels: 1 }` (`classLevels` array field added alongside legacy `classLevel` for backwards compatibility).
+- `Question`: compound indexes on `{ status: 1, subjectId: 1, chapterId: 1, createdAt: -1 }`, `{ domain: 1, status: 1, difficulty: 1, type: 1 }`, and multikey indexes on `content.assets.publicId`, `options.content.assets.publicId`, `solution.assets.publicId`.
+- `TestAttempt`: `{ state: 1, expiresAt: 1 }` and `{ userId: 1, state: 1, expiresAt: 1 }`.
+- `Result`: `{ userId: 1, createdAt: -1 }`.
 
-## 4. Breaking / Behavioral Changes to Note
-- `POST /api/v1/auth/register` has been removed (`404`). All new accounts must register via Zero-Proxy Hosted OTP (`POST /api/v1/auth/otp/register/start`).
-- Changing a user's role/status or password now bumps `tokenVersion` and immediately revokes all active sessions for that user.
-- `AppSetting` singleton collection (`appsettings`) is auto-created on first admin settings update; defaults are `registrationOpen: true`, `maintenanceMode: false`, `requireReviewForTeachers: true`, `allowSelfApprove: false`, `hideLeaderboardNames: false`.
+## 3. Backwards Compatibility Notes
+- **Existing `TestAttempt` documents** without `responses[].seq`: handled seamlessly by `{ "el.seq": { $exists: false } }` in `atomicUpsertSingleResponse`.
+- **Existing `Result` documents** without `partialCount`: defaults to `0` in Mongoose schema.
+- **Existing `User` documents** without `gamification.weekKey`: lazily initialized on the next point award (`awardAttemptPoints`) using IST ISO week (`YYYY-Www`).
+- **Existing `Chapter` documents** with only `classLevel` (string): supported alongside `classLevels` (array); no destructive migration required.
+- **No cron job needed**: Expired `IN_PROGRESS` attempts (`C8`) and weekly points rollover (`C11`) are handled lazily on read/write (Render free-tier compatible).
+
+## 4. Optional Load Test Script
+To benchmark concurrent autosaves against a running staging/local server:
+```bash
+BASE_URL=http://localhost:5000 TEST_EMAIL=<email> TEST_PASSWORD=<password> TEST_ID=<testId> node server/scripts/loadtest-attempts.js
+```

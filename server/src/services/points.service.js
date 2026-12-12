@@ -5,16 +5,32 @@ import { POINT_REASONS } from "../constants/status.constants.js";
 import { logger } from "../config/logger.js";
 
 const FUN_QUIZ_DAILY_CAP = 100;
-const POINTS_PER_CORRECT = 2;
+export const POINTS_PER_CORRECT = 2;
+export const POINTS_PER_PARTIAL = 1; // C10 policy: partial credit earns half of full-correct points
 const STREAK_MILESTONE_INTERVAL = 7;
 
-const getISTDateKey = (date = new Date()) =>
+export const getISTDateKey = (date = new Date()) =>
   new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
   }).format(date);
+
+/**
+ * C11: Returns ISO week key in IST (e.g. "2026-W50") so weekly leaderboard
+ * rolls over lazily on Monday 00:00 IST with zero cron jobs.
+ */
+export const getISTWeekKey = (date = new Date()) => {
+  const istKey = getISTDateKey(date);
+  const [y, m, d] = istKey.split("-").map(Number);
+  const utc = new Date(Date.UTC(y, m - 1, d));
+  const dayNum = utc.getUTCDay() || 7; // Mon=1 .. Sun=7
+  utc.setUTCDate(utc.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(utc.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((utc - yearStart) / 86400000 + 1) / 7);
+  return `${utc.getUTCFullYear()}-W${String(weekNo).padStart(2, "0")}`;
+};
 
 const getISTStartOfDayUTC = (date = new Date()) => {
   const istKey = getISTDateKey(date);
@@ -44,7 +60,6 @@ const createTransactionIdempotent = async (txDoc) => {
     return txDoc.amount;
   } catch (err) {
     if (err?.code === 11000) {
-      // একই idempotencyKey আগে থেকেই থাকলে ডাবল পয়েন্ট দেবে না
       return 0;
     }
     throw err;
@@ -52,34 +67,37 @@ const createTransactionIdempotent = async (txDoc) => {
 };
 
 /**
- * প্রথম অ্যাটেম্পটে ও প্রোক্টরিং ডিসকোয়ালিফাই না হলে পয়েন্ট ও ডেইলি স্ট্রিক যোগ করে।
- * - প্রতিটি সঠিক উত্তরের জন্য +2 পয়েন্ট (কোনো ফ্রি বেস পয়েন্ট নেই; ০ ঠিক করলে ০ পয়েন্ট)
- * - অন্তত ১টি সঠিক উত্তর দিলে তবেই ডেইলি স্ট্রিক কাউন্ট হবে
- * - টানা ৭ দিনের গুণিতক স্ট্রিকে বোনাস: 7 দিন -> +7, 14 দিন -> +14, 21 দিন -> +21 ...
- * - Non-Academic (Fun Quiz)-এ দৈনিক 100 পয়েন্ট ক্যাপ প্রযোজ্য।
+ * Awards points and updates daily streak on first attempt (if not disqualified).
+ * Policy (C10):
+ * - +2 pts per fully CORRECT answer
+ * - +1 pt per PARTIAL answer (JEE Advanced / WBJEE Cat III / partial manual grade)
+ * - 0 pts if both correctCount and partialCount are 0 (streak does not increment)
+ * - 7-day streak milestone bonus: 7d -> +7, 14d -> +14, 21d -> +21...
+ * - Non-Academic daily cap: 100 pts/day (IST)
+ * Atomicity (C11):
+ * - Uses atomic MongoDB $inc / $max / $set updates and lazy weekKey rollover.
  */
-export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc }) => {
-  // ফিক্সড রুল: শুধু প্রথম অ্যাটেম্পটেই পয়েন্ট; রি-অ্যাটেম্পটে প্র্যাকটিস হবে কিন্তু পয়েন্ট নয়
+export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc, now = new Date() }) => {
   if (Number(attemptDoc.attemptNumber) > 1) {
     return { pointsAwarded: 0, reason: "REATTEMPT_NO_POINTS" };
   }
 
-  // ফিক্সড রুল: 3-Strike Proctoring-এ ডিসকোয়ালিফাই হলে পয়েন্ট নয়
   if (attemptDoc.proctoring?.isDisqualifiedFromPoints) {
     return { pointsAwarded: 0, reason: "PROCTORING_DISQUALIFIED" };
   }
 
   const correctCount = Math.max(0, Number(resultDoc.correctCount || 0));
+  const partialCount = Math.max(0, Number(resultDoc.partialCount || 0));
 
-  // কোনো উত্তরই সঠিক না হলে 0 পয়েন্ট এবং স্ট্রিকও কাউন্ট হবে না
-  if (correctCount === 0) {
+  if (correctCount === 0 && partialCount === 0) {
     return { pointsAwarded: 0, reason: "NO_CORRECT_ANSWERS" };
   }
 
   const domain = resultDoc.domain;
   const isAcademic = domain === QUESTION_DOMAINS.ACADEMIC;
 
-  let totalCandidate = correctCount * POINTS_PER_CORRECT;
+  let totalCandidate =
+    correctCount * POINTS_PER_CORRECT + partialCount * POINTS_PER_PARTIAL;
 
   if (!isAcademic) {
     const usedToday = await getNonAcademicDailyPointsUsed(userId);
@@ -90,6 +108,18 @@ export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc }) => {
   let awarded = 0;
 
   if (totalCandidate > 0) {
+    const noteParts = [];
+    if (correctCount > 0) {
+      noteParts.push(
+        `${correctCount} correct (+${POINTS_PER_CORRECT} each)`
+      );
+    }
+    if (partialCount > 0) {
+      noteParts.push(
+        `${partialCount} partial (+${POINTS_PER_PARTIAL} each)`
+      );
+    }
+
     awarded += await createTransactionIdempotent({
       userId,
       domain,
@@ -100,17 +130,18 @@ export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc }) => {
       refType: "TestAttempt",
       refId: attemptDoc._id,
       idempotencyKey: `attempt:${attemptDoc._id.toString()}:completion`,
-      note: `${correctCount} correct answer${correctCount === 1 ? "" : "s"} (+${POINTS_PER_CORRECT} each)`,
+      note: noteParts.join(", "),
     });
   }
 
-  // ডেইলি স্ট্রিক আপডেট ও ৭-দিনের মাইলস্টোন বোনাস (7d -> +7, 14d -> +14, 21d -> +21...)
-  const user = await User.findById(userId);
+  const user = await User.findById(userId)
+    .select("gamification")
+    .lean();
   if (!user) return { pointsAwarded: awarded };
 
-  const todayKey = getISTDateKey(new Date());
-  const yesterdayDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
-  const yesterdayKey = getISTDateKey(yesterdayDate);
+  const todayKey = getISTDateKey(now);
+  const yesterdayKey = getISTDateKey(new Date(now.getTime() - 24 * 60 * 60 * 1000));
+  const currentWeekKey = getISTWeekKey(now);
   const lastActivityKey = user.gamification?.lastActivityDate
     ? getISTDateKey(user.gamification.lastActivityDate)
     : null;
@@ -137,29 +168,59 @@ export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc }) => {
   }
 
   if (awarded > 0 || lastActivityKey !== todayKey) {
-    const prevTotal = user.gamification?.totalPoints || 0;
-    const nextTotal = prevTotal + awarded;
-
-    user.gamification.totalPoints = nextTotal;
-    if (isAcademic) {
-      user.gamification.academicPoints =
-        (user.gamification.academicPoints || 0) + awarded;
-    } else {
-      user.gamification.nonAcademicPoints =
-        (user.gamification.nonAcademicPoints || 0) + awarded;
-    }
-    user.gamification.weeklyPoints =
-      (user.gamification.weeklyPoints || 0) + awarded;
-    user.gamification.level = Math.floor(nextTotal / 250) + 1;
-    user.gamification.currentStreak = nextStreak;
-    user.gamification.longestStreak = Math.max(
-      user.gamification.longestStreak || 0,
-      nextStreak
-    );
-    user.gamification.lastActivityDate = new Date();
-
     try {
-      await user.save();
+      // Step 1: Lazy atomic weekKey rollover — resets weeklyPoints to 0 only if weekKey changed
+      await User.updateOne(
+        { _id: userId, "gamification.weekKey": { $ne: currentWeekKey } },
+        {
+          $set: {
+            "gamification.weekKey": currentWeekKey,
+            "gamification.weeklyPoints": 0,
+          },
+        }
+      );
+
+      // Step 2: Atomic $inc + $max + $set update (no read-modify-write lost updates)
+      const incPayload = {};
+      if (awarded > 0) {
+        incPayload["gamification.totalPoints"] = awarded;
+        incPayload["gamification.weeklyPoints"] = awarded;
+        if (isAcademic) {
+          incPayload["gamification.academicPoints"] = awarded;
+        } else {
+          incPayload["gamification.nonAcademicPoints"] = awarded;
+        }
+      }
+
+      const updateOps = {
+        $set: {
+          "gamification.currentStreak": nextStreak,
+          "gamification.lastActivityDate": now,
+          "gamification.weekKey": currentWeekKey,
+        },
+        $max: {
+          "gamification.longestStreak": nextStreak,
+        },
+      };
+      if (Object.keys(incPayload).length > 0) {
+        updateOps.$inc = incPayload;
+      }
+
+      const updatedUser = await User.findOneAndUpdate(
+        { _id: userId },
+        updateOps,
+        { returnDocument: "after", projection: { "gamification.totalPoints": 1, "gamification.level": 1 } }
+      ).lean();
+
+      if (updatedUser) {
+        const nextLevel = Math.floor((updatedUser.gamification?.totalPoints || 0) / 250) + 1;
+        if (nextLevel !== (updatedUser.gamification?.level || 1)) {
+          await User.updateOne(
+            { _id: userId },
+            { $set: { "gamification.level": nextLevel } }
+          );
+        }
+      }
     } catch (err) {
       logger.warn({ err, userId }, "Failed to update user gamification counters");
     }

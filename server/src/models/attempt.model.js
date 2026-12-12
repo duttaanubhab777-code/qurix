@@ -48,6 +48,15 @@ const responseSchema = new mongoose.Schema(
             default: 0,
             min: 0
         },
+        seq: {
+            type: Number,
+            default: 0,
+            min: 0
+        },
+        clientUpdatedAt: {
+            type: Date,
+            default: null
+        },
         answeredAt: {
             type: Date,
             default: null
@@ -116,7 +125,7 @@ const attemptSchema = new mongoose.Schema(
         },
         scoringVersion: {
             type: String,
-            default: "score-engine-v1"
+            default: "score-engine-v2"
         }
     },
     { timestamps: true }
@@ -127,5 +136,7 @@ attemptSchema.index(
     { unique: true }
 );
 attemptSchema.index({ userId: 1, createdAt: -1 });
+attemptSchema.index({ userId: 1, state: 1, expiresAt: 1 });
+attemptSchema.index({ state: 1, expiresAt: 1 });
 
 export const TestAttempt = mongoose.model("TestAttempt", attemptSchema);

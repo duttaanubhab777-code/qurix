@@ -614,3 +614,41 @@ export const matchExamIds = (exams = [], profile) => {
     .filter((ex) => wanted.has(String(ex.code || "").toUpperCase()))
     .map((ex) => ex._id);
 };
+
+/**
+ * B8: Infers the matching Studio exam profile ID when editing an existing question.
+ */
+export const inferProfileIdForQuestion = (question, examsList = []) => {
+  if (!question) return "JEE_MAIN";
+  if (question.domain === "NON_ACADEMIC") return "NON_ACADEMIC";
+
+  const term = question.academic?.term;
+  if (term && /^SEM_[1-4]$/.test(term)) {
+    return `WBCHSE_${term}`;
+  }
+
+  const examIds = new Set(
+    [
+      ...(question.academic?.examIds || []),
+      ...(question.academic?.boardIds || []),
+    ].map((e) => String(e?._id || e))
+  );
+
+  const matchedCodes = new Set();
+  for (const e of question.academic?.examIds || []) {
+    if (e?.code) matchedCodes.add(String(e.code).toUpperCase());
+  }
+  for (const e of examsList || []) {
+    if (examIds.has(String(e._id)) && e.code) {
+      matchedCodes.add(String(e.code).toUpperCase());
+    }
+  }
+
+  if (matchedCodes.has("JEE_ADV") || matchedCodes.has("JEE_ADVANCED")) return "JEE_ADV";
+  if (matchedCodes.has("WBJEE")) return "WBJEE";
+  if (matchedCodes.has("NEET") || matchedCodes.has("NEET_UG")) return "NEET_UG";
+  if (matchedCodes.has("CBSE_12") || matchedCodes.has("CBSE")) return "CBSE_12";
+  if (matchedCodes.has("JEE_MAIN")) return "JEE_MAIN";
+
+  return "JEE_MAIN";
+};

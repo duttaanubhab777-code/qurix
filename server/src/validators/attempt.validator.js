@@ -6,6 +6,27 @@ import {
   paginationQueryFields,
 } from "./common.validator.js";
 
+const responsePayloadSchema = z.object({
+  questionId: objectIdSchema,
+  sectionKey: z.string().trim().toUpperCase().min(1).max(40).optional(),
+  selectedOptions: z
+    .array(z.string().trim().toUpperCase().min(1).max(10))
+    .max(10)
+    .optional()
+    .default([]),
+  numericalAnswer: z.number().finite().nullable().optional().default(null),
+  textAnswer: z.string().trim().max(10000).nullable().optional().default(null),
+  answerSheetUrls: z
+    .array(z.string().trim().url())
+    .max(10)
+    .optional()
+    .default([]),
+  markedForReview: z.boolean().optional().default(false),
+  timeSpentSec: z.coerce.number().int().min(0).max(86400).optional().default(0),
+  seq: z.coerce.number().int().min(0).optional(),
+  clientUpdatedAt: z.union([z.string(), z.number(), z.date()]).optional(),
+});
+
 export const startAttemptSchema = z.object({
   body: z.object({
     testId: objectIdSchema,
@@ -15,23 +36,24 @@ export const startAttemptSchema = z.object({
 
 export const saveResponseSchema = z.object({
   params: z.object({ id: objectIdSchema }),
+  body: responsePayloadSchema,
+});
+
+export const saveBulkResponsesSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
   body: z.object({
-    questionId: objectIdSchema,
-    sectionKey: z.string().trim().toUpperCase().min(1).max(40),
-    selectedOptions: z
-      .array(z.string().trim().toUpperCase().min(1).max(10))
-      .optional()
-      .default([]),
-    numericalAnswer: z.number().finite().nullable().optional().default(null),
-    textAnswer: z.string().trim().max(10000).nullable().optional().default(null),
-    answerSheetUrls: z
-      .array(z.string().trim().url())
-      .max(10)
-      .optional()
-      .default([]),
-    markedForReview: z.boolean().optional().default(false),
-    timeSpentSec: z.coerce.number().int().min(0).max(86400).optional().default(0),
+    responses: z.array(responsePayloadSchema).min(1).max(300),
   }),
+});
+
+export const submitAttemptSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z
+    .object({
+      responses: z.array(responsePayloadSchema).max(300).optional(),
+    })
+    .optional()
+    .default({}),
 });
 
 export const proctoringEventSchema = z.object({

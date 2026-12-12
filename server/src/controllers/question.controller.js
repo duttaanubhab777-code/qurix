@@ -19,6 +19,20 @@ export const bulkCheckDuplicateQuestions = async (req, res) => {
   return ApiResponse.send(res, 200, "Bulk duplicate check completed", result);
 };
 
+export const bulkCreateQuestions = async (req, res) => {
+  const idempotencyKey =
+    req.validated.body.idempotencyKey ||
+    (typeof req.headers["idempotency-key"] === "string"
+      ? req.headers["idempotency-key"].trim()
+      : "");
+  const result = await questionService.bulkCreateQuestions(
+    { ...req.validated.body, idempotencyKey },
+    extractAuditContext(req),
+    req.user.role
+  );
+  return ApiResponse.send(res, 201, "Bulk question import processed", result);
+};
+
 export const listQuestions = async (req, res) => {
   const { items, meta } = await questionService.listQuestions(
     req.validated.query,

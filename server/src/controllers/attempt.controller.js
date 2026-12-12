@@ -2,6 +2,19 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { extractAuditContext } from "../utils/audit.js";
 import * as attemptService from "../services/attempt.service.js";
 
+export const listActiveAttempts = async (req, res) => {
+  const data = await attemptService.listActiveAttempts(req.user.id);
+  return ApiResponse.send(res, 200, "Active attempts fetched", data);
+};
+
+export const getAttemptById = async (req, res) => {
+  const data = await attemptService.getAttemptById(
+    req.validated.params.id,
+    req.user
+  );
+  return ApiResponse.send(res, 200, "Attempt fetched", data);
+};
+
 export const startAttempt = async (req, res) => {
   const data = await attemptService.startAttempt(req.validated.body, req.user.id);
   return ApiResponse.send(
@@ -21,6 +34,15 @@ export const saveResponse = async (req, res) => {
   return ApiResponse.send(res, 200, "Response saved", data);
 };
 
+export const saveBulkResponses = async (req, res) => {
+  const data = await attemptService.saveBulkResponses(
+    req.validated.params.id,
+    req.user.id,
+    req.validated.body.responses
+  );
+  return ApiResponse.send(res, 200, "Responses saved", data);
+};
+
 export const recordProctoringEvent = async (req, res) => {
   const data = await attemptService.recordProctoringEvent(
     req.validated.params.id,
@@ -31,7 +53,11 @@ export const recordProctoringEvent = async (req, res) => {
 };
 
 export const submitAttempt = async (req, res) => {
-  const data = await attemptService.submitAttempt(req.validated.params.id, req.user.id);
+  const data = await attemptService.submitAttempt(
+    req.validated.params.id,
+    req.user.id,
+    { responses: req.validated.body?.responses }
+  );
   return ApiResponse.send(res, 200, "Attempt submitted and evaluated", data);
 };
 

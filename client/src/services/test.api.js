@@ -11,15 +11,21 @@ export const testApi = {
   listTests: (params = {}) => api.get("/tests", { params }).then((r) => r.data),
   getTestById: (id) => api.get(`/tests/${id}`).then((r) => r.data),
 
+  listActiveAttempts: () =>
+    api.get("/attempts/active").then((r) => r.data),
+  getAttemptById: (attemptId) =>
+    api.get(`/attempts/${attemptId}`).then((r) => r.data),
   startAttempt: (payload) => api.post("/attempts/start", payload).then((r) => r.data),
   saveResponse: (attemptId, payload) =>
     api.put(`/attempts/${attemptId}/responses`, payload).then((r) => r.data),
+  saveBulkResponses: (attemptId, responses) =>
+    api.put(`/attempts/${attemptId}/responses/bulk`, { responses }).then((r) => r.data),
   recordProctoring: (attemptId, eventType) =>
     api
       .post(`/attempts/${attemptId}/proctoring`, { eventType })
       .then((r) => r.data),
-  submitAttempt: (attemptId) =>
-    api.post(`/attempts/${attemptId}/submit`).then((r) => r.data),
+  submitAttempt: (attemptId, payload = {}) =>
+    api.post(`/attempts/${attemptId}/submit`, payload).then((r) => r.data),
   listPendingGrading: (params = {}) =>
     api.get("/attempts/pending-grading", { params }).then((r) => r.data),
   gradeManual: (attemptId, grades) =>

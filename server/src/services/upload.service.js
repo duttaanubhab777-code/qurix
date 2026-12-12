@@ -1,4 +1,6 @@
+import crypto from "crypto";
 import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
+import { env } from "../config/env.js";
 import { TestAttempt } from "../models/attempt.model.js";
 import { Question } from "../models/question.model.js";
 import { Passage } from "../models/passage.model.js";
@@ -13,11 +15,13 @@ import {
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const ALLOWED_OCR_LANGS = new Set(["eng", "ben", "eng+ben"]);
+const MAX_SHEETS_PER_QUESTION = 5;
+const MAX_SHEETS_PER_ATTEMPT = 25;
+const OCR_JOB_TTL_MS = 30 * 60 * 1000;
+const MAX_OCR_QUEUE_LENGTH = 20;
+
 let lastOpportunisticCleanup = 0;
 
-/**
- * Cloudinary Zero-Waste: পুরনো বা ডিলিট হওয়া অ্যাসেট সঙ্গে সঙ্গে ডিলিট করে
- */
 const QUESTION_ASSET_PREFIX = "qurix/question-assets/";
 
 /**
@@ -61,6 +65,45 @@ export const assertCanDeleteQuestionAsset = async (publicId, actor = null) => {
   }
 };
 
+/**
+ * C6: Enforces per-question (5) and per-attempt (25) limits on answer-sheet uploads
+ * when attemptId / questionId are supplied.
+ */
+export const assertAnswerSheetQuota = async ({ attemptId, questionId, userId }) => {
+  if (!attemptId) return;
+  const attempt = await TestAttempt.findById(attemptId)
+    .select("userId state responses.questionId responses.answerSheetUrls")
+    .lean();
+
+  if (!attempt) {
+    throw ApiError.notFound("Attempt not found");
+  }
+  if (attempt.userId.toString() !== String(userId)) {
+    throw ApiError.forbidden("You cannot upload answer sheets for another user's attempt");
+  }
+
+  const totalSheets = (attempt.responses || []).reduce(
+    (sum, r) => sum + (r.answerSheetUrls?.length || 0),
+    0
+  );
+  if (totalSheets >= MAX_SHEETS_PER_ATTEMPT) {
+    throw ApiError.badRequest(
+      `Maximum ${MAX_SHEETS_PER_ATTEMPT} answer sheet photos allowed per attempt`
+    );
+  }
+
+  if (questionId) {
+    const resp = (attempt.responses || []).find(
+      (r) => r.questionId.toString() === String(questionId)
+    );
+    if ((resp?.answerSheetUrls?.length || 0) >= MAX_SHEETS_PER_QUESTION) {
+      throw ApiError.badRequest(
+        `Maximum ${MAX_SHEETS_PER_QUESTION} answer sheet photos allowed per question`
+      );
+    }
+  }
+};
+
 export const destroyCloudinaryAsset = async (publicId) => {
   if (!publicId || !isCloudinaryConfigured()) return { skipped: true };
   try {
@@ -71,9 +114,6 @@ export const destroyCloudinaryAsset = async (publicId) => {
   }
 };
 
-/**
- * বাফার থেকে সরাসরি Cloudinary-তে আপলোড (Zero-Waste replacePublicId সাপোর্টসহ)
- */
 export const uploadBufferToCloudinary = async ({
   buffer,
   folder = "qurix/misc",
@@ -130,9 +170,6 @@ export const uploadBufferToCloudinary = async ({
   };
 };
 
-/**
- * ৭ দিনের পুরনো উত্তরপত্র (Answer Sheet) অটো-ক্লিনআপ — Render ফ্রি টিয়ারে কোনো ক্রনজব ছাড়াই কাজ করবে
- */
 export const cleanupExpiredAnswerSheets = async (auditCtx = null) => {
   const cutoff = new Date(Date.now() - SEVEN_DAYS_MS);
   const expiredAttempts = await TestAttempt.find({
@@ -183,14 +220,8 @@ export const maybeTriggerOpportunisticCleanup = () => {
   cleanupExpiredAnswerSheets().catch(() => {});
 };
 
-/**
- * Re-export smart parser so existing imports/tests keep working seamlessly.
- */
 export { parseCandidateQuestionsFromText };
 
-/**
- * Smart Paste: পেস্ট করা টেক্সট থেকে একটি বা একাধিক প্রশ্ন পার্স করে।
- */
 export const parsePastedQuestionText = (rawText = "") => {
   const text = String(rawText || "").trim();
   if (!text) {
@@ -218,9 +249,74 @@ export const parsePastedQuestionText = (rawText = "") => {
   };
 };
 
-/**
- * PDF text items থেকে লাইন-ব্রেক ঠিক রেখে টেক্সট বের করে (যাতে প্রশ্ন ও অপশন আলাদা লাইনে থাকে)।
- */
+/* ------------------------------------------------------------------ */
+/* B6: Bounded in-process OCR Queue + Reusable Tesseract Worker + Jobs */
+/* ------------------------------------------------------------------ */
+
+const ocrJobs = new Map();
+const ocrTaskQueue = [];
+let activeOcrWorkers = 0;
+
+const getMaxOcrConcurrency = () =>
+  Math.max(1, Math.min(4, Number(env.OCR_CONCURRENCY || 1)));
+
+const pruneExpiredOcrJobs = () => {
+  const now = Date.now();
+  for (const [id, job] of ocrJobs.entries()) {
+    if (now - job.createdAtMs > OCR_JOB_TTL_MS) {
+      ocrJobs.delete(id);
+    }
+  }
+};
+
+const runInOcrQueue = (fn) =>
+  new Promise((resolve, reject) => {
+    if (ocrTaskQueue.length >= MAX_OCR_QUEUE_LENGTH) {
+      return reject(
+        ApiError.tooManyRequests("OCR queue is currently full. Please retry shortly.")
+      );
+    }
+    ocrTaskQueue.push({ fn, resolve, reject });
+    drainOcrQueue();
+  });
+
+const drainOcrQueue = () => {
+  const limit = getMaxOcrConcurrency();
+  while (activeOcrWorkers < limit && ocrTaskQueue.length > 0) {
+    const task = ocrTaskQueue.shift();
+    activeOcrWorkers += 1;
+    Promise.resolve()
+      .then(() => task.fn())
+      .then(task.resolve, task.reject)
+      .finally(() => {
+        activeOcrWorkers -= 1;
+        drainOcrQueue();
+      });
+  }
+};
+
+// Reusable Tesseract worker per language to prevent per-request RAM spikes on 512 MB Render
+const tesseractWorkers = new Map();
+
+const recognizeWithReusableWorker = async (buffer, lang) => {
+  const Tesseract = await import("tesseract.js");
+  if (typeof Tesseract.createWorker === "function") {
+    let workerPromise = tesseractWorkers.get(lang);
+    if (!workerPromise) {
+      workerPromise = Tesseract.createWorker(lang).catch((err) => {
+        tesseractWorkers.delete(lang);
+        throw err;
+      });
+      tesseractWorkers.set(lang, workerPromise);
+    }
+    const worker = await workerPromise;
+    const result = await worker.recognize(buffer);
+    return result?.data?.text || "";
+  }
+  const result = await Tesseract.recognize(buffer, lang);
+  return result?.data?.text || "";
+};
+
 const extractPdfPageLines = (items = []) => {
   const lines = [];
   let currentLine = "";
@@ -234,9 +330,10 @@ const extractPdfPageLines = (items = []) => {
       if (currentLine.trim()) lines.push(currentLine.trim());
       currentLine = str;
     } else {
-      currentLine += currentLine && str && !currentLine.endsWith(" ") && !str.startsWith(" ")
-        ? ` ${str}`
-        : str;
+      currentLine +=
+        currentLine && str && !currentLine.endsWith(" ") && !str.startsWith(" ")
+          ? ` ${str}`
+          : str;
     }
 
     if (item?.hasEOL) {
@@ -252,21 +349,25 @@ const extractPdfPageLines = (items = []) => {
   return lines.join("\n");
 };
 
-/**
- * Bulk PDF / Image OCR এক্সট্র্যাকশন (pdfjs-dist + tesseract.js)
- */
-export const extractTextFromUploadedFile = async (file, { lang = "eng" } = {}) => {
+const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) => {
   if (!file?.buffer) {
     throw ApiError.badRequest("No file uploaded");
   }
 
-  const ocrLang = ALLOWED_OCR_LANGS.has(String(lang).trim()) ? String(lang).trim() : "eng";
+  const ocrLang = ALLOWED_OCR_LANGS.has(String(lang).trim())
+    ? String(lang).trim()
+    : "eng";
   let extractedText = "";
+  let scannedPdfDetected = false;
+  let totalPages = 1;
+  const warnings = [];
 
   if (file.mimetype === "application/pdf") {
+    onProgress?.(15);
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const loadingTask = pdfjs.getDocument({ data: new Uint8Array(file.buffer) });
     const pdfDoc = await loadingTask.promise;
+    totalPages = pdfDoc.numPages;
     const maxPages = Math.min(pdfDoc.numPages, 25);
     const pages = [];
 
@@ -274,22 +375,151 @@ export const extractTextFromUploadedFile = async (file, { lang = "eng" } = {}) =
       const page = await pdfDoc.getPage(p);
       const content = await page.getTextContent();
       pages.push(extractPdfPageLines(content.items));
+      onProgress?.(15 + Math.round((p / maxPages) * 70));
     }
     extractedText = pages.join("\n\n");
+
+    if (extractedText.trim().length < 30) {
+      scannedPdfDetected = true;
+      warnings.push(
+        "This PDF appears to be a scanned image without an embedded text layer. Please upload individual page images (PNG/JPG) for Tesseract OCR."
+      );
+    }
+  } else if (file.mimetype === "text/plain") {
+    onProgress?.(50);
+    extractedText = file.buffer.toString("utf8");
   } else {
-    const Tesseract = await import("tesseract.js");
-    const result = await Tesseract.recognize(file.buffer, ocrLang);
-    extractedText = result?.data?.text || "";
+    onProgress?.(20);
+    extractedText = await recognizeWithReusableWorker(file.buffer, ocrLang);
+    onProgress?.(85);
   }
 
   const candidates = parseCandidateQuestionsFromText(extractedText);
+  onProgress?.(100);
 
   return {
     fileName: file.originalname,
     mimeType: file.mimetype,
     lang: ocrLang,
+    totalPages,
+    scannedPdfDetected,
+    warnings,
     rawText: extractedText.trim(),
     candidateCount: candidates.length,
     candidates,
   };
 };
+
+/**
+ * Synchronous OCR extraction routed through the bounded in-process OCR queue (B6).
+ */
+export const extractTextFromUploadedFile = async (file, { lang = "eng" } = {}) => {
+  if (!file?.buffer) {
+    throw ApiError.badRequest("No file uploaded");
+  }
+  return runInOcrQueue(() => extractFileCore(file, { lang }));
+};
+
+/**
+ * B6: Asynchronous OCR Job API — enqueues file into bounded OCR queue and returns jobId immediately.
+ */
+export const enqueueOcrJob = (file, { lang = "eng", userId = null } = {}) => {
+  if (!file?.buffer) {
+    throw ApiError.badRequest("No file uploaded");
+  }
+  pruneExpiredOcrJobs();
+
+  if (ocrTaskQueue.length >= MAX_OCR_QUEUE_LENGTH) {
+    throw ApiError.tooManyRequests("OCR queue is currently full. Please retry shortly.");
+  }
+
+  const jobId = crypto.randomUUID();
+  const job = {
+    jobId,
+    userId: userId ? String(userId) : null,
+    fileName: file.originalname,
+    mimeType: file.mimetype,
+    lang: ALLOWED_OCR_LANGS.has(String(lang).trim()) ? String(lang).trim() : "eng",
+    status: "QUEUED",
+    progress: 0,
+    result: null,
+    error: null,
+    createdAt: new Date().toISOString(),
+    createdAtMs: Date.now(),
+    completedAt: null,
+  };
+
+  ocrJobs.set(jobId, job);
+
+  // Fire-and-forget execution inside the bounded queue
+  runInOcrQueue(async () => {
+    job.status = "PROCESSING";
+    job.progress = 5;
+    try {
+      const result = await extractFileCore(file, {
+        lang: job.lang,
+        onProgress: (pct) => {
+          job.progress = pct;
+        },
+      });
+      job.result = result;
+      job.status = "COMPLETED";
+      job.progress = 100;
+      job.completedAt = new Date().toISOString();
+    } catch (err) {
+      job.status = "FAILED";
+      job.error = err?.message || "OCR processing failed";
+      job.completedAt = new Date().toISOString();
+    }
+  }).catch((err) => {
+    job.status = "FAILED";
+    job.error = err?.message || "OCR queue rejected job";
+    job.completedAt = new Date().toISOString();
+  });
+
+  return {
+    jobId: job.jobId,
+    status: job.status,
+    progress: job.progress,
+    fileName: job.fileName,
+    createdAt: job.createdAt,
+  };
+};
+
+export const getOcrJobStatus = (jobId, actor = null) => {
+  pruneExpiredOcrJobs();
+  const job = ocrJobs.get(String(jobId));
+  if (!job) {
+    throw ApiError.notFound("OCR job not found or expired");
+  }
+  const actorRole = actor ? normalizeRole(actor.role) : ROLES.STUDENT;
+  if (
+    job.userId &&
+    actor?.id &&
+    job.userId !== String(actor.id) &&
+    actorRole !== ROLES.ADMIN &&
+    actorRole !== ROLES.SUPER_ADMIN
+  ) {
+    throw ApiError.forbidden("You do not have access to this OCR job");
+  }
+
+  return {
+    jobId: job.jobId,
+    status: job.status,
+    progress: job.progress,
+    fileName: job.fileName,
+    mimeType: job.mimeType,
+    lang: job.lang,
+    result: job.result,
+    error: job.error,
+    createdAt: job.createdAt,
+    completedAt: job.completedAt,
+  };
+};
+
+export const getOcrQueueStats = () => ({
+  active: activeOcrWorkers,
+  queued: ocrTaskQueue.length,
+  concurrency: getMaxOcrConcurrency(),
+  trackedJobs: ocrJobs.size,
+});

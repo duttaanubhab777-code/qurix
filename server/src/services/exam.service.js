@@ -7,7 +7,7 @@ import { escapeRegex } from "../utils/sanitize.js";
 import { recordAuditLog } from "../utils/audit.js";
 
 export const listExams = async (query = {}) => {
-  const { page, limit, skip } = parsePagination(query);
+  const { page, limit, skip } = parsePagination(query, { defaultLimit: 50, maxLimit: 500 });
   const filter = {};
 
   if (query.category) {

@@ -1,15 +1,34 @@
+import mongoose from "mongoose";
 import { Test } from "../models/test.model.js";
 import { TestAttempt } from "../models/attempt.model.js";
 import { Result } from "../models/result.model.js";
 import { Question } from "../models/question.model.js";
 import { ATTEMPT_STATES } from "../constants/status.constants.js";
+import { PERMISSIONS, hasPermission } from "../constants/permissions.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { evaluateTestAttempt } from "../utils/calculate-score.js";
 import { awardAttemptPoints } from "./points.service.js";
 import { recordAuditLog } from "../utils/audit.js";
+import { env } from "../config/env.js";
 
 const PROCTORING_STRIKE_LIMIT = 3;
+const SWEEP_THROTTLE_MS = 5 * 60 * 1000;
+let lastGlobalSweepAt = 0;
+
+/**
+ * Strips answerSnapshot and solutionSnapshot from a test doc before sending to students.
+ */
+const stripTestForStudent = (testDoc) => {
+  if (!testDoc) return null;
+  return {
+    ...testDoc,
+    questionSnapshots: (testDoc.questionSnapshots || []).map((q) => {
+      const { answerSnapshot, solutionSnapshot, ...safe } = q;
+      return safe;
+    }),
+  };
+};
 
 const buildReviewItems = (testDoc, attemptDoc, questionResults = []) => {
   const resultMap = new Map(questionResults.map((r) => [r.questionId, r]));
@@ -41,7 +60,6 @@ const buildReviewItems = (testDoc, attemptDoc, questionResults = []) => {
             timeSpentSec: resp.timeSpentSec,
           }
         : null,
-      // সাবমিটের সাথে সাথেই মডেল উত্তর ও সলিউশন চলে আসবে
       modelAnswer: qSnap.answerSnapshot || {},
       modelSolution: qSnap.solutionSnapshot || { hint: "", content: { text: "", assets: [] } },
       evaluation: res,
@@ -49,6 +67,140 @@ const buildReviewItems = (testDoc, attemptDoc, questionResults = []) => {
   });
 };
 
+/**
+ * C8: Lazily sweeps expired IN_PROGRESS attempts for a user (or globally when userId is null),
+ * transitioning them to TIMED_OUT and generating their Result.
+ */
+export const sweepExpiredAttempts = async ({ userId = null, limit = 20 } = {}) => {
+  const filter = {
+    state: ATTEMPT_STATES.IN_PROGRESS,
+    expiresAt: { $lte: new Date() },
+  };
+  if (userId) filter.userId = userId;
+
+  const expired = await TestAttempt.find(filter)
+    .select("_id userId")
+    .limit(limit)
+    .lean();
+
+  let swept = 0;
+  for (const item of expired) {
+    try {
+      await submitAttempt(item._id.toString(), item.userId.toString(), {
+        isSystemSweep: true,
+      });
+      swept += 1;
+    } catch {
+      // Best-effort sweep; ignore already-transitioned or deleted tests
+    }
+  }
+  return { swept };
+};
+
+export const maybeSweepExpiredAttempts = () => {
+  if (env.isTest) return;
+  const now = Date.now();
+  if (now - lastGlobalSweepAt < SWEEP_THROTTLE_MS) return;
+  lastGlobalSweepAt = now;
+  sweepExpiredAttempts({ limit: 20 }).catch(() => {});
+};
+
+/**
+ * C1: Fetch a single attempt by ID (owner or grading staff) with stripped test + serverNow.
+ */
+export const getAttemptById = async (attemptId, actor) => {
+  const attempt = await TestAttempt.findById(attemptId).lean();
+  if (!attempt) {
+    throw ApiError.notFound("Attempt not found");
+  }
+
+  const actorId = String(actor?.id || "");
+  const isOwner = attempt.userId.toString() === actorId;
+  const canGrade = hasPermission(actor?.role, PERMISSIONS.GRADING_PERFORM);
+
+  if (!isOwner && !canGrade) {
+    throw ApiError.forbidden("You do not have access to this attempt");
+  }
+
+  // C8: If owner reads an expired IN_PROGRESS attempt, lazily finalize it
+  let currentAttempt = attempt;
+  let result = null;
+  if (
+    currentAttempt.state === ATTEMPT_STATES.IN_PROGRESS &&
+    new Date() > new Date(currentAttempt.expiresAt)
+  ) {
+    const finalized = await submitAttempt(
+      currentAttempt._id.toString(),
+      currentAttempt.userId.toString(),
+      { isSystemSweep: true }
+    );
+    currentAttempt = finalized.attempt;
+    result = finalized.result;
+  } else if (currentAttempt.state !== ATTEMPT_STATES.IN_PROGRESS) {
+    result = await Result.findOne({ attemptId: currentAttempt._id }).lean();
+  }
+
+  const test = await Test.findById(currentAttempt.testId).lean();
+  if (!test) {
+    throw ApiError.notFound("Associated test not found");
+  }
+
+  return {
+    attempt: currentAttempt,
+    test: stripTestForStudent(test),
+    ...(result && { resultId: result._id }),
+    serverNow: new Date().toISOString(),
+  };
+};
+
+/**
+ * C1: List current user's active (IN_PROGRESS) attempts for Dashboard "Resume test" card.
+ */
+export const listActiveAttempts = async (userId) => {
+  await sweepExpiredAttempts({ userId, limit: 10 });
+  maybeSweepExpiredAttempts();
+
+  const now = new Date();
+  const attempts = await TestAttempt.find({
+    userId,
+    state: ATTEMPT_STATES.IN_PROGRESS,
+    expiresAt: { $gt: now },
+  })
+    .populate("testId", "title domain testKind durationSeconds totalMarks questionSnapshots")
+    .sort({ startedAt: -1 })
+    .limit(10)
+    .lean();
+
+  const activeAttempts = attempts
+    .filter((a) => a.testId)
+    .map((a) => ({
+      attemptId: a._id,
+      testId: a.testId._id,
+      testTitle: a.testId.title,
+      domain: a.testId.domain,
+      testKind: a.testId.testKind,
+      totalMarks: a.testId.totalMarks,
+      totalQuestions: Array.isArray(a.testId.questionSnapshots)
+        ? a.testId.questionSnapshots.length
+        : 0,
+      answeredCount: Array.isArray(a.responses) ? a.responses.length : 0,
+      startedAt: a.startedAt,
+      expiresAt: a.expiresAt,
+      remainingSec: Math.max(
+        0,
+        Math.floor((new Date(a.expiresAt).getTime() - now.getTime()) / 1000)
+      ),
+    }));
+
+  return {
+    activeAttempts,
+    serverNow: now.toISOString(),
+  };
+};
+
+/**
+ * Starts or resumes an attempt. Retries once on attemptNumber unique index race (C9).
+ */
 export const startAttempt = async ({ testId, platform = "WEB" }, userId) => {
   const test = await Test.findById(testId).lean();
   if (!test) {
@@ -59,37 +211,215 @@ export const startAttempt = async ({ testId, platform = "WEB" }, userId) => {
     throw ApiError.forbidden("You do not have access to this test");
   }
 
-  // একই টেস্টে আগে থেকে IN_PROGRESS অ্যাটেম্পট থাকলে সেটাই রিজিউম করবে
+  // Sweep any expired attempt for this user first (C8)
+  await sweepExpiredAttempts({ userId, limit: 5 });
+  maybeSweepExpiredAttempts();
+
+  const now = new Date();
   const existingActive = await TestAttempt.findOne({
     testId,
     userId,
     state: ATTEMPT_STATES.IN_PROGRESS,
-    expiresAt: { $gt: new Date() },
+    expiresAt: { $gt: now },
   }).lean();
 
   if (existingActive) {
-    return { attempt: existingActive, test, resumed: true };
+    return {
+      attempt: existingActive,
+      test: stripTestForStudent(test),
+      resumed: true,
+      serverNow: now.toISOString(),
+    };
   }
 
-  const prevCount = await TestAttempt.countDocuments({ testId, userId });
-  const startedAt = new Date();
-  const expiresAt = new Date(startedAt.getTime() + test.durationSeconds * 1000);
+  const createOnce = async () => {
+    const latest = await TestAttempt.findOne({ testId, userId })
+      .sort({ attemptNumber: -1 })
+      .select("attemptNumber")
+      .lean();
+    const nextAttemptNumber = (latest?.attemptNumber || 0) + 1;
+    const startedAt = new Date();
+    const expiresAt = new Date(startedAt.getTime() + test.durationSeconds * 1000);
 
-  const attempt = await TestAttempt.create({
-    testId,
-    userId,
-    platform,
-    attemptNumber: prevCount + 1,
-    state: ATTEMPT_STATES.IN_PROGRESS,
-    startedAt,
-    expiresAt,
-  });
+    return TestAttempt.create({
+      testId,
+      userId,
+      platform,
+      attemptNumber: nextAttemptNumber,
+      state: ATTEMPT_STATES.IN_PROGRESS,
+      startedAt,
+      expiresAt,
+    });
+  };
 
-  return { attempt: attempt.toObject(), test, resumed: false };
+  let attempt;
+  try {
+    attempt = await createOnce();
+  } catch (err) {
+    // C9: retry once on concurrent attemptNumber unique-key race
+    if (err?.code === 11000) {
+      attempt = await createOnce();
+    } else {
+      throw err;
+    }
+  }
+
+  return {
+    attempt: attempt.toObject(),
+    test: stripTestForStudent(test),
+    resumed: false,
+    serverNow: new Date().toISOString(),
+  };
 };
 
-export const saveResponse = async (attemptId, userId, payload) => {
-  const attempt = await TestAttempt.findById(attemptId);
+/**
+ * Helper: validates a response against the test's question snapshot map and performs an
+ * atomic per-question upsert ($set with arrayFilters + $push fallback) with monotonic seq guard.
+ */
+const atomicUpsertSingleResponse = async ({
+  attemptId,
+  userId,
+  qSnapMap,
+  payload,
+  now = new Date(),
+}) => {
+  const qIdStr = String(payload.questionId);
+  const qSnap = qSnapMap.get(qIdStr);
+  if (!qSnap) {
+    throw ApiError.badRequest("Question does not belong to this test");
+  }
+
+  const validOptionKeys = new Set(
+    (qSnap.optionsSnapshot || []).map((o) => String(o.key).toUpperCase())
+  );
+  const selectedOptions = (payload.selectedOptions || []).map((k) =>
+    String(k).toUpperCase()
+  );
+
+  if (validOptionKeys.size > 0 && selectedOptions.length > 0) {
+    const invalidKey = selectedOptions.find((k) => !validOptionKeys.has(k));
+    if (invalidKey) {
+      throw ApiError.badRequest(`Invalid option key "${invalidKey}" for this question`);
+    }
+  }
+
+  const qOid = new mongoose.Types.ObjectId(qIdStr);
+  const incomingSeq =
+    payload.seq !== undefined && payload.seq !== null && Number.isFinite(Number(payload.seq))
+      ? Number(payload.seq)
+      : null;
+
+  const clientUpdatedAt = payload.clientUpdatedAt
+    ? new Date(payload.clientUpdatedAt)
+    : null;
+  const safeClientUpdatedAt =
+    clientUpdatedAt && !Number.isNaN(clientUpdatedAt.getTime())
+      ? clientUpdatedAt
+      : null;
+
+  const entry = {
+    questionId: qOid,
+    sectionKey: qSnap.sectionKey || payload.sectionKey || "GENERAL",
+    selectedOptions,
+    numericalAnswer: payload.numericalAnswer ?? null,
+    textAnswer: payload.textAnswer ?? null,
+    answerSheetUrls: payload.answerSheetUrls || [],
+    markedForReview: Boolean(payload.markedForReview),
+    timeSpentSec: payload.timeSpentSec ?? 0,
+    seq: incomingSeq ?? 0,
+    clientUpdatedAt: safeClientUpdatedAt,
+    answeredAt: now,
+  };
+
+  const buildSetUpdate = () => ({
+    $set: {
+      "responses.$[el].sectionKey": entry.sectionKey,
+      "responses.$[el].selectedOptions": entry.selectedOptions,
+      "responses.$[el].numericalAnswer": entry.numericalAnswer,
+      "responses.$[el].textAnswer": entry.textAnswer,
+      "responses.$[el].answerSheetUrls": entry.answerSheetUrls,
+      "responses.$[el].markedForReview": entry.markedForReview,
+      "responses.$[el].timeSpentSec": entry.timeSpentSec,
+      "responses.$[el].seq": entry.seq,
+      "responses.$[el].clientUpdatedAt": entry.clientUpdatedAt,
+      "responses.$[el].answeredAt": entry.answeredAt,
+    },
+  });
+
+  const arrayFilter =
+    incomingSeq !== null
+      ? {
+          $and: [
+            { "el.questionId": qOid },
+            {
+              $or: [
+                { "el.seq": { $lte: incomingSeq } },
+                { "el.seq": { $exists: false } },
+              ],
+            },
+          ],
+        }
+      : { "el.questionId": qOid };
+
+  // Step 1: Atomic update if response for questionId already exists
+  const updateRes = await TestAttempt.updateOne(
+    {
+      _id: attemptId,
+      userId,
+      state: ATTEMPT_STATES.IN_PROGRESS,
+      "responses.questionId": qOid,
+    },
+    buildSetUpdate(),
+    { arrayFilters: [arrayFilter] }
+  );
+
+  if (updateRes.matchedCount === 1) {
+    return {
+      saved: true,
+      stale: incomingSeq !== null && updateRes.modifiedCount === 0,
+      response: entry,
+    };
+  }
+
+  // Step 2: Atomic conditional $push if questionId does not exist yet
+  const pushRes = await TestAttempt.updateOne(
+    {
+      _id: attemptId,
+      userId,
+      state: ATTEMPT_STATES.IN_PROGRESS,
+      "responses.questionId": { $ne: qOid },
+    },
+    { $push: { responses: entry } }
+  );
+
+  if (pushRes.modifiedCount === 1) {
+    return { saved: true, stale: false, response: entry };
+  }
+
+  // Step 3: Another concurrent request pushed this exact questionId moments ago; retry $set once
+  const retryRes = await TestAttempt.updateOne(
+    {
+      _id: attemptId,
+      userId,
+      state: ATTEMPT_STATES.IN_PROGRESS,
+      "responses.questionId": qOid,
+    },
+    buildSetUpdate(),
+    { arrayFilters: [arrayFilter] }
+  );
+
+  return {
+    saved: retryRes.matchedCount === 1,
+    stale: incomingSeq !== null && retryRes.modifiedCount === 0,
+    response: entry,
+  };
+};
+
+const loadAttemptAndSnapshotMap = async (attemptId, userId) => {
+  const attempt = await TestAttempt.findById(attemptId)
+    .select("_id testId userId state expiresAt")
+    .lean();
+
   if (!attempt) {
     throw ApiError.notFound("Attempt not found");
   }
@@ -99,44 +429,82 @@ export const saveResponse = async (attemptId, userId, payload) => {
   if (attempt.state !== ATTEMPT_STATES.IN_PROGRESS) {
     throw ApiError.badRequest("Cannot save response after attempt is submitted");
   }
-  if (new Date() > attempt.expiresAt) {
+  if (new Date() > new Date(attempt.expiresAt)) {
     throw ApiError.badRequest("Test timer has expired; please submit the attempt");
   }
 
-  const existingIdx = attempt.responses.findIndex(
-    (r) => r.questionId.toString() === payload.questionId
-  );
+  const test = await Test.findById(attempt.testId)
+    .select(
+      "questionSnapshots.questionId questionSnapshots.sectionKey questionSnapshots.type questionSnapshots.optionsSnapshot.key"
+    )
+    .lean();
 
-  const entry = {
-    questionId: payload.questionId,
-    sectionKey: payload.sectionKey,
-    selectedOptions: payload.selectedOptions || [],
-    numericalAnswer: payload.numericalAnswer ?? null,
-    textAnswer: payload.textAnswer ?? null,
-    answerSheetUrls: payload.answerSheetUrls || [],
-    markedForReview: Boolean(payload.markedForReview),
-    timeSpentSec: payload.timeSpentSec ?? 0,
-    answeredAt: new Date(),
-  };
-
-  if (existingIdx >= 0) {
-    attempt.responses[existingIdx] = {
-      ...attempt.responses[existingIdx].toObject(),
-      ...entry,
-    };
-  } else {
-    attempt.responses.push(entry);
+  if (!test) {
+    throw ApiError.notFound("Associated test not found");
   }
 
-  await attempt.save();
-  return { saved: true, response: entry };
+  const qSnapMap = new Map(
+    (test.questionSnapshots || []).map((q) => [q.questionId.toString(), q])
+  );
+
+  return { attempt, qSnapMap };
 };
 
 /**
- * 3-Strike Proctoring: মোট ভায়োলেশন ৩ হলে পয়েন্ট থেকে ডিসকোয়ালিফাই হবে।
+ * C2: Atomic single-question autosave (zero lost answers under parallel writes).
+ */
+export const saveResponse = async (attemptId, userId, payload) => {
+  const { qSnapMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
+  const now = new Date();
+  const result = await atomicUpsertSingleResponse({
+    attemptId,
+    userId,
+    qSnapMap,
+    payload,
+    now,
+  });
+
+  return {
+    ...result,
+    serverNow: now.toISOString(),
+  };
+};
+
+/**
+ * C2: Atomic bulk response autosave (used for outbox flush & offline sync).
+ */
+export const saveBulkResponses = async (attemptId, userId, responsesList = []) => {
+  const { qSnapMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
+  const now = new Date();
+  const savedIds = [];
+  const staleIds = [];
+
+  for (const item of responsesList) {
+    const res = await atomicUpsertSingleResponse({
+      attemptId,
+      userId,
+      qSnapMap,
+      payload: item,
+      now,
+    });
+    if (res.stale) staleIds.push(String(item.questionId));
+    else if (res.saved) savedIds.push(String(item.questionId));
+  }
+
+  return {
+    savedCount: savedIds.length,
+    staleCount: staleIds.length,
+    serverNow: now.toISOString(),
+  };
+};
+
+/**
+ * 3-Strike Proctoring (atomic $inc to avoid version conflicts during concurrent autosaves).
  */
 export const recordProctoringEvent = async (attemptId, userId, eventType) => {
-  const attempt = await TestAttempt.findById(attemptId);
+  const attempt = await TestAttempt.findById(attemptId)
+    .select("_id userId state proctoring")
+    .lean();
   if (!attempt) {
     throw ApiError.notFound("Attempt not found");
   }
@@ -144,41 +512,80 @@ export const recordProctoringEvent = async (attemptId, userId, eventType) => {
     throw ApiError.forbidden("You cannot update another user's attempt");
   }
   if (attempt.state !== ATTEMPT_STATES.IN_PROGRESS) {
-    return { proctoring: attempt.proctoring, totalStrikes: 0 };
+    const p = attempt.proctoring || {};
+    return {
+      proctoring: p,
+      totalStrikes:
+        (p.tabSwitchCount || 0) +
+        (p.fullscreenExitCount || 0) +
+        (p.windowBlurCount || 0),
+      strikeLimit: PROCTORING_STRIKE_LIMIT,
+      serverNow: new Date().toISOString(),
+    };
   }
 
-  if (eventType === "TAB_SWITCH") attempt.proctoring.tabSwitchCount += 1;
-  else if (eventType === "FULLSCREEN_EXIT") attempt.proctoring.fullscreenExitCount += 1;
-  else if (eventType === "WINDOW_BLUR") attempt.proctoring.windowBlurCount += 1;
+  const incField =
+    eventType === "TAB_SWITCH"
+      ? "proctoring.tabSwitchCount"
+      : eventType === "FULLSCREEN_EXIT"
+        ? "proctoring.fullscreenExitCount"
+        : "proctoring.windowBlurCount";
 
+  let updated = await TestAttempt.findOneAndUpdate(
+    { _id: attemptId, userId, state: ATTEMPT_STATES.IN_PROGRESS },
+    { $inc: { [incField]: 1 } },
+    { returnDocument: "after", projection: { proctoring: 1 } }
+  ).lean();
+
+  if (!updated) {
+    updated = { proctoring: attempt.proctoring };
+  }
+
+  const p = updated.proctoring || {};
   const totalStrikes =
-    attempt.proctoring.tabSwitchCount +
-    attempt.proctoring.fullscreenExitCount +
-    attempt.proctoring.windowBlurCount;
+    (p.tabSwitchCount || 0) +
+    (p.fullscreenExitCount || 0) +
+    (p.windowBlurCount || 0);
 
-  if (totalStrikes >= PROCTORING_STRIKE_LIMIT) {
-    attempt.proctoring.isDisqualifiedFromPoints = true;
+  if (totalStrikes >= PROCTORING_STRIKE_LIMIT && !p.isDisqualifiedFromPoints) {
+    await TestAttempt.updateOne(
+      { _id: attemptId },
+      { $set: { "proctoring.isDisqualifiedFromPoints": true } }
+    );
+    p.isDisqualifiedFromPoints = true;
   }
-
-  await attempt.save();
 
   return {
-    proctoring: attempt.proctoring.toObject(),
+    proctoring: p,
     totalStrikes,
     strikeLimit: PROCTORING_STRIKE_LIMIT,
+    serverNow: new Date().toISOString(),
   };
 };
 
-export const submitAttempt = async (attemptId, userId) => {
-  const attempt = await TestAttempt.findById(attemptId);
-  if (!attempt) {
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * C3: Atomic, idempotent submitAttempt.
+ * Concurrent double-submits never throw 500 and always produce exactly 1 Result + 1 points award.
+ */
+export const submitAttempt = async (
+  attemptId,
+  userId,
+  { responses: safetyNetResponses = null, isSystemSweep = false } = {}
+) => {
+  const attemptMeta = await TestAttempt.findById(attemptId)
+    .select("_id testId userId state startedAt expiresAt")
+    .lean();
+
+  if (!attemptMeta) {
     throw ApiError.notFound("Attempt not found");
   }
-  if (attempt.userId.toString() !== userId) {
+  if (!isSystemSweep && attemptMeta.userId.toString() !== userId) {
     throw ApiError.forbidden("You cannot submit another user's attempt");
   }
 
-  const test = await Test.findById(attempt.testId)
+  const test = await Test.findById(attemptMeta.testId)
     .select("+questionSnapshots.answerSnapshot +questionSnapshots.solutionSnapshot")
     .lean();
 
@@ -186,62 +593,149 @@ export const submitAttempt = async (attemptId, userId) => {
     throw ApiError.notFound("Associated test not found");
   }
 
-  // আগে থেকেই সাবমিট হয়ে থাকলে ইডেমপোটেন্টলি আগের রেজাল্ট + মডেল উত্তর ফেরত দেবে
-  const existingResult = await Result.findOne({ attemptId: attempt._id }).lean();
-  if (existingResult) {
-    const evalPreview = evaluateTestAttempt({ testDoc: test, attemptDoc: attempt });
-    return {
-      attempt: attempt.toObject(),
-      result: existingResult,
-      reviewItems: buildReviewItems(test, attempt, evalPreview.questionResults),
-    };
+  // C2 safety net: if client included local responses with submit while still IN_PROGRESS, flush them atomically
+  if (
+    attemptMeta.state === ATTEMPT_STATES.IN_PROGRESS &&
+    Array.isArray(safetyNetResponses) &&
+    safetyNetResponses.length > 0
+  ) {
+    const qSnapMap = new Map(
+      (test.questionSnapshots || []).map((q) => [q.questionId.toString(), q])
+    );
+    const flushNow = new Date();
+    for (const item of safetyNetResponses) {
+      if (qSnapMap.has(String(item.questionId))) {
+        await atomicUpsertSingleResponse({
+          attemptId,
+          userId: attemptMeta.userId,
+          qSnapMap,
+          payload: item,
+          now: flushNow,
+        }).catch(() => {});
+      }
+    }
   }
 
   const now = new Date();
-  attempt.state =
-    now > attempt.expiresAt ? ATTEMPT_STATES.TIMED_OUT : ATTEMPT_STATES.SUBMITTED;
-  attempt.submittedAt = now;
-  attempt.totalTimeSpentSec = Math.min(
+  const targetState =
+    now > new Date(attemptMeta.expiresAt)
+      ? ATTEMPT_STATES.TIMED_OUT
+      : ATTEMPT_STATES.SUBMITTED;
+  const totalTimeSpentSec = Math.min(
     test.durationSeconds,
-    Math.max(1, Math.round((now.getTime() - attempt.startedAt.getTime()) / 1000))
+    Math.max(1, Math.round((now.getTime() - new Date(attemptMeta.startedAt).getTime()) / 1000))
   );
-  await attempt.save();
 
-  const evaluated = evaluateTestAttempt({ testDoc: test, attemptDoc: attempt });
+  // Atomic state transition: only ONE concurrent caller can win IN_PROGRESS -> SUBMITTED/TIMED_OUT
+  const transitioned = await TestAttempt.findOneAndUpdate(
+    { _id: attemptId, state: ATTEMPT_STATES.IN_PROGRESS },
+    {
+      $set: {
+        state: targetState,
+        submittedAt: now,
+        totalTimeSpentSec,
+      },
+    },
+    { returnDocument: "after" }
+  ).lean();
 
-  const resultDoc = await Result.create({
-    attemptId: attempt._id,
-    testId: test._id,
-    userId: attempt.userId,
-    domain: test.domain,
-    totalMarks: evaluated.totalMarks,
-    obtainedMarks: evaluated.obtainedMarks,
-    percentage: evaluated.percentage,
-    accuracyPercent: evaluated.accuracyPercent,
-    correctCount: evaluated.correctCount,
-    incorrectCount: evaluated.incorrectCount,
-    unansweredCount: evaluated.unansweredCount,
-    pendingManualCount: evaluated.pendingManualCount,
-    sectionBreakdown: evaluated.sectionBreakdown,
-    subjectBreakdown: evaluated.subjectBreakdown,
-    chapterBreakdown: evaluated.chapterBreakdown,
-    topicBreakdown: evaluated.topicBreakdown,
-    evaluatedAt: now,
-  });
+  if (!transitioned) {
+    // Another request already submitted this attempt — wait briefly for its Result to be committed
+    let existingResult = null;
+    for (let i = 0; i < 15; i += 1) {
+      existingResult = await Result.findOne({ attemptId }).lean();
+      if (existingResult) break;
+      await wait(40);
+    }
 
-  // প্রথম অ্যাটেম্পটে ও ডিসকোয়ালিফাই না হলে পয়েন্ট যোগ করা
+    const latestAttempt = await TestAttempt.findById(attemptId).lean();
+    const evalPreview = evaluateTestAttempt({ testDoc: test, attemptDoc: latestAttempt });
+
+    if (!existingResult) {
+      // Fallback: upsert Result idempotently if winner crashed before Result write
+      existingResult = await Result.findOneAndUpdate(
+        { attemptId: latestAttempt._id },
+        {
+          $setOnInsert: {
+            attemptId: latestAttempt._id,
+            testId: test._id,
+            userId: latestAttempt.userId,
+            domain: test.domain,
+            totalMarks: evalPreview.totalMarks,
+            obtainedMarks: evalPreview.obtainedMarks,
+            percentage: evalPreview.percentage,
+            accuracyPercent: evalPreview.accuracyPercent,
+            correctCount: evalPreview.correctCount,
+            partialCount: evalPreview.partialCount,
+            incorrectCount: evalPreview.incorrectCount,
+            unansweredCount: evalPreview.unansweredCount,
+            pendingManualCount: evalPreview.pendingManualCount,
+            sectionBreakdown: evalPreview.sectionBreakdown,
+            subjectBreakdown: evalPreview.subjectBreakdown,
+            chapterBreakdown: evalPreview.chapterBreakdown,
+            topicBreakdown: evalPreview.topicBreakdown,
+            evaluatedAt: now,
+          },
+        },
+        { upsert: true, returnDocument: "after" }
+      ).lean();
+    }
+
+    return {
+      attempt: latestAttempt,
+      result: existingResult,
+      reviewItems: buildReviewItems(test, latestAttempt, evalPreview.questionResults),
+      serverNow: new Date().toISOString(),
+    };
+  }
+
+  // Winner path: evaluate and upsert Result
+  const evaluated = evaluateTestAttempt({ testDoc: test, attemptDoc: transitioned });
+
+  let resultDoc = await Result.findOneAndUpdate(
+    { attemptId: transitioned._id },
+    {
+      $setOnInsert: {
+        attemptId: transitioned._id,
+        testId: test._id,
+        userId: transitioned.userId,
+        domain: test.domain,
+        totalMarks: evaluated.totalMarks,
+        obtainedMarks: evaluated.obtainedMarks,
+        percentage: evaluated.percentage,
+        accuracyPercent: evaluated.accuracyPercent,
+        correctCount: evaluated.correctCount,
+        partialCount: evaluated.partialCount,
+        incorrectCount: evaluated.incorrectCount,
+        unansweredCount: evaluated.unansweredCount,
+        pendingManualCount: evaluated.pendingManualCount,
+        sectionBreakdown: evaluated.sectionBreakdown,
+        subjectBreakdown: evaluated.subjectBreakdown,
+        chapterBreakdown: evaluated.chapterBreakdown,
+        topicBreakdown: evaluated.topicBreakdown,
+        evaluatedAt: now,
+      },
+    },
+    { upsert: true, returnDocument: "after" }
+  ).lean();
+
+  // Award points idempotently
   const { pointsAwarded } = await awardAttemptPoints({
-    userId: attempt.userId,
-    attemptDoc: attempt,
+    userId: transitioned.userId,
+    attemptDoc: transitioned,
     resultDoc,
+    now,
   });
 
   if (pointsAwarded > 0) {
-    resultDoc.pointsAwarded = pointsAwarded;
-    await resultDoc.save();
+    resultDoc = await Result.findOneAndUpdate(
+      { _id: resultDoc._id },
+      { $set: { pointsAwarded } },
+      { returnDocument: "after" }
+    ).lean();
   }
 
-  // প্রশ্নগুলোর লাইভ স্ট্যাটস আপডেট (অ্যাসিঙ্ক bulkWrite)
+  // Update live question stats
   const statOps = evaluated.questionResults
     .filter((qr) => qr.status !== "UNANSWERED" && qr.status !== "PENDING_MANUAL")
     .map((qr) => ({
@@ -261,15 +755,13 @@ export const submitAttempt = async (attemptId, userId) => {
   }
 
   return {
-    attempt: attempt.toObject(),
-    result: resultDoc.toObject(),
-    reviewItems: buildReviewItems(test, attempt, evaluated.questionResults),
+    attempt: transitioned,
+    result: resultDoc,
+    reviewItems: buildReviewItems(test, transitioned, evaluated.questionResults),
+    serverNow: new Date().toISOString(),
   };
 };
 
-/**
- * অ্যাডমিন/রিভিউয়ারের জন্য পেন্ডিং ম্যানুয়াল গ্রেডিং (বোর্ডের বড় প্রশ্ন) তালিকা
- */
 export const listPendingManualGrading = async (query = {}) => {
   const { page, limit, skip } = parsePagination(query);
   const filter = { pendingManualCount: { $gt: 0 } };
@@ -291,9 +783,6 @@ export const listPendingManualGrading = async (query = {}) => {
   };
 };
 
-/**
- * টিচার/অ্যাডমিন বড় প্রশ্নের খাতা দেখে নম্বর (manualMarksAwarded) দিলে রেজাল্ট রিক্যালকুলেট হবে
- */
 export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}) => {
   const attempt = await TestAttempt.findById(attemptId);
   if (!attempt) {
@@ -310,13 +799,25 @@ export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}
     throw ApiError.notFound("Associated test not found");
   }
 
+  const maxMarksByQid = new Map(
+    (test.questionSnapshots || []).map((q) => [
+      q.questionId.toString(),
+      Number(q.marksSnapshot?.positive ?? 0),
+    ])
+  );
+
   const gradeMap = new Map(grades.map((g) => [g.questionId.toString(), g.manualMarksAwarded]));
   let updatedResponses = 0;
 
   for (const resp of attempt.responses) {
     const qid = resp.questionId.toString();
     if (gradeMap.has(qid)) {
-      resp.manualMarksAwarded = gradeMap.get(qid);
+      const maxMarks = maxMarksByQid.get(qid);
+      const rawAward = Number(gradeMap.get(qid));
+      resp.manualMarksAwarded =
+        typeof maxMarks === "number" && maxMarks >= 0
+          ? Math.min(Math.max(rawAward, 0), maxMarks)
+          : Math.max(rawAward, 0);
       updatedResponses += 1;
     }
   }
@@ -336,6 +837,7 @@ export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}
         percentage: evaluated.percentage,
         accuracyPercent: evaluated.accuracyPercent,
         correctCount: evaluated.correctCount,
+        partialCount: evaluated.partialCount,
         incorrectCount: evaluated.incorrectCount,
         unansweredCount: evaluated.unansweredCount,
         pendingManualCount: evaluated.pendingManualCount,

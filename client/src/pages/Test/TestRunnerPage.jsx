@@ -9,6 +9,16 @@ import CameraCaptureModal from "../../components/common/CameraCaptureModal.jsx";
 import DiagramImage from "../../components/ui/DiagramImage.jsx";
 import qurixIcon from "../../assets/images/qurix-icon.png";
 import {
+  buildResponsePayload,
+  clearAttemptSessionStorage,
+  computeRemainingSec,
+  computeServerOffsetMs,
+  getAttemptCacheKey,
+  getAttemptOutboxKey,
+  readSessionJson,
+  writeSessionJson,
+} from "./attemptOutbox.js";
+import {
   ClockIcon,
   ShieldCheckIcon,
   AlertTriangleIcon,
@@ -23,6 +33,8 @@ import {
 
 const NUMERIC_TYPES = new Set(["NUMERICAL", "INTEGER"]);
 const SUBJECTIVE_TYPES = new Set(["SHORT_ANSWER", "LONG_ANSWER"]);
+const AUTO_SUBMIT_BACKOFF_MS = [2000, 5000, 10000];
+const OUTBOX_BACKOFF_MS = [1000, 2000, 4000, 8000];
 
 const initResponseMap = (responses = []) => {
   const map = {};
@@ -36,6 +48,7 @@ const initResponseMap = (responses = []) => {
       localSnapshots: [],
       markedForReview: Boolean(r.markedForReview),
       timeSpentSec: r.timeSpentSec || 0,
+      seq: r.seq || 0,
     };
   }
   return map;
@@ -62,28 +75,69 @@ export default function TestRunnerPage() {
   const location = useLocation();
   const navigate = useNavigate();
 
-  const [attempt] = useState(location.state?.attempt || null);
-  const [test] = useState(location.state?.test || null);
-  const [responses, setResponses] = useState(() =>
-    initResponseMap(location.state?.attempt?.responses || [])
+  const cachedSession = useMemo(
+    () => (attemptId ? readSessionJson(getAttemptCacheKey(attemptId), null) : null),
+    [attemptId]
   );
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [remainingSec, setRemainingSec] = useState(() => {
-    const exp = location.state?.attempt?.expiresAt;
-    if (!exp) return 0;
-    return Math.max(0, Math.floor((new Date(exp).getTime() - Date.now()) / 1000));
+
+  const [attempt, setAttempt] = useState(
+    () => location.state?.attempt || cachedSession?.attempt || null
+  );
+  const [test, setTest] = useState(
+    () => location.state?.test || cachedSession?.test || null
+  );
+  const [bootstrapping, setBootstrapping] = useState(
+    () => Boolean(attemptId && !(location.state?.attempt && location.state?.test))
+  );
+  const [bootstrapError, setBootstrapError] = useState("");
+
+  const [responses, setResponses] = useState(() => {
+    const serverMap = initResponseMap(
+      location.state?.attempt?.responses || cachedSession?.attempt?.responses || []
+    );
+    const pendingOutbox = attemptId
+      ? readSessionJson(getAttemptOutboxKey(attemptId), {})
+      : {};
+    for (const [qId, item] of Object.entries(pendingOutbox || {})) {
+      serverMap[qId] = {
+        ...(serverMap[qId] || { localSnapshots: [] }),
+        selectedOptions: item.selectedOptions || [],
+        numericalAnswer: item.numericalAnswer ?? "",
+        textAnswer: item.textAnswer ?? "",
+        answerSheetUrls: item.answerSheetUrls || [],
+        markedForReview: Boolean(item.markedForReview),
+        timeSpentSec: item.timeSpentSec || 0,
+        seq: item.seq || 0,
+      };
+    }
+    return serverMap;
   });
 
+  const [activeIndex, setActiveIndex] = useState(0);
+  const serverOffsetRef = useRef(
+    computeServerOffsetMs(location.state?.serverNow || cachedSession?.serverNow)
+  );
+  const [remainingSec, setRemainingSec] = useState(() =>
+    computeRemainingSec(
+      location.state?.attempt?.expiresAt || cachedSession?.attempt?.expiresAt,
+      serverOffsetRef.current
+    )
+  );
+
   const [strikes, setStrikes] = useState(() => {
-    const p = location.state?.attempt?.proctoring;
+    const p = location.state?.attempt?.proctoring || cachedSession?.attempt?.proctoring;
     if (!p) return 0;
     return (p.tabSwitchCount || 0) + (p.fullscreenExitCount || 0) + (p.windowBlurCount || 0);
   });
   const [disqualified, setDisqualified] = useState(
-    Boolean(location.state?.attempt?.proctoring?.isDisqualifiedFromPoints)
+    Boolean(
+      location.state?.attempt?.proctoring?.isDisqualifiedFromPoints ||
+        cachedSession?.attempt?.proctoring?.isDisqualifiedFromPoints
+    )
   );
   const [proctoringBanner, setProctoringBanner] = useState("");
-  const [saveState, setSaveState] = useState("idle"); // idle | saving | saved | error
+  const [saveState, setSaveState] = useState("idle"); // idle | saving | saved | unsynced | error
+  const [unsyncedCount, setUnsyncedCount] = useState(0);
   const [error, setError] = useState("");
   const [cameraOpen, setCameraOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -93,6 +147,129 @@ export default function TestRunnerPage() {
   const questionStartRef = useRef(Date.now());
   const submittedRef = useRef(false);
   const lastProctorRef = useRef(0);
+  const cameraOpenRef = useRef(false);
+  const cameraGraceUntilRef = useRef(0);
+  const strikesRef = useRef(strikes);
+  const seqRef = useRef(
+    Math.max(
+      1,
+      ...Object.values(
+        attemptId ? readSessionJson(getAttemptOutboxKey(attemptId), {}) : {}
+      ).map((r) => Number(r?.seq || 0))
+    )
+  );
+  const outboxRef = useRef(
+    attemptId ? readSessionJson(getAttemptOutboxKey(attemptId), {}) || {} : {}
+  );
+  const flushingRef = useRef(false);
+  const retryTimerRef = useRef(null);
+  const retryCountRef = useRef(0);
+  const autoSubmitRetryRef = useRef(0);
+  const autoSubmitTimerRef = useRef(null);
+  const responsesRef = useRef(responses);
+
+  useEffect(() => {
+    responsesRef.current = responses;
+  }, [responses]);
+
+  useEffect(() => {
+    strikesRef.current = strikes;
+  }, [strikes]);
+
+  // C5: Suppress proctoring while camera is open + 2s grace after close
+  useEffect(() => {
+    if (cameraOpenRef.current && !cameraOpen) {
+      cameraGraceUntilRef.current = Date.now() + 2000;
+    }
+    cameraOpenRef.current = cameraOpen;
+  }, [cameraOpen]);
+
+  // C1: Reload recovery via GET /api/v1/attempts/:id
+  useEffect(() => {
+    if (!attemptId) return;
+    if (location.state?.attempt && location.state?.test) {
+      writeSessionJson(getAttemptCacheKey(attemptId), {
+        attempt: location.state.attempt,
+        test: location.state.test,
+        serverNow: location.state.serverNow || new Date().toISOString(),
+      });
+      setBootstrapping(false);
+      return;
+    }
+
+    let cancelled = false;
+    setBootstrapping(true);
+    setBootstrapError("");
+
+    testApi
+      .getAttemptById(attemptId)
+      .then((res) => {
+        if (cancelled) return;
+        const data = res?.data;
+        if (!data?.attempt || !data?.test) {
+          setBootstrapError("Test session could not be restored.");
+          return;
+        }
+        if (data.attempt.state !== "IN_PROGRESS") {
+          clearAttemptSessionStorage(attemptId);
+          if (data.resultId) {
+            navigate(`/results/${data.resultId}`, { replace: true });
+          } else {
+            navigate("/results", { replace: true });
+          }
+          return;
+        }
+
+        if (data.serverNow) {
+          serverOffsetRef.current = computeServerOffsetMs(data.serverNow);
+        }
+        setAttempt(data.attempt);
+        setTest(data.test);
+        setRemainingSec(computeRemainingSec(data.attempt.expiresAt, serverOffsetRef.current));
+
+        const p = data.attempt.proctoring || {};
+        setStrikes((p.tabSwitchCount || 0) + (p.fullscreenExitCount || 0) + (p.windowBlurCount || 0));
+        setDisqualified(Boolean(p.isDisqualifiedFromPoints));
+
+        // Merge server responses with any unsynced local outbox entries
+        const merged = initResponseMap(data.attempt.responses || []);
+        const localOutbox = outboxRef.current || {};
+        for (const [qId, item] of Object.entries(localOutbox)) {
+          const srvSeq = merged[qId]?.seq || 0;
+          if ((item.seq || 0) >= srvSeq) {
+            merged[qId] = {
+              ...(merged[qId] || { localSnapshots: [] }),
+              selectedOptions: item.selectedOptions || [],
+              numericalAnswer: item.numericalAnswer ?? "",
+              textAnswer: item.textAnswer ?? "",
+              answerSheetUrls: item.answerSheetUrls || [],
+              markedForReview: Boolean(item.markedForReview),
+              timeSpentSec: item.timeSpentSec || 0,
+              seq: item.seq || 0,
+            };
+          }
+        }
+        setResponses(merged);
+
+        writeSessionJson(getAttemptCacheKey(attemptId), {
+          attempt: data.attempt,
+          test: data.test,
+          serverNow: data.serverNow,
+        });
+      })
+      .catch((err) => {
+        if (!cancelled && !attempt) {
+          setBootstrapError(getErrorMessage(err, "Could not restore test session"));
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setBootstrapping(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [attemptId, location.state, navigate]);
 
   const questions = useMemo(() => test?.questionSnapshots || [], [test]);
   const passagesById = useMemo(() => {
@@ -103,7 +280,6 @@ export default function TestRunnerPage() {
     return map;
   }, [test]);
 
-  // Preserve subject/section order from test blueprint
   const sections = useMemo(() => {
     if (test?.sections?.length) {
       return [...test.sections].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -132,7 +308,79 @@ export default function TestRunnerPage() {
     ? passagesById.get(String(currentQuestion.passageId))
     : null;
 
-  // Save a single question response to backend
+  // C2: Sequential outbox drainer with exponential backoff & online listener
+  const flushOutbox = useCallback(async () => {
+    if (!attemptId || submittedRef.current || flushingRef.current) return true;
+    const entries = Object.values(outboxRef.current || {});
+    if (entries.length === 0) {
+      setUnsyncedCount(0);
+      return true;
+    }
+
+    flushingRef.current = true;
+    setSaveState("saving");
+    try {
+      const snapshotSeqs = new Map(entries.map((e) => [e.questionId, e.seq]));
+      let res;
+      if (entries.length === 1) {
+        res = await testApi.saveResponse(attemptId, entries[0]);
+      } else {
+        res = await testApi.saveBulkResponses(attemptId, entries);
+      }
+      if (res?.data?.serverNow) {
+        serverOffsetRef.current = computeServerOffsetMs(res.data.serverNow);
+      }
+
+      // Remove only entries whose seq has not been superseded while in flight
+      for (const [qId, sentSeq] of snapshotSeqs.entries()) {
+        if (outboxRef.current[qId]?.seq === sentSeq) {
+          delete outboxRef.current[qId];
+        }
+      }
+      writeSessionJson(getAttemptOutboxKey(attemptId), outboxRef.current);
+      const remaining = Object.keys(outboxRef.current).length;
+      setUnsyncedCount(remaining);
+      retryCountRef.current = 0;
+      setSaveState(remaining > 0 ? "unsynced" : "saved");
+      setError("");
+      flushingRef.current = false;
+
+      if (remaining > 0) {
+        return flushOutbox();
+      }
+      return true;
+    } catch (err) {
+      flushingRef.current = false;
+      const remaining = Object.keys(outboxRef.current).length;
+      setUnsyncedCount(remaining);
+      setSaveState("error");
+      setError(getErrorMessage(err, "Offline or network issue — answers queued locally"));
+
+      const delay =
+        OUTBOX_BACKOFF_MS[Math.min(retryCountRef.current, OUTBOX_BACKOFF_MS.length - 1)];
+      retryCountRef.current += 1;
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = setTimeout(() => {
+        flushOutbox();
+      }, delay);
+      return false;
+    }
+  }, [attemptId]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      retryCountRef.current = 0;
+      flushOutbox();
+    };
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      clearTimeout(retryTimerRef.current);
+      clearTimeout(autoSubmitTimerRef.current);
+    };
+  }, [flushOutbox]);
+
+  // C2 + C7: Enqueue response into outbox and accumulate timeSpentSec in local state
   const persistResponse = useCallback(
     async (question, nextResp) => {
       if (!attemptId || !question || submittedRef.current) return;
@@ -140,82 +388,98 @@ export default function TestRunnerPage() {
       questionStartRef.current = Date.now();
 
       const totalSpent = (nextResp.timeSpentSec || 0) + elapsed;
-      const rawNum = nextResp.numericalAnswer;
-      const numericVal =
-        NUMERIC_TYPES.has(question.type) &&
-        rawNum !== "" &&
-        rawNum !== "-" &&
-        rawNum !== "." &&
-        rawNum !== "-." &&
-        rawNum !== null &&
-        rawNum !== undefined &&
-        Number.isFinite(Number(rawNum))
-          ? Number(rawNum)
-          : null;
+      const qId = String(question.questionId);
+      const nextSeq = seqRef.current + 1;
+      seqRef.current = nextSeq;
 
-      const validUrls = (nextResp.answerSheetUrls || []).filter((u) =>
-        /^https?:\/\//i.test(u)
-      );
-
-      setSaveState("saving");
-      try {
-        await testApi.saveResponse(attemptId, {
-          questionId: String(question.questionId),
-          sectionKey: question.sectionKey || "GENERAL",
-          selectedOptions: nextResp.selectedOptions || [],
-          numericalAnswer: numericVal,
-          textAnswer: nextResp.textAnswer?.trim() ? nextResp.textAnswer : null,
-          answerSheetUrls: validUrls,
-          markedForReview: Boolean(nextResp.markedForReview),
-          timeSpentSec: totalSpent,
-        });
-        setSaveState("saved");
-      } catch (err) {
-        setSaveState("error");
-        setError(getErrorMessage(err, "Could not sync response"));
+      // C7: persist accumulated timeSpentSec back to local state
+      if (elapsed > 0) {
+        setResponses((prev) => ({
+          ...prev,
+          [qId]: { ...(prev[qId] || nextResp), timeSpentSec: totalSpent, seq: nextSeq },
+        }));
       }
+
+      const payload = buildResponsePayload(
+        question,
+        { ...nextResp, timeSpentSec: totalSpent },
+        nextSeq
+      );
+      outboxRef.current[qId] = payload;
+      writeSessionJson(getAttemptOutboxKey(attemptId), outboxRef.current);
+      setUnsyncedCount(Object.keys(outboxRef.current).length);
+
+      return flushOutbox();
     },
-    [attemptId]
+    [attemptId, flushOutbox]
   );
 
-  // Final submit handler
-  const handleSubmit = useCallback(async () => {
-    if (submittedRef.current || !attemptId) return;
-    submittedRef.current = true;
-    setSubmitting(true);
-    setError("");
-    try {
-      if (currentQuestion) {
-        await persistResponse(currentQuestion, currentResp).catch(() => {});
-      }
-      const res = await testApi.submitAttempt(attemptId);
-      const resultId = res?.data?.result?._id;
-      if (document.fullscreenElement) {
-        document.exitFullscreen().catch(() => {});
-      }
-      if (resultId) {
-        navigate(`/results/${resultId}`, { replace: true });
-      } else {
-        navigate("/results", { replace: true });
-      }
-    } catch (err) {
-      submittedRef.current = false;
-      setSubmitting(false);
-      setError(getErrorMessage(err, "Could not submit attempt"));
-    }
-  }, [attemptId, currentQuestion, currentResp, navigate, persistResponse]);
+  // C2 + C3 + C4: Flush outbox + send full local response map as safety net on submit
+  const handleSubmit = useCallback(
+    async ({ isAutoSubmit = false } = {}) => {
+      if (submittedRef.current || !attemptId) return;
+      submittedRef.current = true;
+      setSubmitting(true);
+      setError("");
+      try {
+        if (currentQuestion) {
+          await persistResponse(currentQuestion, currentResp).catch(() => {});
+        }
+        await flushOutbox().catch(() => {});
 
-  // Countdown timer + auto-submit
+        // C2 safety net: send all locally known responses with submit
+        const safetyNetPayloads = questions
+          .map((q) => {
+            const r = responsesRef.current[String(q.questionId)];
+            if (!r) return null;
+            return buildResponsePayload(q, r, (r.seq || seqRef.current) + 1);
+          })
+          .filter(Boolean);
+
+        const res = await testApi.submitAttempt(attemptId, {
+          responses: safetyNetPayloads,
+        });
+        clearAttemptSessionStorage(attemptId);
+        const resultId = res?.data?.result?._id;
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+        if (resultId) {
+          navigate(`/results/${resultId}`, { replace: true });
+        } else {
+          navigate("/results", { replace: true });
+        }
+      } catch (err) {
+        submittedRef.current = false;
+        setSubmitting(false);
+        setError(getErrorMessage(err, "Could not submit attempt — retrying shortly"));
+        if (isAutoSubmit) {
+          // C4: Backoff auto-submit retry (2s, 5s, 10s) instead of 1s hammering
+          const delay =
+            AUTO_SUBMIT_BACKOFF_MS[
+              Math.min(autoSubmitRetryRef.current, AUTO_SUBMIT_BACKOFF_MS.length - 1)
+            ];
+          autoSubmitRetryRef.current += 1;
+          clearTimeout(autoSubmitTimerRef.current);
+          autoSubmitTimerRef.current = setTimeout(() => {
+            handleSubmit({ isAutoSubmit: true });
+          }, delay);
+        }
+      }
+    },
+    [attemptId, currentQuestion, currentResp, flushOutbox, navigate, persistResponse, questions]
+  );
+
+  // C4: Server-offset countdown timer + single auto-submit trigger
   useEffect(() => {
     if (!attempt?.expiresAt) return undefined;
+    let autoTriggered = false;
     const tick = () => {
-      const diff = Math.max(
-        0,
-        Math.floor((new Date(attempt.expiresAt).getTime() - Date.now()) / 1000)
-      );
+      const diff = computeRemainingSec(attempt.expiresAt, serverOffsetRef.current);
       setRemainingSec(diff);
-      if (diff <= 0 && !submittedRef.current) {
-        handleSubmit();
+      if (diff <= 0 && !submittedRef.current && !autoTriggered) {
+        autoTriggered = true;
+        handleSubmit({ isAutoSubmit: true });
       }
     };
     tick();
@@ -223,26 +487,29 @@ export default function TestRunnerPage() {
     return () => clearInterval(id);
   }, [attempt?.expiresAt, handleSubmit]);
 
-  // 3-Strike Proctoring listeners
+  // C5: Mobile-aware proctoring — suppressed during camera + 2s grace, never re-registered on strikes
   useEffect(() => {
     if (!attemptId || !test) return undefined;
 
     const triggerProctoring = async (eventType, label) => {
       if (submittedRef.current) return;
+      if (cameraOpenRef.current || Date.now() < cameraGraceUntilRef.current) return;
       const now = Date.now();
-      if (now - lastProctorRef.current < 1500) return;
+      if (now - lastProctorRef.current < 2000) return;
       lastProctorRef.current = now;
 
       try {
         const res = await testApi.recordProctoring(attemptId, eventType);
-        const total = res?.data?.totalStrikes ?? strikes + 1;
+        const total = res?.data?.totalStrikes ?? strikesRef.current + 1;
         const disq = Boolean(res?.data?.proctoring?.isDisqualifiedFromPoints);
         setStrikes(total);
         setDisqualified(disq);
         setProctoringBanner(
           disq
             ? `Strike ${total}/3 (${label}): Leaderboard points disqualified for this attempt.`
-            : `Proctoring Warning (${total}/3): ${label} detected. Avoid leaving the test screen.`
+            : total === 1
+              ? `Warning (1/3): ${label} detected. Please stay on the test screen.`
+              : `Proctoring Warning (${total}/3): ${label} detected. Avoid leaving the test screen.`
         );
       } catch {
         // Silent fallback if network drops briefly
@@ -253,24 +520,20 @@ export default function TestRunnerPage() {
       if (document.hidden) triggerProctoring("TAB_SWITCH", "Tab switch");
     };
     const onBlur = () => {
+      // Ignore blur caused by inputs/file pickers or camera modal
+      const activeTag = document.activeElement?.tagName;
+      if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
       if (!document.hidden) triggerProctoring("WINDOW_BLUR", "Window focus lost");
-    };
-    const onFullscreen = () => {
-      if (!document.fullscreenElement) {
-        triggerProctoring("FULLSCREEN_EXIT", "Fullscreen exited");
-      }
     };
 
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("blur", onBlur);
-    document.addEventListener("fullscreenchange", onFullscreen);
 
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("blur", onBlur);
-      document.removeEventListener("fullscreenchange", onFullscreen);
     };
-  }, [attemptId, test, strikes]);
+  }, [attemptId, test]);
 
   const goToQuestion = (nextIdx) => {
     if (nextIdx < 0 || nextIdx >= questions.length) return;
@@ -320,7 +583,6 @@ export default function TestRunnerPage() {
       return;
     }
     const allowDec = !isInteger && Boolean(cfg.allowDecimal);
-    // Allow negative sign cleanly so students are never blocked on negative answers
     const pattern = allowDec ? /^-?\d*\.?\d*$/ : /^-?\d*$/;
 
     if (pattern.test(raw)) {
@@ -334,18 +596,62 @@ export default function TestRunnerPage() {
     updateCurrentResp({ numericalAnswer: next }, false);
   };
 
+  // C6: Capture targetQuestion and targetQId at invocation time so navigating away never attaches photo to wrong question
   const handleCameraCapture = async (dataUrl) => {
-    const nextSnapshots = [...(currentResp.localSnapshots || []), dataUrl];
-    updateCurrentResp({ localSnapshots: nextSnapshots }, false);
+    if (!currentQuestion) return;
+    const targetQuestion = currentQuestion;
+    const targetQId = String(targetQuestion.questionId);
+
+    setResponses((prev) => {
+      const existing = prev[targetQId] || {
+        selectedOptions: [],
+        numericalAnswer: "",
+        textAnswer: "",
+        answerSheetUrls: [],
+        localSnapshots: [],
+        markedForReview: false,
+        timeSpentSec: 0,
+      };
+      return {
+        ...prev,
+        [targetQId]: {
+          ...existing,
+          localSnapshots: [...(existing.localSnapshots || []), dataUrl],
+        },
+      };
+    });
+
     try {
-      const uploaded = await uploadApi.uploadAnswerSheetFromDataUrl(dataUrl);
+      const uploaded = await uploadApi.uploadAnswerSheetFromDataUrl(dataUrl, {
+        attemptId,
+        questionId: targetQId,
+      });
       const url = uploaded?.data?.asset?.secureUrl || uploaded?.data?.asset?.url;
       if (url) {
-        const nextUrls = [...(currentResp.answerSheetUrls || []), url];
-        updateCurrentResp({ localSnapshots: nextSnapshots, answerSheetUrls: nextUrls }, true);
+        let updatedForSave = null;
+        setResponses((prev) => {
+          const existing = prev[targetQId] || {
+            selectedOptions: [],
+            numericalAnswer: "",
+            textAnswer: "",
+            answerSheetUrls: [],
+            localSnapshots: [],
+            markedForReview: false,
+            timeSpentSec: 0,
+          };
+          const nextEntry = {
+            ...existing,
+            answerSheetUrls: [...(existing.answerSheetUrls || []), url],
+          };
+          updatedForSave = nextEntry;
+          return { ...prev, [targetQId]: nextEntry };
+        });
+        if (updatedForSave) {
+          persistResponse(targetQuestion, updatedForSave);
+        }
       }
-    } catch {
-      // Keeps local preview if Cloudinary keys are not configured yet
+    } catch (err) {
+      setError(getErrorMessage(err, "Answer sheet saved locally; upload will retry"));
     }
   };
 
@@ -365,6 +671,20 @@ export default function TestRunnerPage() {
     return { answered, marked, unanswered: Math.max(0, questions.length - answered) };
   }, [questions, responses]);
 
+  if (bootstrapping) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
+          <h1 className="mt-4 text-base font-bold text-[#0B1A4A]">Restoring Your Test Session...</h1>
+          <p className="mt-1 text-xs text-slate-500">
+            Syncing saved answers and server timer.
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   if (!attempt || !test || questions.length === 0) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4">
@@ -372,7 +692,8 @@ export default function TestRunnerPage() {
           <AlertTriangleIcon className="mx-auto h-10 w-10 text-amber-500" />
           <h1 className="mt-3 text-lg font-bold text-[#0B1A4A]">Test Session Unavailable</h1>
           <p className="mt-1 text-sm text-slate-600">
-            Start or resume a test from the Practice hub so your live questions and timer load properly.
+            {bootstrapError ||
+              "Start or resume a test from the Practice hub so your live questions and timer load properly."}
           </p>
           <button
             type="button"

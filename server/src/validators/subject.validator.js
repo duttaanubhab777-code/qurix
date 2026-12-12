@@ -2,7 +2,7 @@ import { z } from "zod";
 import {
   objectIdSchema,
   booleanQuerySchema,
-  paginationQueryFields,
+  cataloguePaginationQueryFields,
 } from "./common.validator.js";
 
 const subjectSlugSchema = z
@@ -57,7 +57,7 @@ export const listSubjectsSchema = z.object({
   query: z.object({
     isActive: booleanQuerySchema.optional(),
     search: z.string().trim().max(100).optional(),
-    ...paginationQueryFields,
+    ...cataloguePaginationQueryFields,
   }),
 });
 

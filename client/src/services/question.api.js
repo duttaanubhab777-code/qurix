@@ -5,6 +5,7 @@ export const questionApi = {
   getById: (id, params = {}) =>
     api.get(`/questions/${id}`, { params }).then((r) => r.data),
   create: (payload) => api.post("/questions", payload).then((r) => r.data),
+  bulkCreate: (payload) => api.post("/questions/bulk", payload).then((r) => r.data),
   update: (id, payload) => api.patch(`/questions/${id}`, payload).then((r) => r.data),
   review: (id, payload) =>
     api.patch(`/questions/${id}/review`, payload).then((r) => r.data),

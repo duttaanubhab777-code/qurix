@@ -6,6 +6,7 @@ import { requirePermission } from "../middleware/role.middleware.js";
 import { PERMISSIONS } from "../constants/permissions.constants.js";
 import {
   createQuestionSchema,
+  bulkCreateQuestionsSchema,
   updateQuestionSchema,
   listQuestionsSchema,
   getQuestionSchema,
@@ -38,6 +39,12 @@ router.post(
   "/bulk-check-duplicates",
   ...canEdit,
   questionController.bulkCheckDuplicateQuestions
+);
+router.post(
+  "/bulk",
+  ...canEdit,
+  validate(bulkCreateQuestionsSchema),
+  questionController.bulkCreateQuestions
 );
 router.patch(
   "/bulk-review",
@@ -73,7 +80,6 @@ router.patch(
   validate(updateQuestionSchema),
   questionController.updateQuestion
 );
-// A4: Teachers may submit their own drafts via SUBMIT, while APPROVE/REJECT require QUESTION_APPROVE (enforced in service + route)
 router.patch(
   "/:id/review",
   ...canEdit,

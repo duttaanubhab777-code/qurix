@@ -518,6 +518,38 @@ const buildCandidate = (block, idx) => {
   if (stem.length < 12) warnings.push("Question text looks very short — OCR may have missed a part.");
   if (/[�□■]|(?:\b\w\b\s){6,}/.test(stem)) warnings.push("Possible OCR noise detected — double-check the text.");
 
+  const needsAttention = [];
+  if (stem.length < 12 || /[□■]|(?:\b\w\b\s){6,}/.test(stem)) {
+    needsAttention.push("stem");
+  }
+  if (
+    ["SINGLE_CORRECT", "MULTIPLE_CORRECT", "ASSERTION_REASON", "MATRIX_MATCH"].includes(type) &&
+    options.length < 4
+  ) {
+    needsAttention.push("options");
+  }
+  const hasResolvedAnswer =
+    options.length >= 2
+      ? correctOptions.length > 0
+      : type === "NUMERICAL" || type === "INTEGER"
+        ? numericValue !== null
+        : Boolean(textAnswer || solutionText);
+  if (!hasResolvedAnswer) {
+    needsAttention.push("answer");
+  }
+
+  const fieldConfidence = {
+    stem: Number(
+      Math.max(0.2, Math.min(0.98, stem.length < 12 ? 0.35 : /[□■]/.test(stem) ? 0.5 : 0.95)).toFixed(2)
+    ),
+    options: Number(
+      (options.length >= 4 ? 0.95 : options.length >= 2 ? 0.72 : ["NUMERICAL", "INTEGER", "SHORT_ANSWER", "LONG_ANSWER"].includes(type) ? 0.9 : 0.3).toFixed(2)
+    ),
+    answer: Number((hasResolvedAnswer ? 0.94 : 0.1).toFixed(2)),
+    type: Number((options.length >= 2 || numericValue !== null ? 0.92 : 0.75).toFixed(2)),
+    solution: Number((solutionText ? 0.9 : 0.5).toFixed(2)),
+  };
+
   const confidence = Math.max(
     0.15,
     Math.min(
@@ -543,8 +575,10 @@ const buildCandidate = (block, idx) => {
     solutionText: solutionText ? collapse(solutionText.replace(/\n+/g, " ")) : "",
     marks,
     confidence: Number(confidence.toFixed(2)),
+    fieldConfidence,
+    needsAttention,
     warnings,
-    needsReview: warnings.length > 0,
+    needsReview: warnings.length > 0 || needsAttention.length > 0,
   };
 };
 

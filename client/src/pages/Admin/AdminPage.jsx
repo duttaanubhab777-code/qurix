@@ -44,6 +44,7 @@ import CatalogueModals from "./CatalogueModals.jsx";
 import AdminManageTab from "./AdminManageTab.jsx";
 import {
   EXAM_PROFILES,
+  inferProfileIdForQuestion,
   PROFILE_BY_ID,
   TYPE_META,
   TINT_CLASSES,
@@ -161,7 +162,7 @@ export default function AdminPage() {
   const [difficulty, setDifficulty] = useState("MEDIUM");
   const [nature, setNature] = useState("CONCEPTUAL");
   const [language, setLanguage] = useState("EN");
-  const [status, setStatus] = useState("APPROVED");
+  const [status, setStatus] = useState(() => (isAdmin ? "APPROVED" : "DRAFT"));
   const [estimatedTimeSec, setEstimatedTimeSec] = useState(120);
   const [tagsInput, setTagsInput] = useState("");
 
@@ -259,8 +260,8 @@ export default function AdminPage() {
     setCatalogueState({ loading: true, error: "" });
     try {
       const [subRes, examRes] = await Promise.all([
-        catalogueApi.listSubjects({ isActive: true, limit: 100 }),
-        catalogueApi.listExams({ isActive: true, limit: 100 }),
+        catalogueApi.listSubjects({ isActive: true, limit: 200 }),
+        catalogueApi.listExams({ isActive: true, limit: 200 }),
       ]);
       setSubjects(subRes?.data?.subjects || []);
       setExams(examRes?.data?.exams || []);
@@ -381,8 +382,8 @@ export default function AdminPage() {
         setEditingQuestionId(q._id);
         setSyllabusLocked(false);
 
+        setProfileId(inferProfileIdForQuestion(q, exams));
         if (q.domain === "NON_ACADEMIC") {
-          setProfileId("FUN_QUIZ");
           setCategorySlug(q.categorySlug || "pop-culture-fun");
         } else {
           const sid = q.subjectId?._id || q.subjectId || "";
@@ -400,7 +401,7 @@ export default function AdminPage() {
         setDifficulty(q.difficulty || "MEDIUM");
         setNature(q.nature || "");
         setLanguage(q.language || "EN");
-        setStatus(q.status || "APPROVED");
+        setStatus(q.status || (isAdmin ? "APPROVED" : "DRAFT"));
         setEstimatedTimeSec(q.estimatedTimeSec || 120);
         setTagsInput((q.tags || []).join(", "));
 
@@ -689,7 +690,7 @@ export default function AdminPage() {
     if (patch.solutionText !== undefined) setSolutionText(patch.solutionText);
     if (patch.language) setLanguage(patch.language);
     if (patch.positiveMarks) setPositiveMarks(patch.positiveMarks);
-    setQuestionAssets([]);
+    if (patch.clearAssets) setQuestionAssets([]);
     setDupStatus(null);
     setDismissedSuggestion("");
   };
@@ -963,7 +964,11 @@ export default function AdminPage() {
         )
       );
     }
-    uploadApi.deleteAsset(publicId).catch(() => {});
+    // B1: When editing an existing question, defer Cloudinary cleanup until save succeeds
+    // (the server runs reference-counted cleanupReplacedAssets on PATCH).
+    if (!editingQuestionId) {
+      uploadApi.deleteAsset(publicId).catch(() => {});
+    }
   };
 
   // =====================================================================
@@ -1045,7 +1050,7 @@ export default function AdminPage() {
       if (editingQuestionId) {
         const res = await questionApi.update(
           editingQuestionId,
-          buildQuestionPayload(form, { allowDuplicate: true })
+          buildQuestionPayload(form, { allowDuplicate })
         );
         setEditingQuestionId("");
         setSavedPopup({
@@ -1217,24 +1222,46 @@ export default function AdminPage() {
     const saved = [];
     const skipped = [];
 
+    const validBatch = [];
     for (const cand of list) {
       const form = candidateForm(cand);
       const { errors } = validateQuestionForm(form);
       if (errors.length > 0) {
         skipped.push({ index: cand.index, reason: errors[0] });
+        setBulk((b) => ({ ...b, done: b.done + 1 }));
       } else {
-        try {
-          await questionApi.create(buildQuestionPayload(form, { status: "DRAFT" }));
-          saved.push(cand.index);
-        } catch (err) {
-          const message = getErrorMessage(err, "Save failed");
-          skipped.push({
-            index: cand.index,
-            reason: /duplicate/i.test(message) ? "Duplicate — already in bank" : message,
-          });
-        }
+        validBatch.push({
+          candIndex: cand.index,
+          payload: buildQuestionPayload(form, { status: "DRAFT" }),
+        });
       }
-      setBulk((b) => ({ ...b, done: b.done + 1 }));
+    }
+
+    const CHUNK_SIZE = 50;
+    const runKey = `bulk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    for (let offset = 0; offset < validBatch.length; offset += CHUNK_SIZE) {
+      const chunk = validBatch.slice(offset, offset + CHUNK_SIZE);
+      try {
+        const res = await questionApi.bulkCreate({
+          idempotencyKey: `${runKey}-${offset}`,
+          items: chunk.map((c) => c.payload),
+        });
+        const itemsRes = res?.data?.results || [];
+        itemsRes.forEach((r, idx) => {
+          const candIdx = chunk[idx]?.candIndex;
+          if (r.status === "CREATED") {
+            saved.push(candIdx);
+          } else if (r.status === "DUPLICATE") {
+            skipped.push({ index: candIdx, reason: "Duplicate — already in bank" });
+          } else {
+            skipped.push({ index: candIdx, reason: r.error || "Save failed" });
+          }
+        });
+      } catch (err) {
+        const message = getErrorMessage(err, "Bulk save chunk failed");
+        chunk.forEach((c) => skipped.push({ index: c.candIndex, reason: message }));
+      }
+      setBulk((b) => ({ ...b, done: Math.min(b.total, b.done + chunk.length) }));
     }
 
     setBulk({ running: false, done: 0, total: 0 });
@@ -1896,7 +1923,7 @@ export default function AdminPage() {
                   <PopupSelect
                     value={status}
                     onChange={setStatus}
-                    options={STATUS_OPTIONS}
+                    options={isAdmin ? STATUS_OPTIONS : STATUS_OPTIONS.filter((o) => o.value !== "APPROVED")}
                     placeholder="Save status"
                   />
                 </div>

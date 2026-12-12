@@ -200,6 +200,14 @@ const baseQuestionSchema = new mongoose.Schema(
     }
 );
 
+// B3: Compound indexes for fast listQuestions pagination & asset ref-counting
+baseQuestionSchema.index({ status: 1, domain: 1, createdAt: -1, _id: -1 });
+baseQuestionSchema.index({ createdAt: -1, _id: -1 });
+baseQuestionSchema.index({ status: 1, type: 1, difficulty: 1, createdAt: -1 });
+baseQuestionSchema.index({ "content.assets.publicId": 1 }, { sparse: true });
+baseQuestionSchema.index({ "options.content.assets.publicId": 1 }, { sparse: true });
+baseQuestionSchema.index({ "solution.content.assets.publicId": 1 }, { sparse: true });
+
 export const Question = mongoose.model("Question", baseQuestionSchema);
 
 // ১. ACADEMIC Discriminator (Board, JEE, WBJEE, NEET, Exam GK)

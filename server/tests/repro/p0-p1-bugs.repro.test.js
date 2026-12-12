@@ -184,9 +184,24 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     expect(res.status).toBe(201);
   });
 
-  it.fails("C1 [P0]: GET /attempts/:id should return an active attempt for reload recovery", async () => {
+  it("C1 [P0]: GET /attempts/:id should return an active attempt for reload recovery", async () => {
     const student = await createAuthenticatedUser({ role: ROLES.STUDENT });
 
+    const q = await Question.create({
+      domain: QUESTION_DOMAINS.NON_ACADEMIC,
+      categorySlug: "trivia",
+      type: QUESTION_TYPES.SINGLE_CORRECT,
+      difficulty: DIFFICULTY_LEVELS.EASY,
+      language: LANGUAGES.EN,
+      status: QUESTION_STATUSES.APPROVED,
+      content: { text: "Reload recovery test question?", assets: [] },
+      options: [
+        { key: "A", content: { text: "Yes", assets: [] } },
+        { key: "B", content: { text: "No", assets: [] } },
+      ],
+      answer: { correctOptions: ["A"] },
+      createdBy: student.user._id,
+    });
     const testDoc = await Test.create({
       title: "Reload Recovery Test",
       domain: QUESTION_DOMAINS.NON_ACADEMIC,
@@ -194,7 +209,17 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
       testKind: TEST_KINDS.FUN_QUIZ,
       language: LANGUAGES.EN,
       sections: [{ key: "MAIN", title: "Main", order: 0 }],
-      questionSnapshots: [],
+      questionSnapshots: [{
+        position: 1,
+        sectionKey: "MAIN",
+        questionId: q._id,
+        type: q.type,
+        difficulty: q.difficulty,
+        contentSnapshot: q.content,
+        optionsSnapshot: q.options,
+        marksSnapshot: { positive: 4, negative: 0, partial: 0, strategy: SCORING_STRATEGIES.EXACT_MATCH },
+        answerSnapshot: q.answer,
+      }],
       durationSeconds: 600,
       totalMarks: 4,
       isPublic: true,
@@ -219,7 +244,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     expect(res.body.data.attempt._id).toBe(attempt._id.toString());
   });
 
-  it.fails("C2 [P0]: 20 parallel autosaves across 10 questions must lose zero answers", async () => {
+  it("C2 [P0]: 20 parallel autosaves across 10 questions must lose zero answers", async () => {
     const student = await createAuthenticatedUser({ role: ROLES.STUDENT });
 
     const questions = await Question.insertMany(
@@ -299,7 +324,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     expect(updated.responses.length).toBe(10);
   });
 
-  it.fails("C3 [P1]: Concurrent double-submit must be idempotent and never 500", async () => {
+  it("C3 [P1]: Concurrent double-submit must be idempotent and never 500", async () => {
     const student = await createAuthenticatedUser({ role: ROLES.STUDENT });
     const q = await Question.create({
       domain: QUESTION_DOMAINS.NON_ACADEMIC,
@@ -350,7 +375,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
       attemptNumber: 1,
       startedAt: new Date(),
       expiresAt: new Date(Date.now() + 600_000),
-      responses: [{ questionId: q._id, selectedOptions: ["A"], timeSpentSec: 10 }],
+      responses: [{ questionId: q._id, sectionKey: "MAIN", selectedOptions: ["A"], timeSpentSec: 10 }],
     });
 
     const [r1, r2] = await Promise.all([

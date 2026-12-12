@@ -8,6 +8,12 @@ export const uploadAnswerSheet = async (req, res) => {
     throw ApiError.badRequest("Please capture a live answer sheet photo");
   }
 
+  await uploadService.assertAnswerSheetQuota({
+    attemptId: req.body?.attemptId,
+    questionId: req.body?.questionId,
+    userId: req.user.id,
+  });
+
   uploadService.maybeTriggerOpportunisticCleanup();
 
   const uploaded = await uploadService.uploadBufferToCloudinary({
@@ -64,6 +70,24 @@ export const parseOcrDocument = async (req, res) => {
   const lang = req.body?.lang || req.query?.lang || "eng";
   const parsed = await uploadService.extractTextFromUploadedFile(req.file, { lang });
   return ApiResponse.send(res, 200, "Document parsed for review", parsed);
+};
+
+export const createOcrJob = async (req, res) => {
+  if (!req.file) {
+    throw ApiError.badRequest("Please upload a PDF or image file for OCR");
+  }
+
+  const lang = req.body?.lang || req.query?.lang || "eng";
+  const job = uploadService.enqueueOcrJob(req.file, {
+    lang,
+    userId: req.user.id,
+  });
+  return ApiResponse.send(res, 202, "OCR job queued", job);
+};
+
+export const getOcrJob = async (req, res) => {
+  const job = uploadService.getOcrJobStatus(req.params.id, req.user);
+  return ApiResponse.send(res, 200, "OCR job status fetched", job);
 };
 
 export const parsePastedText = async (req, res) => {

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { resultApi } from "../../services/result.api.js";
-import { formatDateIST } from "../../utils/format.js";
+import { testApi } from "../../services/test.api.js";
+import { formatDateIST, formatDuration, getErrorMessage } from "../../utils/format.js";
 import {
   TrophyIcon,
   FlameIcon,
@@ -17,14 +18,29 @@ import {
 export default function DashboardPage() {
   const { user } = useAuth();
   const [overview, setOverview] = useState(null);
+  const [activeAttempts, setActiveAttempts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+
+  const loadDashboard = () => {
+    setLoading(true);
+    setLoadError("");
+    Promise.all([
+      resultApi.getOverview(),
+      testApi.listActiveAttempts().catch(() => ({ data: { activeAttempts: [] } })),
+    ])
+      .then(([ovRes, activeRes]) => {
+        setOverview(ovRes.data);
+        setActiveAttempts(activeRes?.data?.activeAttempts || []);
+      })
+      .catch((err) => {
+        setLoadError(getErrorMessage(err, "Could not load dashboard analytics"));
+      })
+      .finally(() => setLoading(false));
+  };
 
   useEffect(() => {
-    resultApi
-      .getOverview()
-      .then((res) => setOverview(res.data))
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    loadDashboard();
   }, []);
 
   const gam = overview?.gamification || user?.gamification || {};
@@ -57,6 +73,49 @@ export default function DashboardPage() {
           <span>Start New Test</span>
         </Link>
       </div>
+
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <span>{loadError}</span>
+          <button
+            type="button"
+            onClick={loadDashboard}
+            className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {activeAttempts.length > 0 && (
+        <div className="space-y-3">
+          {activeAttempts.map((a) => (
+            <div
+              key={a.attemptId}
+              className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 shadow-xs"
+            >
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-amber-800">
+                  Test In Progress • {formatDuration(a.remainingSec)} left
+                </p>
+                <h2 className="mt-0.5 text-base font-bold text-slate-900">
+                  {a.testTitle}
+                </h2>
+                <p className="text-xs text-slate-600">
+                  Answered {a.answeredCount} / {a.totalQuestions} questions • {a.totalMarks} Marks
+                </p>
+              </div>
+              <Link
+                to={`/test/${a.attemptId}`}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#0B1A4A] px-4 py-2.5 text-xs font-bold text-white hover:bg-blue-900 transition-colors"
+              >
+                <PlayIcon className="w-3.5 h-3.5" />
+                <span>Resume Test</span>
+              </Link>
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[

@@ -8,6 +8,8 @@ import { PERMISSIONS } from "../constants/permissions.constants.js";
 import {
   startAttemptSchema,
   saveResponseSchema,
+  saveBulkResponsesSchema,
+  submitAttemptSchema,
   proctoringEventSchema,
   attemptIdParamSchema,
   gradeManualResponsesSchema,
@@ -16,6 +18,13 @@ import {
 
 const router = Router();
 const canGrade = [requireAuth, requirePermission(PERMISSIONS.GRADING_PERFORM)];
+
+// Static routes must precede /:id
+router.get(
+  "/active",
+  requireAuth,
+  attemptController.listActiveAttempts
+);
 
 router.get(
   "/pending-grading",
@@ -30,6 +39,22 @@ router.post(
   validate(startAttemptSchema),
   attemptController.startAttempt
 );
+
+router.get(
+  "/:id",
+  requireAuth,
+  validate(attemptIdParamSchema),
+  attemptController.getAttemptById
+);
+
+router.put(
+  "/:id/responses/bulk",
+  requireAuth,
+  attemptSaveRateLimiter,
+  validate(saveBulkResponsesSchema),
+  attemptController.saveBulkResponses
+);
+
 router.put(
   "/:id/responses",
   requireAuth,
@@ -37,6 +62,7 @@ router.put(
   validate(saveResponseSchema),
   attemptController.saveResponse
 );
+
 router.post(
   "/:id/proctoring",
   requireAuth,
@@ -44,12 +70,14 @@ router.post(
   validate(proctoringEventSchema),
   attemptController.recordProctoringEvent
 );
+
 router.post(
   "/:id/submit",
   requireAuth,
-  validate(attemptIdParamSchema),
+  validate(submitAttemptSchema),
   attemptController.submitAttempt
 );
+
 router.patch(
   "/:id/grade",
   ...canGrade,

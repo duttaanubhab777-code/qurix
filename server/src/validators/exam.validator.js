@@ -3,7 +3,7 @@ import { EXAM_CATEGORY_VALUES } from "../constants/exam.constants.js";
 import {
   objectIdSchema,
   booleanQuerySchema,
-  paginationQueryFields,
+  cataloguePaginationQueryFields,
 } from "./common.validator.js";
 
 const examCodeSchema = z
@@ -53,7 +53,7 @@ export const listExamsSchema = z.object({
     category: z.enum(EXAM_CATEGORY_VALUES).optional(),
     isActive: booleanQuerySchema.optional(),
     search: z.string().trim().max(100).optional(),
-    ...paginationQueryFields,
+    ...cataloguePaginationQueryFields,
   }),
 });
 

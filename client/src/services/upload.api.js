@@ -6,13 +6,15 @@ const dataUrlToBlob = async (dataUrl) => {
 };
 
 export const uploadApi = {
-  uploadAnswerSheetFromDataUrl: async (dataUrl) => {
+  uploadAnswerSheetFromDataUrl: async (dataUrl, { attemptId, questionId } = {}) => {
     const blob = await dataUrlToBlob(dataUrl);
     const form = new FormData();
     form.append("file", blob, `answer-sheet-${Date.now()}.jpg`);
+    if (attemptId) form.append("attemptId", String(attemptId));
+    if (questionId) form.append("questionId", String(questionId));
     return api
       .post("/uploads/answer-sheet", form, {
-        headers: { "Content-Type": "multipart/form-data" },
+        headers: { "Content-Type": undefined },
       })
       .then((r) => r.data);
   },
@@ -23,7 +25,7 @@ export const uploadApi = {
     if (replacePublicId) form.append("replacePublicId", replacePublicId);
     return api
       .post("/uploads/question-asset", form, {
-        headers: { "Content-Type": "multipart/form-data" },
+        headers: { "Content-Type": undefined },
       })
       .then((r) => r.data);
   },
@@ -37,10 +39,26 @@ export const uploadApi = {
     if (lang) form.append("lang", lang);
     return api
       .post("/uploads/ocr-parse", form, {
-        headers: { "Content-Type": "multipart/form-data" },
+        headers: { "Content-Type": undefined },
+        timeout: 120000,
       })
       .then((r) => r.data);
   },
+
+  createOcrJob: (file, { lang = "eng" } = {}) => {
+    const form = new FormData();
+    form.append("file", file);
+    if (lang) form.append("lang", lang);
+    return api
+      .post("/uploads/ocr-jobs", form, {
+        headers: { "Content-Type": undefined },
+        timeout: 60000,
+      })
+      .then((r) => r.data);
+  },
+
+  getOcrJob: (jobId) =>
+    api.get(`/uploads/ocr-jobs/${jobId}`).then((r) => r.data),
 
   parsePastedText: (text) =>
     api.post("/uploads/parse-text", { text }).then((r) => r.data),

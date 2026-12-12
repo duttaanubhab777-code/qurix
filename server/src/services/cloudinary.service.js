@@ -1,5 +1,7 @@
 import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
 import { logger } from "../config/logger.js";
+import { Question } from "../models/question.model.js";
+import { Passage } from "../models/passage.model.js";
 
 const collectContentPublicIds = (content, targetSet) => {
   if (!content || !Array.isArray(content.assets)) return;
@@ -11,7 +13,7 @@ const collectContentPublicIds = (content, targetSet) => {
 };
 
 /**
- * একটি Question বা Passage ডকুমেন্ট থেকে সমস্ত Cloudinary publicId সংগ্রহ করে।
+ * Extracts all Cloudinary publicIds referenced by a Question or Passage document.
  */
 export const extractAssetPublicIds = (doc) => {
   const ids = new Set();
@@ -33,7 +35,56 @@ export const extractAssetPublicIds = (doc) => {
 };
 
 /**
- * একটি Cloudinary অ্যাসেট publicId দিয়ে স্থায়ীভাবে ডিলিট করে (Zero-Waste)।
+ * B1: Filters a list of publicIds down to ONLY those with zero remaining references
+ * in any Question or Passage document (preventing data loss for shared/copied assets).
+ */
+export const filterUnreferencedPublicIds = async (
+  publicIds = [],
+  { excludeQuestionId = null, excludePassageId = null } = {}
+) => {
+  const uniqueIds = [...new Set(publicIds.filter((id) => typeof id === "string" && id.trim()).map((id) => id.trim()))];
+  if (uniqueIds.length === 0) return [];
+
+  const qFilter = {
+    $or: [
+      { "content.assets.publicId": { $in: uniqueIds } },
+      { "options.content.assets.publicId": { $in: uniqueIds } },
+      { "solution.content.assets.publicId": { $in: uniqueIds } },
+    ],
+  };
+  if (excludeQuestionId) {
+    qFilter._id = { $ne: excludeQuestionId };
+  }
+
+  const pFilter = { "content.assets.publicId": { $in: uniqueIds } };
+  if (excludePassageId) {
+    pFilter._id = { $ne: excludePassageId };
+  }
+
+  const [referencingQuestions, referencingPassages] = await Promise.all([
+    Question.find(qFilter)
+      .select("content.assets.publicId options.content.assets.publicId +solution")
+      .lean(),
+    Passage.find(pFilter).select("content.assets.publicId").lean(),
+  ]);
+
+  const stillReferenced = new Set();
+  for (const q of referencingQuestions) {
+    for (const id of extractAssetPublicIds(q)) {
+      stillReferenced.add(id);
+    }
+  }
+  for (const p of referencingPassages) {
+    for (const id of extractAssetPublicIds(p)) {
+      stillReferenced.add(id);
+    }
+  }
+
+  return uniqueIds.filter((id) => !stillReferenced.has(id));
+};
+
+/**
+ * Permanently destroys a single Cloudinary asset by publicId.
  */
 export const destroyAssetByPublicId = async (publicId, resourceType = "image") => {
   if (!publicId || typeof publicId !== "string") return { skipped: true };
@@ -55,7 +106,7 @@ export const destroyAssetByPublicId = async (publicId, resourceType = "image") =
 };
 
 /**
- * একাধিক Cloudinary publicId একসাথে ডিলিট করে।
+ * Destroys multiple Cloudinary publicIds.
  */
 export const destroyAssetsByPublicIds = async (publicIds = [], resourceType = "image") => {
   const uniqueIds = [...new Set(publicIds.filter((id) => typeof id === "string" && id.trim()))];
@@ -81,12 +132,25 @@ export const destroyAssetsByPublicIds = async (publicIds = [], resourceType = "i
 };
 
 /**
- * আপডেট/রিপ্লেসের সময় যে পুরোনো ছবিগুলো বাদ পড়েছে, শুধু সেগুলোই Cloudinary থেকে মুছে ফেলে।
+ * B1: Reference-counted cleanup of assets removed during an update.
+ * Only destroys publicIds that are no longer referenced by ANY question or passage.
  */
-export const cleanupReplacedAssets = async (previousIds = [], nextIds = []) => {
+export const cleanupReplacedAssets = async (
+  previousIds = [],
+  nextIds = [],
+  options = {}
+) => {
   const nextSet = new Set(nextIds.filter(Boolean));
   const removedIds = previousIds.filter((id) => id && !nextSet.has(id));
-  if (removedIds.length === 0) return { destroyed: 0 };
+  if (removedIds.length === 0) return { destroyed: 0, retainedShared: 0 };
 
-  return destroyAssetsByPublicIds(removedIds);
+  const safeToDestroy = await filterUnreferencedPublicIds(removedIds, options);
+  const retainedShared = removedIds.length - safeToDestroy.length;
+
+  if (safeToDestroy.length === 0) {
+    return { destroyed: 0, retainedShared };
+  }
+
+  const res = await destroyAssetsByPublicIds(safeToDestroy);
+  return { ...res, retainedShared };
 };

@@ -5,6 +5,7 @@ import { Subject } from "../models/subject.model.js";
 import { ROLES, USER_STATUSES } from "../constants/roles.constants.js";
 import { getAppSettings } from "../models/app-setting.model.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
+import { getISTWeekKey } from "./points.service.js";
 
 const BOARD_FIELD_MAP = {
   TOTAL: "gamification.totalPoints",
@@ -13,27 +14,36 @@ const BOARD_FIELD_MAP = {
   WEEKLY: "gamification.weeklyPoints",
 };
 
-const getNestedPoints = (user, board) => {
+const getNestedPoints = (user, board, currentWeekKey) => {
   const g = user?.gamification || {};
   if (board === "ACADEMIC") return g.academicPoints || 0;
   if (board === "NON_ACADEMIC") return g.nonAcademicPoints || 0;
-  if (board === "WEEKLY") return g.weeklyPoints || 0;
+  if (board === "WEEKLY") {
+    return g.weekKey === currentWeekKey ? g.weeklyPoints || 0 : 0;
+  }
   return g.totalPoints || 0;
 };
 
 /**
- * ৩টি মূল লিডারবোর্ড (TOTAL, ACADEMIC, NON_ACADEMIC) + WEEKLY
+ * Leaderboards (TOTAL, ACADEMIC, NON_ACADEMIC, WEEKLY).
+ * C11: WEEKLY board filters by current IST weekKey so stale weeklyPoints reset lazily.
  */
-export const getLeaderboard = async (query = {}, currentUserId = null) => {
+export const getLeaderboard = async (query = {}, currentUserId = null, now = new Date()) => {
   const board = query.board || "TOTAL";
   const sortField = BOARD_FIELD_MAP[board] || BOARD_FIELD_MAP.TOTAL;
   const { page, limit, skip } = parsePagination(query, { defaultLimit: 25 });
+  const currentWeekKey = getISTWeekKey(now);
 
   const filter = {
     status: USER_STATUSES.ACTIVE,
     role: ROLES.STUDENT,
     leaderboardOptOut: { $ne: true },
   };
+  if (board === "WEEKLY") {
+    filter["gamification.weekKey"] = currentWeekKey;
+    filter["gamification.weeklyPoints"] = { $gt: 0 };
+  }
+
   const settings = await getAppSettings();
 
   const [users, total] = await Promise.all([
@@ -52,7 +62,7 @@ export const getLeaderboard = async (query = {}, currentUserId = null) => {
     fullName: settings.hideLeaderboardNames ? `@${u.username}` : u.fullName,
     username: u.username,
     avatarUrl: u.avatarUrl,
-    points: getNestedPoints(u, board),
+    points: getNestedPoints(u, board, currentWeekKey),
     level: u.gamification?.level || 1,
     currentStreak: u.gamification?.currentStreak || 0,
   }));
@@ -63,13 +73,17 @@ export const getLeaderboard = async (query = {}, currentUserId = null) => {
       .select("fullName username avatarUrl gamification")
       .lean();
     if (me) {
-      const myPoints = getNestedPoints(me, board);
-      const higherCount = await User.countDocuments({
+      const myPoints = getNestedPoints(me, board, currentWeekKey);
+      const higherFilter = {
         status: USER_STATUSES.ACTIVE,
         role: ROLES.STUDENT,
         leaderboardOptOut: { $ne: true },
         [sortField]: { $gt: myPoints },
-      });
+      };
+      if (board === "WEEKLY") {
+        higherFilter["gamification.weekKey"] = currentWeekKey;
+      }
+      const higherCount = await User.countDocuments(higherFilter);
       myRank = {
         rank: higherCount + 1,
         userId: me._id.toString(),
@@ -84,6 +98,7 @@ export const getLeaderboard = async (query = {}, currentUserId = null) => {
 
   return {
     board,
+    ...(board === "WEEKLY" && { weekKey: currentWeekKey }),
     entries,
     myRank,
     meta: buildPaginationMeta({ page, limit, total }),
@@ -91,36 +106,43 @@ export const getLeaderboard = async (query = {}, currentUserId = null) => {
 };
 
 /**
- * স্টুডেন্ট অ্যানালিটিক্স ড্যাশবোর্ড: সামগ্রিক পারফরম্যান্স, সাবজেক্ট ও টপিক স্ট্রেংথ/উইকনেস, সাম্প্রতিক পয়েন্ট
+ * Student analytics overview.
+ * C11: Uses countDocuments for true totalTests and pendingManualTests (not capped at 50).
  */
-export const getStudentOverview = async (userId) => {
-  const [user, results, recentPoints, subjects] = await Promise.all([
-    User.findById(userId).select("fullName username gamification classLevels targetExamIds").lean(),
-    Result.find({ userId })
-      .populate("testId", "title domain testKind")
-      .sort({ evaluatedAt: -1 })
-      .limit(50)
-      .lean(),
-    PointTransaction.find({ userId })
-      .sort({ createdAt: -1 })
-      .limit(15)
-      .lean(),
-    Subject.find({ isActive: true }).select("_id name code slug").lean(),
-  ]);
+export const getStudentOverview = async (userId, now = new Date()) => {
+  const currentWeekKey = getISTWeekKey(now);
+  const [user, results, totalTests, pendingManualTests, recentPoints, subjects] =
+    await Promise.all([
+      User.findById(userId)
+        .select("fullName username gamification classLevels targetExamIds")
+        .lean(),
+      Result.find({ userId })
+        .populate("testId", "title domain testKind")
+        .sort({ evaluatedAt: -1 })
+        .limit(50)
+        .lean(),
+      Result.countDocuments({ userId }),
+      Result.countDocuments({ userId, pendingManualCount: { $gt: 0 } }),
+      PointTransaction.find({ userId })
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean(),
+      Subject.find({ isActive: true }).select("_id name code slug").lean(),
+    ]);
 
   const subjectNameMap = new Map(subjects.map((s) => [s._id.toString(), s.name]));
 
-  const totalTests = results.length;
+  const sampleSize = results.length;
   const avgAccuracy =
-    totalTests > 0
+    sampleSize > 0
       ? Math.round(
-          (results.reduce((sum, r) => sum + (r.accuracyPercent || 0), 0) / totalTests) * 100
+          (results.reduce((sum, r) => sum + (r.accuracyPercent || 0), 0) / sampleSize) * 100
         ) / 100
       : 0;
   const avgPercentage =
-    totalTests > 0
+    sampleSize > 0
       ? Math.round(
-          (results.reduce((sum, r) => sum + (r.percentage || 0), 0) / totalTests) * 100
+          (results.reduce((sum, r) => sum + (r.percentage || 0), 0) / sampleSize) * 100
         ) / 100
       : 0;
 
@@ -133,11 +155,13 @@ export const getStudentOverview = async (userId) => {
         subjectId: sb.key,
         subjectName: subjectNameMap.get(sb.key) || sb.label || sb.key,
         correct: 0,
+        partial: 0,
         incorrect: 0,
         totalQuestions: 0,
         timeSpentSec: 0,
       };
       prev.correct += sb.correct || 0;
+      prev.partial += sb.partial || 0;
       prev.incorrect += sb.incorrect || 0;
       prev.totalQuestions += sb.totalQuestions || 0;
       prev.timeSpentSec += sb.timeSpentSec || 0;
@@ -148,10 +172,12 @@ export const getStudentOverview = async (userId) => {
       const prev = topicAgg.get(tb.key) || {
         topicSlug: tb.key,
         correct: 0,
+        partial: 0,
         incorrect: 0,
         totalQuestions: 0,
       };
       prev.correct += tb.correct || 0;
+      prev.partial += tb.partial || 0;
       prev.incorrect += tb.incorrect || 0;
       prev.totalQuestions += tb.totalQuestions || 0;
       topicAgg.set(tb.key, prev);
@@ -159,7 +185,7 @@ export const getStudentOverview = async (userId) => {
   }
 
   const subjectPerformance = [...subjectAgg.values()].map((s) => {
-    const evaluated = s.correct + s.incorrect;
+    const evaluated = s.correct + s.partial + s.incorrect;
     return {
       ...s,
       accuracyPercent:
@@ -169,14 +195,14 @@ export const getStudentOverview = async (userId) => {
 
   const topicsWithAccuracy = [...topicAgg.values()]
     .map((t) => {
-      const evaluated = t.correct + t.incorrect;
+      const evaluated = t.correct + t.partial + t.incorrect;
       return {
         ...t,
         accuracyPercent:
           evaluated > 0 ? Math.round((t.correct / evaluated) * 10000) / 100 : 0,
       };
     })
-    .filter((t) => t.correct + t.incorrect >= 1);
+    .filter((t) => t.correct + t.partial + t.incorrect >= 1);
 
   const weakTopics = [...topicsWithAccuracy]
     .filter((t) => t.accuracyPercent < 60)
@@ -188,13 +214,20 @@ export const getStudentOverview = async (userId) => {
     .sort((a, b) => b.accuracyPercent - a.accuracyPercent)
     .slice(0, 8);
 
+  const rawGam = user?.gamification || {};
+  const gamification = {
+    ...rawGam,
+    weeklyPoints: rawGam.weekKey === currentWeekKey ? rawGam.weeklyPoints || 0 : 0,
+    weekKey: currentWeekKey,
+  };
+
   return {
-    gamification: user?.gamification || {},
+    gamification,
     summary: {
       totalTests,
       avgAccuracy,
       avgPercentage,
-      pendingManualTests: results.filter((r) => (r.pendingManualCount || 0) > 0).length,
+      pendingManualTests,
     },
     subjectPerformance,
     weakTopics,
