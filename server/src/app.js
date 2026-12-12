@@ -25,10 +25,12 @@ app.set("trust proxy", 1);
 
 // Email Sender / Sync Domain Verification (plain text, above all other routes)
 app.get("/.well-known/sync-verify.txt", (_req, res) => {
-  if (!env.SYNC_VERIFY_TOKEN) {
+  const raw = env.SYNC_VERIFY_TOKEN?.trim();
+  if (!raw) {
     return res.status(404).type("text/plain").send("Not configured");
   }
-  return res.status(200).type("text/plain").send(env.SYNC_VERIFY_TOKEN.trim());
+  const value = raw.startsWith("sync-verify=") ? raw : `sync-verify=${raw}`;
+  return res.status(200).type("text/plain").send(value);
 });
 
 app.use(requestIdMiddleware);
