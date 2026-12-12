@@ -11,7 +11,14 @@ const escapeHtml = (str = "") =>
 
 const formatInlineMarkdown = (str = "") =>
   escapeHtml(str)
-    .replace(/\*\*([^*\n]+?)\*\*/g, '<strong class="font-bold text-slate-900">$1</strong>')
+    .replace(
+      /\*\*([\s\S]+?)\*\*/g,
+      (match, inner) => {
+        // Avoid accidental cross-paragraph bolding on stray **
+        if (inner.includes("\n\n")) return match;
+        return `<strong class="font-bold text-slate-950">${inner}</strong>`;
+      }
+    )
     .replace(
       /`([^`\n]+?)`/g,
       '<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.92em] text-slate-800">$1</code>'
@@ -30,45 +37,30 @@ const katexRender = (formula, displayMode = false, fallback = "") => {
   }
 };
 
-const renderPlainWithBareLatex = (plain = "") => {
-  if (!plain) return "";
-  const autoMathRe =
-    /(\\(?:frac|sqrt|sum|int|lim|alpha|beta|gamma|delta|theta|lambda|mu|pi|omega|pm|times|cdot|leq|geq|neq|approx|infty)(?:\{[^{}]*\})*)/g;
+const BARE_LATEX_RE =
+  /(\\(?:frac|sqrt|sum|int|lim|alpha|beta|gamma|delta|theta|lambda|mu|pi|omega|pm|times|cdot|leq|geq|neq|approx|infty)(?:\{[^{}]*\})*)/g;
 
-  let last = 0;
-  let out = "";
-  let m;
+const MATH_TOKEN_RE =
+  /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$(?!\$)[\s\S]+?\$|\\\([\s\S]+?\\\))/g;
 
-  while ((m = autoMathRe.exec(plain)) !== null) {
-    if (m.index > last) {
-      out += formatInlineMarkdown(plain.slice(last, m.index));
-    }
-    out += katexRender(m[0], false, m[0]);
-    last = autoMathRe.lastIndex;
-  }
-
-  if (last < plain.length) {
-    out += formatInlineMarkdown(plain.slice(last));
-  }
-  return out;
-};
-
+/**
+ * Renders inline math + Markdown (**bold**, `code`, line breaks) cleanly.
+ * Math expressions are tokenized into private-use placeholders BEFORE Markdown parsing
+ * so bold spans like **স্টেপ 1 ($x > 0$):** or **Answer: $x = 2$** always render bold!
+ */
 const renderInlineMath = (rawText = "") => {
   if (!rawText) return "";
 
   const text = convertNaturalMathToLatex(rawText);
-  const tokenRegex =
-    /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\$(?!\$)[\s\S]+?\$|\\\([\s\S]+?\\\))/g;
-  let lastIndex = 0;
-  let html = "";
-  let match;
+  const mathTokens = [];
+  const stashMath = (html) => {
+    const idx = mathTokens.length;
+    mathTokens.push(html);
+    return `\uE000QURIXMATH${idx}\uE001`;
+  };
 
-  while ((match = tokenRegex.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      html += renderPlainWithBareLatex(text.slice(lastIndex, match.index));
-    }
-
-    const token = match[0];
+  // 1. Extract delimited LaTeX blocks ($...$, $$...$$, \(...\), \[...\])
+  let tokenized = text.replace(MATH_TOKEN_RE, (token) => {
     let displayMode = false;
     let formula = token;
 
@@ -84,15 +76,22 @@ const renderInlineMath = (rawText = "") => {
       formula = token.slice(2, -2);
     }
 
-    html += katexRender(formula, displayMode, token);
-    lastIndex = tokenRegex.lastIndex;
-  }
+    return stashMath(katexRender(formula, displayMode, token));
+  });
 
-  if (lastIndex < text.length) {
-    html += renderPlainWithBareLatex(text.slice(lastIndex));
-  }
+  // 2. Extract any remaining bare LaTeX commands (\frac{1}{2}, \sqrt{x}, etc.)
+  tokenized = tokenized.replace(BARE_LATEX_RE, (m) =>
+    stashMath(katexRender(m, false, m))
+  );
 
-  return html;
+  // 3. Escape HTML and apply Markdown (**bold**, `code`, newlines) across full text
+  const formatted = formatInlineMarkdown(tokenized);
+
+  // 4. Restore KaTeX HTML tokens
+  return formatted.replace(
+    /\uE000QURIXMATH(\d+)\uE001/g,
+    (_, idx) => mathTokens[Number(idx)] ?? ""
+  );
 };
 
 /**

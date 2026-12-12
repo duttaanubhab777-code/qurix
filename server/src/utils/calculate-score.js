@@ -2,7 +2,7 @@ import {
   SCORING_STRATEGIES,
   EVALUATION_MODES,
 } from "../constants/question.constants.js";
-import { SUBJECTIVE_TYPES } from "./question-rules.js";
+import { NUMERIC_TYPES, SUBJECTIVE_TYPES } from "./question-rules.js";
 import {
   normalizeOptionKeys,
   normalizeNumericInput,
@@ -71,7 +71,10 @@ export const scoreSingleQuestion = ({
   const answer = questionSnapshot.answerSnapshot || {};
 
   // Numerical Tolerance
-  if (strategy === SCORING_STRATEGIES.NUMERICAL_TOLERANCE) {
+  if (
+    strategy === SCORING_STRATEGIES.NUMERICAL_TOLERANCE ||
+    NUMERIC_TYPES.has(questionSnapshot.type)
+  ) {
     const userVal = normalizeNumericInput(response.numericalAnswer);
     if (userVal === null) {
       return { status: "UNANSWERED", marksAwarded: 0, maxMarks: positive };

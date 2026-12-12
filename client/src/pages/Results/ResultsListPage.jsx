@@ -124,28 +124,29 @@ export default function ResultsListPage() {
                 <p className="mt-1 text-xs text-slate-500">{formatDateIST(item.evaluatedAt)}</p>
               </div>
 
-              <div className="mt-4 flex items-end justify-between border-t border-slate-100 pt-3">
-                <div className="flex items-center gap-4">
-                  <div>
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-100 pt-3">
+                <div className="flex flex-wrap items-center gap-3.5">
+                  <div className="whitespace-nowrap">
                     <p className="text-[11px] text-slate-500">Score</p>
-                    <p className="text-base font-bold text-[#0B1A4A]">
+                    <p className="text-sm sm:text-base font-extrabold text-[#0B1A4A]">
                       {item.obtainedMarks} / {item.totalMarks}
                     </p>
                   </div>
-                  <div>
+                  <div className="whitespace-nowrap">
                     <p className="text-[11px] text-slate-500">Accuracy</p>
-                    <p className="text-base font-bold text-emerald-600">
+                    <p className="text-sm sm:text-base font-extrabold text-emerald-600">
                       {item.accuracyPercent ?? 0}%
                     </p>
                   </div>
                   {item.pointsAwarded > 0 && (
-                    <div className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700">
-                      <SparklesIcon className="h-3.5 w-3.5" />+{item.pointsAwarded} pts
+                    <div className="inline-flex items-center gap-1 rounded-lg bg-amber-50 border border-amber-200/80 px-2.5 py-1 text-xs font-bold text-amber-700 whitespace-nowrap">
+                      <SparklesIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span>+{item.pointsAwarded} pts</span>
                     </div>
                   )}
                 </div>
 
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600">
+                <span className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 whitespace-nowrap">
                   <span>View Review</span>
                   <ArrowRightIcon className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                 </span>

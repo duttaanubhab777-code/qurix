@@ -1,5 +1,6 @@
 import { Test } from "../models/test.model.js";
 import { Blueprint } from "../models/blueprint.model.js";
+import { Exam } from "../models/exam.model.js";
 import { Question } from "../models/question.model.js";
 import { Passage } from "../models/passage.model.js";
 import { TestAttempt } from "../models/attempt.model.js";
@@ -9,6 +10,7 @@ import {
   QUESTION_STATUSES,
   EVALUATION_MODES,
   SCORING_STRATEGIES,
+  LANGUAGES,
 } from "../constants/question.constants.js";
 import {
   BLUEPRINT_STATUSES,
@@ -185,7 +187,7 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
       const qFilter = {
         domain: blueprint.domain,
         status: QUESTION_STATUSES.APPROVED,
-        language: payload.language,
+        ...(payload.language && payload.language !== "ALL" ? { language: payload.language } : {}),
         type: { $in: rules.questionTypes },
       };
 
@@ -266,7 +268,7 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
         blueprint.domain === QUESTION_DOMAINS.NON_ACADEMIC
           ? TEST_KINDS.FUN_QUIZ
           : TEST_KINDS.FULL_SYLLABUS,
-      language: payload.language,
+      language: payload.language === "ALL" ? LANGUAGES.EN : payload.language,
       blueprintId: blueprint._id,
       blueprintVersion: blueprint.version,
       filters: {
@@ -293,14 +295,27 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
   const qFilter = {
     domain: payload.domain,
     status: QUESTION_STATUSES.APPROVED,
-    language: payload.language,
   };
+  if (payload.language && payload.language !== "ALL") {
+    qFilter.language = payload.language;
+  }
 
+  let selectedExam = null;
   if (payload.questionTypes?.length > 0) {
     qFilter.type = { $in: payload.questionTypes };
   }
   if (payload.domain === QUESTION_DOMAINS.ACADEMIC) {
-    if (payload.examId) qFilter["academic.examIds"] = payload.examId;
+    if (payload.examId) {
+      selectedExam = await Exam.findById(payload.examId).select("name code").lean();
+      if (selectedExam?.code) {
+        qFilter.$or = [
+          { "academic.examIds": payload.examId },
+          { "source.examCode": selectedExam.code.toUpperCase() },
+        ];
+      } else {
+        qFilter["academic.examIds"] = payload.examId;
+      }
+    }
     if (payload.subjectIds?.length > 0) qFilter.subjectId = { $in: payload.subjectIds };
     if (payload.chapterIds?.length > 0) qFilter.chapterId = { $in: payload.chapterIds };
     if (payload.topicSlugs?.length > 0) qFilter.topicSlug = { $in: payload.topicSlugs };
@@ -348,11 +363,16 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
       payload.title ||
       (payload.domain === QUESTION_DOMAINS.NON_ACADEMIC
         ? `Fun Quiz: ${payload.categorySlug}`
-        : `Custom Practice Test (${questionSnapshots.length} Qs)`),
+        : selectedExam?.name
+          ? `${selectedExam.name} Practice (${questionSnapshots.length} Qs)`
+          : `Custom Practice Test (${questionSnapshots.length} Qs)`),
     domain: payload.domain,
     creationMode: TEST_CREATION_MODES.AUTO,
     testKind: payload.testKind,
-    language: payload.language,
+    language:
+      payload.language === "ALL"
+        ? picked[0]?.language || LANGUAGES.EN
+        : payload.language,
     filters: {
       examId: payload.examId || null,
       subjectIds: payload.subjectIds || [],

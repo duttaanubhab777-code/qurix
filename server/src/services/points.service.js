@@ -5,6 +5,8 @@ import { POINT_REASONS } from "../constants/status.constants.js";
 import { logger } from "../config/logger.js";
 
 const FUN_QUIZ_DAILY_CAP = 100;
+const POINTS_PER_CORRECT = 2;
+const STREAK_MILESTONE_INTERVAL = 7;
 
 const getISTDateKey = (date = new Date()) =>
   new Intl.DateTimeFormat("en-CA", {
@@ -51,7 +53,10 @@ const createTransactionIdempotent = async (txDoc) => {
 
 /**
  * প্রথম অ্যাটেম্পটে ও প্রোক্টরিং ডিসকোয়ালিফাই না হলে পয়েন্ট ও ডেইলি স্ট্রিক যোগ করে।
- * Non-Academic (Fun Quiz)-এ দৈনিক 100 পয়েন্ট ক্যাপ প্রযোজ্য।
+ * - প্রতিটি সঠিক উত্তরের জন্য +2 পয়েন্ট (কোনো ফ্রি বেস পয়েন্ট নেই; ০ ঠিক করলে ০ পয়েন্ট)
+ * - অন্তত ১টি সঠিক উত্তর দিলে তবেই ডেইলি স্ট্রিক কাউন্ট হবে
+ * - টানা ৭ দিনের গুণিতক স্ট্রিকে বোনাস: 7 দিন -> +7, 14 দিন -> +14, 21 দিন -> +21 ...
+ * - Non-Academic (Fun Quiz)-এ দৈনিক 100 পয়েন্ট ক্যাপ প্রযোজ্য।
  */
 export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc }) => {
   // ফিক্সড রুল: শুধু প্রথম অ্যাটেম্পটেই পয়েন্ট; রি-অ্যাটেম্পটে প্র্যাকটিস হবে কিন্তু পয়েন্ট নয়
@@ -64,19 +69,17 @@ export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc }) => {
     return { pointsAwarded: 0, reason: "PROCTORING_DISQUALIFIED" };
   }
 
+  const correctCount = Math.max(0, Number(resultDoc.correctCount || 0));
+
+  // কোনো উত্তরই সঠিক না হলে 0 পয়েন্ট এবং স্ট্রিকও কাউন্ট হবে না
+  if (correctCount === 0) {
+    return { pointsAwarded: 0, reason: "NO_CORRECT_ANSWERS" };
+  }
+
   const domain = resultDoc.domain;
   const isAcademic = domain === QUESTION_DOMAINS.ACADEMIC;
 
-  let basePoints = isAcademic ? 20 : 10;
-  let correctPoints = (resultDoc.correctCount || 0) * (isAcademic ? 2 : 1);
-  let accuracyPoints =
-    (resultDoc.accuracyPercent || 0) >= 80 && (resultDoc.correctCount || 0) >= 3
-      ? isAcademic
-        ? 15
-        : 5
-      : 0;
-
-  let totalCandidate = basePoints + correctPoints + accuracyPoints;
+  let totalCandidate = correctCount * POINTS_PER_CORRECT;
 
   if (!isAcademic) {
     const usedToday = await getNonAcademicDailyPointsUsed(userId);
@@ -97,11 +100,11 @@ export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc }) => {
       refType: "TestAttempt",
       refId: attemptDoc._id,
       idempotencyKey: `attempt:${attemptDoc._id.toString()}:completion`,
-      note: `Completed ${domain} attempt (${resultDoc.correctCount} correct, ${resultDoc.accuracyPercent}% accuracy)`,
+      note: `${correctCount} correct answer${correctCount === 1 ? "" : "s"} (+${POINTS_PER_CORRECT} each)`,
     });
   }
 
-  // ডেইলি স্ট্রিক আপডেট ও স্ট্রিক বোনাস (দিনে একবার)
+  // ডেইলি স্ট্রিক আপডেট ও ৭-দিনের মাইলস্টোন বোনাস (7d -> +7, 14d -> +14, 21d -> +21...)
   const user = await User.findById(userId);
   if (!user) return { pointsAwarded: awarded };
 
@@ -117,17 +120,20 @@ export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc }) => {
 
   if (lastActivityKey !== todayKey) {
     nextStreak = lastActivityKey === yesterdayKey ? nextStreak + 1 : 1;
-    streakAwarded = await createTransactionIdempotent({
-      userId,
-      domain,
-      amount: 10,
-      reason: POINT_REASONS.DAILY_STREAK,
-      refType: "TestAttempt",
-      refId: attemptDoc._id,
-      idempotencyKey: `streak:${userId.toString()}:${todayKey}`,
-      note: `Daily study streak day ${nextStreak}`,
-    });
-    awarded += streakAwarded;
+
+    if (nextStreak > 0 && nextStreak % STREAK_MILESTONE_INTERVAL === 0) {
+      streakAwarded = await createTransactionIdempotent({
+        userId,
+        domain,
+        amount: nextStreak,
+        reason: POINT_REASONS.DAILY_STREAK,
+        refType: "TestAttempt",
+        refId: attemptDoc._id,
+        idempotencyKey: `streak-milestone:${userId.toString()}:${nextStreak}:${todayKey}`,
+        note: `${nextStreak}-day study streak milestone bonus (+${nextStreak} pts)`,
+      });
+      awarded += streakAwarded;
+    }
   }
 
   if (awarded > 0 || lastActivityKey !== todayKey) {
@@ -159,5 +165,5 @@ export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc }) => {
     }
   }
 
-  return { pointsAwarded: awarded };
+  return { pointsAwarded: awarded, streak: nextStreak, streakBonusAwarded: streakAwarded };
 };

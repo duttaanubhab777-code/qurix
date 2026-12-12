@@ -29,7 +29,7 @@ export const generateAutoTestSchema = z.object({
       blueprintId: objectIdSchema.optional(),
       domain: z.enum(QUESTION_DOMAIN_VALUES).optional().default(QUESTION_DOMAINS.ACADEMIC),
       testKind: z.enum(TEST_KIND_VALUES).optional().default(TEST_KINDS.CHAPTER_WISE),
-      language: z.enum(LANGUAGE_VALUES).optional().default(LANGUAGES.EN),
+      language: z.enum([...LANGUAGE_VALUES, "ALL"]).optional().default(LANGUAGES.EN),
 
       // কাস্টম প্র্যাকটিস/মক টেস্ট ফিল্টার (blueprintId না থাকলে)
       examId: objectIdSchema.optional(),

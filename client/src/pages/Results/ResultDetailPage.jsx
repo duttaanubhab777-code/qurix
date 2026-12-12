@@ -239,7 +239,7 @@ export default function ResultDetailPage() {
                 </div>
               </div>
 
-              <div className="mt-3 text-sm leading-relaxed text-slate-900">
+              <div className="mt-3 text-[15px] sm:text-base font-semibold leading-relaxed text-slate-950">
                 <MathText text={item.content?.text || ""} />
               </div>
               {item.content?.assets?.length > 0 && (
@@ -361,7 +361,7 @@ export default function ResultDetailPage() {
                     </div>
                   )}
                   {solution.content?.text && (
-                    <div className="mt-1.5 text-sm leading-relaxed text-slate-700">
+                    <div className="mt-2 text-[14px] leading-7 text-slate-800">
                       <MathText text={solution.content.text} />
                     </div>
                   )}
