@@ -1959,7 +1959,7 @@ export default function AdminPage() {
           subjects={subjects}
           exams={exams}
           onNotice={(type, text) => setNotice({ type, text })}
-          onCatalogueChanged={() => loadCatalogue()}
+          onCatalogueChanged={() => { loadCatalogue(); if (subjectId) loadChapters(subjectId); }}
           onImported={() => {}}
         />
       )}

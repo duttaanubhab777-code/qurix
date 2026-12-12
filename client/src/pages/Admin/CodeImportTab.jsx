@@ -320,6 +320,7 @@ export default function CodeImportTab({
       if (autoCreateSyllabus) {
         try {
           await catalogueApi.addChapterTopic(chapterId, { title: topicTitle.trim(), slug });
+          syllabusModified = true;
         } catch {
           // Topic may already exist on chapter — non-blocking
         }

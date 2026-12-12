@@ -131,6 +131,54 @@ export const dataUrlToFile = (dataUrl, filename = "qurix-diagram.png") => {
 /**
  * Normalizes a single question item from a Qurix Code Pack into a previewable & uploadable record.
  */
+const VALID_NATURES = new Set([
+  "CONCEPTUAL",
+  "FORMULA_BASED",
+  "NUMERICAL_HEAVY",
+  "MEMORY_BASED",
+  "MULTI_CONCEPT",
+]);
+
+const NATURE_ALIASES = {
+  APPLICATION: "CONCEPTUAL",
+  APPLIED: "CONCEPTUAL",
+  THEORY: "CONCEPTUAL",
+  THEORETICAL: "CONCEPTUAL",
+  FORMULA: "FORMULA_BASED",
+  CALCULATION: "NUMERICAL_HEAVY",
+  NUMERICAL: "NUMERICAL_HEAVY",
+  MEMORY: "MEMORY_BASED",
+  FACTUAL: "MEMORY_BASED",
+  MIXED: "MULTI_CONCEPT",
+  ADVANCED: "MULTI_CONCEPT",
+  CHALLENGER: "MULTI_CONCEPT",
+};
+
+const normalizeNature = (val) => {
+  if (!val) return "";
+  const up = String(val).trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if (VALID_NATURES.has(up)) return up;
+  return NATURE_ALIASES[up] || "";
+};
+
+const formatMatchTableMarkdown = (mt) => {
+  if (!mt || !Array.isArray(mt.rows) || mt.rows.length === 0) return "";
+  const headers =
+    Array.isArray(mt.headers) && mt.headers.length >= 2
+      ? mt.headers.map((h) => String(h || "").trim() || "Column")
+      : ["Column - I", "Column - II"];
+  const sep = headers.map(() => "---");
+  const lines = [
+    `| ${headers.join(" | ")} |`,
+    `| ${sep.join(" | ")} |`,
+    ...mt.rows.map((row) => {
+      const cells = Array.isArray(row) ? row : [row?.left || "", row?.right || ""];
+      return `| ${headers.map((_, idx) => String(cells[idx] ?? "").trim()).join(" | ")} |`;
+    }),
+  ];
+  return lines.join("\n");
+};
+
 const normalizeMediaSpec = (item = {}, prefix = "") => {
   const svg = item[`${prefix}Svg`] || item[`${prefix}diagramSvg`] || (prefix === "" ? item.diagramSvg : "") || "";
   const base64 = item[`${prefix}Base64`] || item[`${prefix}diagramBase64`] || (prefix === "" ? item.diagramBase64 : "") || "";
@@ -193,12 +241,14 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
 
     const language = String(raw.language || defaults.language || "EN").trim().toUpperCase();
     const difficulty = String(raw.difficulty || defaults.difficulty || "MEDIUM").trim().toUpperCase();
-    const nature = String(raw.nature || defaults.nature || "").trim().toUpperCase();
+    const nature = normalizeNature(raw.nature || defaults.nature || "");
     const status = String(raw.status || defaults.status || "APPROVED").trim().toUpperCase();
 
     // Preview-only numbering (never saved to DB text!)
     const ref = raw.ref || raw.qNo || raw.number || `Q${idx + 1}`;
-    const text = stripLeadingQuestionNumber(raw.text || raw.question || raw.stem || "");
+    const baseText = stripLeadingQuestionNumber(raw.text || raw.question || raw.stem || "");
+    const matchTableMd = formatMatchTableMarkdown(raw.matchTable || raw.columnMatch);
+    const text = matchTableMd ? `${baseText}${baseText ? "\n\n" : ""}${matchTableMd}` : baseText;
 
     const subjectName = String(raw.subject || defaults.subject || "").trim();
     const matchedSubject = findSubject(subjectName);
