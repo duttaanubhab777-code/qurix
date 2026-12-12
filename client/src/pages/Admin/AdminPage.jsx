@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext.jsx";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { questionApi } from "../../services/question.api.js";
 import { testApi } from "../../services/test.api.js";
@@ -25,6 +27,10 @@ import {
   ImageIcon,
   SparklesIcon,
   CloseIcon,
+  LockIcon,
+  UnlockIcon,
+  EditIcon,
+  SlidersIcon,
 } from "../../components/ui/Icons.jsx";
 import { SectionCard, Chip, Collapsible, inputCls, labelCls } from "./StudioParts.jsx";
 import SyllabusSection from "./SyllabusSection.jsx";
@@ -34,6 +40,7 @@ import BulkImportTab from "./BulkImportTab.jsx";
 import ReviewQueueTab from "./ReviewQueueTab.jsx";
 import GradingTab from "./GradingTab.jsx";
 import CatalogueModals from "./CatalogueModals.jsx";
+import AdminManageTab from "./AdminManageTab.jsx";
 import {
   EXAM_PROFILES,
   PROFILE_BY_ID,
@@ -78,12 +85,23 @@ const LATEX_SNIPPETS = [
   { label: "Σ", code: " $\\sum_{i=1}^{n}$ " },
 ];
 
-const TABS = [
+const LOCK_STORAGE_KEY = "qurix_studio_syllabus_lock_v1";
+
+const BASE_TABS = [
   { key: "create", label: "Create", icon: PlusIcon },
   { key: "ocr", label: "Bulk Import", icon: LayersIcon },
   { key: "review", label: "Review", icon: CheckCircleIcon },
   { key: "grading", label: "Grading", icon: ClipboardCheckIcon },
 ];
+
+const readSavedLock = () => {
+  try {
+    const raw = localStorage.getItem(LOCK_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
 
 const strategyFor = (type) => {
   if (NUMERIC_TYPES.has(type)) return "NUMERICAL_TOLERANCE";
@@ -95,7 +113,22 @@ const strategyFor = (type) => {
 const SYLLABUS_ERROR_RE = /^(Select a|Pick or type)/;
 
 export default function AdminPage() {
+  const { user, isAdmin } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const savedLock = useMemo(() => readSavedLock(), []);
+
   const [tab, setTab] = useState("create");
+  const [syllabusLocked, setSyllabusLocked] = useState(() => Boolean(savedLock?.locked));
+  const [editingQuestionId, setEditingQuestionId] = useState("");
+  const [loadingEdit, setLoadingEdit] = useState(false);
+
+  const visibleTabs = useMemo(
+    () =>
+      isAdmin
+        ? [...BASE_TABS, { key: "manage", label: "Manage", icon: SlidersIcon }]
+        : BASE_TABS,
+    [isAdmin]
+  );
   const [notice, setNotice] = useState({ type: "", text: "" });
   const [seedingSyllabus, setSeedingSyllabus] = useState(false);
 
@@ -109,18 +142,18 @@ export default function AdminPage() {
   const chapterRequestRef = useRef(0);
 
   // ---------- Exam profile ----------
-  const [profileId, setProfileId] = useState("JEE_MAIN");
+  const [profileId, setProfileId] = useState(() => (savedLock?.profileId && PROFILE_BY_ID[savedLock.profileId] ? savedLock.profileId : "JEE_MAIN"));
   const profile = PROFILE_BY_ID[profileId];
   const domain = profile.domain;
 
   // ---------- Question form ----------
-  const [subjectId, setSubjectId] = useState("");
-  const [chapterId, setChapterId] = useState("");
-  const [topicSlug, setTopicSlug] = useState("");
+  const [subjectId, setSubjectId] = useState(() => savedLock?.subjectId || "");
+  const [chapterId, setChapterId] = useState(() => savedLock?.chapterId || "");
+  const [topicSlug, setTopicSlug] = useState(() => savedLock?.topicSlug || "");
   const [classLevels, setClassLevels] = useState(["11", "12"]);
   const [selectedExamIds, setSelectedExamIds] = useState([]);
   const [term, setTerm] = useState("");
-  const [categorySlug, setCategorySlug] = useState("pop-culture-fun");
+  const [categorySlug, setCategorySlug] = useState(() => savedLock?.categorySlug || "pop-culture-fun");
 
   const [type, setType] = useState("SINGLE_CORRECT");
   const [difficulty, setDifficulty] = useState("MEDIUM");
@@ -277,6 +310,178 @@ export default function AdminPage() {
     setSelectedExamIds(matchExamIds(exams, profile));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exams]);
+
+  const activeSubject = useMemo(
+    () => subjects.find((s) => s._id === subjectId) || null,
+    [subjects, subjectId]
+  );
+
+  // Persist lock state in localStorage
+  useEffect(() => {
+    try {
+      if (syllabusLocked) {
+        localStorage.setItem(
+          LOCK_STORAGE_KEY,
+          JSON.stringify({
+            locked: true,
+            profileId,
+            subjectId,
+            chapterId,
+            topicSlug,
+            categorySlug,
+          })
+        );
+      } else {
+        localStorage.removeItem(LOCK_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [syllabusLocked, profileId, subjectId, chapterId, topicSlug, categorySlug]);
+
+  const canLockSyllabus =
+    domain === "NON_ACADEMIC" ? Boolean(categorySlug) : Boolean(subjectId && chapterId);
+
+  const toggleSyllabusLock = () => {
+    if (!syllabusLocked && !canLockSyllabus) {
+      setNotice({
+        type: "error",
+        text:
+          domain === "ACADEMIC"
+            ? "Select Subject and Chapter first before locking."
+            : "Choose a quiz category first before locking.",
+      });
+      return;
+    }
+    setSyllabusLocked((prev) => {
+      const next = !prev;
+      setNotice({
+        type: "success",
+        text: next
+          ? "Exam & syllabus locked — just type questions non-stop!"
+          : "Syllabus unlocked — you can change exam, subject, or chapter.",
+      });
+      return next;
+    });
+  };
+
+  // Load existing question into Studio for editing
+  const loadQuestionForEdit = useCallback(
+    async (questionId) => {
+      if (!questionId) return;
+      setLoadingEdit(true);
+      setTab("create");
+      try {
+        const res = await questionApi.getById(questionId, { includeAnswer: true });
+        const q = res?.data?.question;
+        if (!q) throw new Error("Question not found");
+
+        setEditingQuestionId(q._id);
+        setSyllabusLocked(false);
+
+        if (q.domain === "NON_ACADEMIC") {
+          setProfileId("FUN_QUIZ");
+          setCategorySlug(q.categorySlug || "pop-culture-fun");
+        } else {
+          const sid = q.subjectId?._id || q.subjectId || "";
+          const cid = q.chapterId?._id || q.chapterId || "";
+          setSubjectId(sid);
+          setChapterId(cid);
+          setTopicSlug(q.topicSlug || "");
+          setClassLevels(q.academic?.classLevels?.length ? q.academic.classLevels : ["11", "12"]);
+          setTerm(q.academic?.term || "");
+          const eIds = (q.academic?.examIds || []).map((e) => e?._id || e);
+          if (eIds.length) setSelectedExamIds(eIds);
+        }
+
+        setType(q.type || "SINGLE_CORRECT");
+        setDifficulty(q.difficulty || "MEDIUM");
+        setNature(q.nature || "");
+        setLanguage(q.language || "EN");
+        setStatus(q.status || "APPROVED");
+        setEstimatedTimeSec(q.estimatedTimeSec || 120);
+        setTagsInput((q.tags || []).join(", "));
+
+        setStemText(q.content?.text || "");
+        setQuestionAssets(q.content?.assets || []);
+
+        if (q.options?.length > 0) {
+          setOptions(
+            q.options.map((o) => ({
+              key: o.key,
+              text: o.content?.text || "",
+              assets: o.content?.assets || [],
+            }))
+          );
+        } else {
+          setOptions(createInitialOptions());
+        }
+
+        setCorrectOptions(q.answer?.correctOptions || []);
+        setNumericValue(
+          q.answer?.numericalValue !== null && q.answer?.numericalValue !== undefined
+            ? String(q.answer.numericalValue)
+            : ""
+        );
+        setTolerance(
+          q.answer?.tolerance !== null && q.answer?.tolerance !== undefined
+            ? String(q.answer.tolerance)
+            : ""
+        );
+        setRangeMin(
+          q.answer?.rangeMin !== null && q.answer?.rangeMin !== undefined
+            ? String(q.answer.rangeMin)
+            : ""
+        );
+        setRangeMax(
+          q.answer?.rangeMax !== null && q.answer?.rangeMax !== undefined
+            ? String(q.answer.rangeMax)
+            : ""
+        );
+        setUnit(q.answer?.unit || "");
+        setAllowDecimal(Boolean(q.numericConfig?.allowDecimal));
+        setDecimalPlaces(q.numericConfig?.decimalPlaces ?? 2);
+        setAllowNegative(q.numericConfig?.allowNegative ?? true);
+        setSubjectiveAnswer(q.answer?.modelAnswerText || "");
+
+        setScoringStrategy(q.marks?.strategy || strategyFor(q.type));
+        setPositiveMarks(q.marks?.positive ?? 4);
+        setNegativeMarks(q.marks?.negative ?? 0);
+        setPartialMarks(q.marks?.partial ?? 0);
+
+        setIsPyq(Boolean(q.source?.isPyq));
+        setPyqExamCode(q.source?.examCode || "JEE_MAIN");
+        setPyqYear(q.source?.year || new Date().getFullYear());
+        setPyqShift(q.source?.shift || "");
+        setPyqReference(q.source?.reference || "");
+
+        setSolutionHint(q.solution?.hint || "");
+        setSolutionText(q.solution?.content?.text || "");
+        setSolutionAssets(q.solution?.content?.assets || []);
+
+        setNotice({ type: "success", text: "Question loaded — edit and press Update Question." });
+      } catch (err) {
+        setNotice({ type: "error", text: getErrorMessage(err, "Could not load question for editing") });
+      } finally {
+        setLoadingEdit(false);
+      }
+    },
+    []
+  );
+
+  const editParam = searchParams.get("edit");
+  useEffect(() => {
+    if (editParam) {
+      loadQuestionForEdit(editParam);
+      setSearchParams({}, { replace: true });
+    }
+  }, [editParam, loadQuestionForEdit, setSearchParams]);
+
+  const cancelEditing = () => {
+    setEditingQuestionId("");
+    resetAfterSave();
+    setNotice({ type: "success", text: "Exited edit mode — ready to create a new question." });
+  };
 
   const activeChapter = useMemo(
     () => chapters.find((c) => c._id === chapterId) || null,
@@ -654,7 +859,7 @@ export default function AdminPage() {
   const debouncedDupKey = useDebounce(dupKey, 1000);
 
   useEffect(() => {
-    if (tab !== "create") return undefined;
+    if (tab !== "create" || editingQuestionId) return undefined;
     const hasBody = stemText.trim().length >= 15 || questionAssets.length > 0;
     if (!hasBody) {
       setDupStatus(null);
@@ -832,9 +1037,22 @@ export default function AdminPage() {
     setSubmitting(true);
     setDuplicatePopup(false);
     try {
-      const res = await questionApi.create(buildQuestionPayload(form, { allowDuplicate }));
-      setSavedPopup({ status: res?.data?.question?.status || status });
-      resetAfterSave();
+      if (editingQuestionId) {
+        const res = await questionApi.update(
+          editingQuestionId,
+          buildQuestionPayload(form, { allowDuplicate: true })
+        );
+        setEditingQuestionId("");
+        setSavedPopup({
+          status: res?.data?.question?.status || status,
+          updated: true,
+        });
+        resetAfterSave();
+      } else {
+        const res = await questionApi.create(buildQuestionPayload(form, { allowDuplicate }));
+        setSavedPopup({ status: res?.data?.question?.status || status, updated: false });
+        resetAfterSave();
+      }
     } catch (err) {
       const message = getErrorMessage(err, "Could not save question");
       if (err?.response?.status === 409 && /duplicate/i.test(message)) {
@@ -935,6 +1153,32 @@ export default function AdminPage() {
       return next;
     });
 
+  const updateOcrCandidate = (index, updatedCand) => {
+    setOcrResult((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        candidates: (prev.candidates || []).map((c) =>
+          c.index === index ? { ...c, ...updatedCand, index } : c
+        ),
+      };
+    });
+    setNotice({ type: "success", text: `Updated question #${index}.` });
+  };
+
+  const removeOcrCandidate = (index) => {
+    setOcrResult((prev) => {
+      if (!prev) return prev;
+      const next = (prev.candidates || []).filter((c) => c.index !== index);
+      return { ...prev, candidateCount: next.length, candidates: next };
+    });
+    setSelectedCands((prev) => {
+      const next = new Set(prev);
+      next.delete(index);
+      return next;
+    });
+  };
+
   const loadCandidateIntoStudio = (cand) => {
     applyFormPatch(candidateToFormPatch(cand));
     const preset = scoringForType(cand.type);
@@ -1005,7 +1249,7 @@ export default function AdminPage() {
     (statusFilter = reviewFilter) => {
       setReviewLoading(true);
       questionApi
-        .list({ status: statusFilter, limit: 30 })
+        .list({ status: statusFilter, limit: 30, includeAnswer: true })
         .then((res) => setReviewList(res?.data?.questions || []))
         .catch((err) => setNotice({ type: "error", text: getErrorMessage(err) }))
         .finally(() => setReviewLoading(false));
@@ -1041,6 +1285,19 @@ export default function AdminPage() {
       });
     } catch (err) {
       setNotice({ type: "error", text: getErrorMessage(err, "Review update failed") });
+    } finally {
+      setReviewBusyId("");
+    }
+  };
+
+  const handleDeleteReviewQuestion = async (questionId) => {
+    setReviewBusyId(`${questionId}:DELETE`);
+    try {
+      await questionApi.remove(questionId);
+      setReviewList((prev) => prev.filter((q) => q._id !== questionId));
+      setNotice({ type: "success", text: "Question deleted permanently." });
+    } catch (err) {
+      setNotice({ type: "error", text: getErrorMessage(err, "Could not delete question") });
     } finally {
       setReviewBusyId("");
     }
@@ -1088,6 +1345,41 @@ export default function AdminPage() {
   // =====================================================================
   // Shared render blocks
   // =====================================================================
+  const activeTopicTitle =
+    (activeChapter?.topics || []).find((t) => t.slug === topicSlug)?.title || "";
+
+  const lockedBarElement =
+    syllabusLocked && canLockSyllabus ? (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-emerald-200 bg-gradient-to-r from-emerald-50/90 via-white to-blue-50/70 px-4 py-3 shadow-xs sm:px-5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+            <LockIcon className="h-4 w-4" />
+          </span>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-[#0B1A4A] sm:text-sm">
+              <span className="rounded-full bg-[#0B1A4A] px-2.5 py-0.5 text-[11px] text-white">
+                {profile.label}
+              </span>
+              {domain === "ACADEMIC" ? (
+                <span className="truncate">
+                  {activeSubject?.name || "Subject"} → {activeChapter?.title || "Chapter"}
+                  {activeTopicTitle ? ` • ${activeTopicTitle}` : ""}
+                </span>
+              ) : (
+                <span className="truncate">Category: {categorySlug}</span>
+              )}
+            </div>
+            <p className="text-[11px] font-medium text-emerald-800">
+              Syllabus locked — every question you add goes straight here.
+            </p>
+          </div>
+        </div>
+        <Button size="xs" variant="outline" icon={UnlockIcon} onClick={toggleSyllabusLock}>
+          Unlock / Change
+        </Button>
+      </div>
+    ) : null;
+
   const profilePickerElement = (
     <section className="rounded-3xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5">
       <div className="mb-3">
@@ -1196,7 +1488,7 @@ export default function AdminPage() {
       {/* Tabs */}
       <div className="no-scrollbar -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
         <div className="inline-flex min-w-full gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs sm:min-w-0">
-          {TABS.map((t) => {
+          {visibleTabs.map((t) => {
             const Icon = t.icon;
             const active = tab === t.key;
             return (
@@ -1229,7 +1521,26 @@ export default function AdminPage() {
           }}
           className="space-y-4"
         >
-          {profilePickerElement}
+          {loadingEdit && (
+            <div className="flex items-center justify-center gap-2 rounded-2xl border border-blue-200 bg-blue-50 py-3 text-sm font-bold text-blue-800">
+              <Spinner className="h-4 w-4 text-blue-600" />
+              <span>Loading question into Studio...</span>
+            </div>
+          )}
+
+          {editingQuestionId && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-900">
+              <div className="flex items-center gap-2 font-bold">
+                <EditIcon className="h-4 w-4 text-blue-600" />
+                <span>Editing existing question</span>
+              </div>
+              <Button size="xs" variant="outline" onClick={cancelEditing}>
+                Cancel Edit
+              </Button>
+            </div>
+          )}
+
+          {lockedBarElement || profilePickerElement}
 
           {/* Smart Paste */}
           <Collapsible
@@ -1313,18 +1624,31 @@ export default function AdminPage() {
             )}
           </Collapsible>
 
-          {/* Step 1: Syllabus */}
-          <SectionCard
-            step={1}
-            title={domain === "ACADEMIC" ? "Where does it belong?" : "Pick a category"}
-            subtitle={
-              domain === "ACADEMIC"
-                ? "Subject → Chapter → Topic"
-                : "Non-academic questions are grouped cleanly by category"
-            }
-          >
-            {syllabusPickerElement}
-          </SectionCard>
+          {/* Step 1: Syllabus (hidden into compact locked bar when locked) */}
+          {!lockedBarElement && (
+            <SectionCard
+              step={1}
+              title={domain === "ACADEMIC" ? "Where does it belong?" : "Pick a category"}
+              subtitle={
+                domain === "ACADEMIC"
+                  ? "Subject → Chapter → Topic"
+                  : "Non-academic questions are grouped cleanly by category"
+              }
+              right={
+                <Button
+                  size="xs"
+                  variant={canLockSyllabus ? "soft" : "outline"}
+                  icon={LockIcon}
+                  disabled={!canLockSyllabus}
+                  onClick={toggleSyllabusLock}
+                >
+                  Lock Subject
+                </Button>
+              }
+            >
+              {syllabusPickerElement}
+            </SectionCard>
+          )}
 
           {/* Step 2: Question */}
           <SectionCard
@@ -1589,10 +1913,10 @@ export default function AdminPage() {
                 size="lg"
                 icon={PlusIcon}
                 loading={submitting}
-                loadingText="Saving question..."
+                loadingText={editingQuestionId ? "Updating question..." : "Saving question..."}
                 className="w-full sm:w-auto sm:min-w-[190px]"
               >
-                Save Question
+                {editingQuestionId ? "Update Question" : "Save Question"}
               </Button>
             </div>
           </div>
@@ -1604,6 +1928,7 @@ export default function AdminPage() {
         <BulkImportTab
           profilePicker={profilePickerElement}
           syllabusPicker={syllabusPickerElement}
+          lockedBar={lockedBarElement}
           domain={domain}
           ocrLang={ocrLang}
           setOcrLang={setOcrLang}
@@ -1616,6 +1941,8 @@ export default function AdminPage() {
           candidateChecks={candidateChecks}
           toggleCandidate={toggleCandidate}
           loadCandidateIntoStudio={loadCandidateIntoStudio}
+          onUpdateCandidate={updateOcrCandidate}
+          onRemoveCandidate={removeOcrCandidate}
           bulk={bulk}
           saveSelectedCandidates={saveSelectedCandidates}
         />
@@ -1629,8 +1956,11 @@ export default function AdminPage() {
           reviewFilter={reviewFilter}
           setReviewFilter={setReviewFilter}
           reviewBusyId={reviewBusyId}
+          isAdmin={isAdmin}
           onRefresh={() => loadReviewQueue(reviewFilter)}
           onReviewDecision={handleReviewDecision}
+          onEditQuestion={loadQuestionForEdit}
+          onDeleteQuestion={handleDeleteReviewQuestion}
         />
       )}
 
@@ -1647,6 +1977,17 @@ export default function AdminPage() {
           gradingOpening={gradingOpening}
           onOpenGradingDetail={openGradingDetail}
           onSubmitManualGrades={submitManualGrades}
+        />
+      )}
+
+
+      {/* ============================ TAB 5: MANAGE (ADMIN POWER SUITE) ============================ */}
+      {tab === "manage" && isAdmin && (
+        <AdminManageTab
+          currentUserId={user?.id}
+          subjects={subjects}
+          onReloadCatalogue={loadCatalogue}
+          onNotice={setNotice}
         />
       )}
 
@@ -1698,7 +2039,7 @@ export default function AdminPage() {
       <Modal
         open={Boolean(savedPopup)}
         onClose={() => setSavedPopup(null)}
-        title="Question saved!"
+        title={savedPopup?.updated ? "Question updated!" : "Question saved!"}
         subtitle={`Status: ${savedPopup?.status || ""}`}
         icon={CheckCircleIcon}
         tone="green"

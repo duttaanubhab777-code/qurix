@@ -20,8 +20,8 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z
     .string()
     .min(16, "JWT_REFRESH_SECRET must be at least 16 chars"),
-  JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
-  JWT_REFRESH_EXPIRES_IN: z.string().default("7d"),
+  JWT_ACCESS_EXPIRES_IN: z.string().default("2h"),
+  JWT_REFRESH_EXPIRES_IN: z.string().default("30d"),
 
   EMAIL_SENDER_OTP_KEY: z.string().default(""),
   EMAIL_SENDER_OTP_BASE: z

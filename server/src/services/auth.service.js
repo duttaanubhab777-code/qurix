@@ -41,7 +41,7 @@ const createSessionAndTokens = async (user, { platform = "WEB", ip = "", userAge
     platform,
     ipAddress: ip,
     userAgent,
-    expiresAt: getRefreshExpiryDate(7),
+    expiresAt: getRefreshExpiryDate(30),
   });
 
   return { accessToken, refreshToken };
@@ -59,22 +59,16 @@ export const registerUser = async (data, meta) => {
     throw ApiError.conflict("Username is already taken");
   }
 
-  // .env-এর ADMIN_EMAILS-এ থাকলে অটোমেটিক ADMIN রোল পাবে
   const assignedRole = isAdminEmail(data.email) ? ROLES.ADMIN : ROLES.STUDENT;
 
-  /*
-   * TODO (OTP Phase — Frontend রেডি হলে এখানে Zero-Proxy Hosted OTP চালু হবে):
-   * 1. PendingAuth-এ ডেটা সেভ করে HMAC-SHA256 সাইনড verifyUrl রিটার্ন করব
-   * 2. GET /api/v1/auth/otp-callback-এ সিগনেচার যাচাই করে User.create() করব
-   */
   const user = await User.create({
     fullName: data.fullName,
     username: data.username,
     email: data.email,
     phone: data.phone ?? null,
-    passwordHash: data.password, // pre-save hook bcrypt হ্যাশ করবে
+    passwordHash: data.password,
     role: assignedRole,
-    isEmailVerified: false, // OTP অন হলে callback থেকে true হবে
+    isEmailVerified: false,
     classLevels: data.classLevels || [],
   });
 
@@ -99,7 +93,6 @@ export const loginUser = async ({ identifier, password, platform = "WEB" }, meta
     throw ApiError.unauthorized("Invalid credentials");
   }
 
-  // .env-এর সাথে DB-র ADMIN রোল সিঙ্ক রাখবে (সিস্টেম ইমেইল ছাড়া কেউ admin হবে না)
   const expectedRole = isAdminEmail(user.email)
     ? ROLES.ADMIN
     : user.role === ROLES.ADMIN
@@ -111,7 +104,6 @@ export const loginUser = async ({ identifier, password, platform = "WEB" }, meta
     await user.save();
   }
 
-  // শেষ ২০টি লগইন IP ও IST সময় সেভ হবে
   await User.updateOne(
     { _id: user._id },
     {
@@ -134,46 +126,98 @@ export const loginUser = async ({ identifier, password, platform = "WEB" }, meta
   return { user: formatUserResponse(user), ...tokens };
 };
 
-export const refreshSession = async (rawRefreshToken, meta) => {
-  if (!rawRefreshToken) {
+/**
+ * Refresh session safely without multi-tab / mobile retry rotation races.
+ * Accepts a single token or an ordered array of candidate tokens (body first, cookie fallback).
+ */
+export const refreshSession = async (rawTokenInput, meta) => {
+  const candidates = [
+    ...new Set(
+      (Array.isArray(rawTokenInput) ? rawTokenInput : [rawTokenInput])
+        .map((t) => (typeof t === "string" ? t.trim() : ""))
+        .filter(Boolean)
+    ),
+  ];
+
+  if (candidates.length === 0) {
     throw ApiError.unauthorized("Refresh token is missing");
   }
 
-  const decoded = jwt.verify(rawRefreshToken, env.JWT_REFRESH_SECRET);
-  const tokenHash = hashToken(rawRefreshToken);
+  let matchedSession = null;
+  let matchedToken = null;
+  let matchedDecoded = null;
 
-  const session = await AuthSession.findOne({
-    refreshTokenHash: tokenHash,
-    userId: decoded.sub,
-    isRevoked: false,
-    expiresAt: { $gt: new Date() },
-  });
+  for (const candidate of candidates) {
+    let decoded;
+    try {
+      decoded = jwt.verify(candidate, env.JWT_REFRESH_SECRET);
+    } catch {
+      continue;
+    }
 
-  if (!session) {
+    const session = await AuthSession.findOne({
+      refreshTokenHash: hashToken(candidate),
+      userId: decoded.sub,
+      isRevoked: false,
+      expiresAt: { $gt: new Date() },
+    });
+
+    if (session) {
+      matchedSession = session;
+      matchedToken = candidate;
+      matchedDecoded = decoded;
+      break;
+    }
+  }
+
+  if (!matchedSession || !matchedDecoded) {
     throw ApiError.unauthorized("Session expired or revoked");
   }
 
-  const user = await User.findById(decoded.sub);
+  const user = await User.findById(matchedDecoded.sub);
   if (!user || user.status !== USER_STATUSES.ACTIVE) {
     throw ApiError.unauthorized("User account unavailable");
   }
 
-  // Refresh Token Rotation: পুরোনো সেশন রিভোক করে নতুন টোকেন দেবে
-  session.isRevoked = true;
-  await session.save();
+  // Keep session valid across concurrent mobile/multi-tab requests; slide expiry forward
+  const jwtExpMs = (matchedDecoded.exp || 0) * 1000;
+  const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+  const nearJwtExpiry = jwtExpMs - Date.now() < threeDaysMs;
 
-  const tokens = await createSessionAndTokens(user, {
-    ...meta,
-    platform: session.platform,
-  });
+  if (nearJwtExpiry) {
+    // Mint a fresh refresh session without immediately killing the old one in-flight
+    const tokens = await createSessionAndTokens(user, {
+      ...meta,
+      platform: matchedSession.platform,
+    });
+    return { user: formatUserResponse(user), ...tokens };
+  }
 
-  return { user: formatUserResponse(user), ...tokens };
+  matchedSession.expiresAt = getRefreshExpiryDate(30);
+  if (meta?.ip) matchedSession.ipAddress = meta.ip;
+  if (meta?.userAgent) matchedSession.userAgent = meta.userAgent;
+  await matchedSession.save();
+
+  const accessToken = user.generateAccessToken();
+  return {
+    user: formatUserResponse(user),
+    accessToken,
+    refreshToken: matchedToken,
+  };
 };
 
-export const logoutSession = async (rawRefreshToken) => {
-  if (!rawRefreshToken) return;
-  await AuthSession.updateOne(
-    { refreshTokenHash: hashToken(rawRefreshToken) },
+export const logoutSession = async (rawTokenInput) => {
+  const candidates = [
+    ...new Set(
+      (Array.isArray(rawTokenInput) ? rawTokenInput : [rawTokenInput])
+        .map((t) => (typeof t === "string" ? t.trim() : ""))
+        .filter(Boolean)
+    ),
+  ];
+  if (candidates.length === 0) return;
+
+  await AuthSession.updateMany(
+    { refreshTokenHash: { $in: candidates.map(hashToken) } },
     { $set: { isRevoked: true } }
   );
 };

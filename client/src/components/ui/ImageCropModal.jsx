@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CloseIcon, CropIcon, CheckIcon } from "./Icons.jsx";
 import Spinner from "./Spinner.jsx";
 
@@ -181,14 +182,23 @@ export default function ImageCropModal({
     }
   };
 
-  if (!file) return null;
+  useEffect(() => {
+    if (!file) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [file]);
+
+  if (!file || typeof document === "undefined") return null;
 
   const cropPxW = Math.round(crop.w * naturalSize.w);
   const cropPxH = Math.round(crop.h * naturalSize.h);
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-xs sm:p-5">
-      <div className="animate-modal-pop flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
+  return createPortal(
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/75 p-2.5 backdrop-blur-xs sm:p-5">
+      <div className="animate-modal-pop flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
           <div className="flex items-center gap-2">
@@ -327,6 +337,7 @@ export default function ImageCropModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

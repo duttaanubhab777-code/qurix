@@ -4,7 +4,7 @@ import { env } from "../config/env.js";
 export const hashToken = (token) =>
   crypto.createHash("sha256").update(String(token)).digest("hex");
 
-export const getRefreshExpiryDate = (days = 7) =>
+export const getRefreshExpiryDate = (days = 30) =>
   new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
 export const getAuthCookieOptions = (maxAgeMs) => {

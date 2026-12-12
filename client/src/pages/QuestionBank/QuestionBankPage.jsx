@@ -1,10 +1,33 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext.jsx";
 import { useDebounce } from "../../hooks/useDebounce.js";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { questionApi } from "../../services/question.api.js";
+import { getErrorMessage } from "../../utils/format.js";
 import MathText from "../../components/common/MathText.jsx";
 import PopupSelect from "../../components/ui/PopupSelect.jsx";
-import { SearchIcon, FilterIcon } from "../../components/ui/Icons.jsx";
+import Button from "../../components/ui/Button.jsx";
+import Modal from "../../components/ui/Modal.jsx";
+import Toast from "../../components/ui/Toast.jsx";
+import Spinner from "../../components/ui/Spinner.jsx";
+import {
+  SearchIcon,
+  FilterIcon,
+  EditIcon,
+  TrashIcon,
+  PlusIcon,
+  CheckCircleIcon,
+  AlertTriangleIcon,
+} from "../../components/ui/Icons.jsx";
+
+const STATUS_OPTIONS = [
+  { value: "", label: "All Statuses" },
+  { value: "APPROVED", label: "Approved" },
+  { value: "PENDING_REVIEW", label: "Pending Review" },
+  { value: "DRAFT", label: "Draft" },
+  { value: "REJECTED", label: "Rejected" },
+];
 
 const DIFFICULTY_OPTIONS = [
   { value: "", label: "All Difficulties" },
@@ -19,12 +42,28 @@ const LANGUAGE_OPTIONS = [
   { value: "BN", label: "বাংলা (BN)" },
 ];
 
+const STATUS_BADGE = {
+  APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
+  DRAFT: "bg-slate-100 text-slate-700 border-slate-200",
+  PENDING_REVIEW: "bg-amber-50 text-amber-800 border-amber-200",
+  REJECTED: "bg-red-50 text-red-700 border-red-200",
+};
+
 export default function QuestionBankPage() {
+  const { isAdmin } = useAuth();
+  const navigate = useNavigate();
+
   const [subjects, setSubjects] = useState([]);
   const [questions, setQuestions] = useState([]);
+  const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState({ type: "", text: "" });
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
   const [filters, setFilters] = useState({
     subjectId: "",
+    status: "",
     difficulty: "",
     language: "",
     search: "",
@@ -33,7 +72,7 @@ export default function QuestionBankPage() {
 
   useEffect(() => {
     catalogueApi
-      .listSubjects({ isActive: true, limit: 50 })
+      .listSubjects({ isActive: true, limit: 100 })
       .then((res) => setSubjects(res?.data?.subjects || []))
       .catch(() => {});
   }, []);
@@ -46,41 +85,83 @@ export default function QuestionBankPage() {
     [subjects]
   );
 
-  const fetchQuestions = () => {
+  const debouncedSearch = useDebounce(filters.search, 350);
+
+  const fetchQuestions = useCallback(() => {
     setLoading(true);
-    const params = { limit: 30 };
+    const params = { limit: 40, includeAnswer: true };
     if (filters.subjectId) params.subjectId = filters.subjectId;
+    if (filters.status) params.status = filters.status;
     if (filters.difficulty) params.difficulty = filters.difficulty;
     if (filters.language) params.language = filters.language;
-    if (filters.search.trim()) params.search = filters.search.trim();
+    if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
     if (filters.isPyq === "true") params.isPyq = true;
 
     questionApi
       .list(params)
-      .then((res) => setQuestions(res?.data?.questions || []))
-      .catch(() => setQuestions([]))
+      .then((res) => {
+        setQuestions(res?.data?.questions || []);
+        setTotalCount(res?.meta?.total ?? res?.data?.questions?.length ?? 0);
+      })
+      .catch((err) => {
+        setQuestions([]);
+        setNotice({ type: "error", text: getErrorMessage(err, "Could not load questions") });
+      })
       .finally(() => setLoading(false));
-  };
-
-  const debouncedSearch = useDebounce(filters.search, 350);
+  }, [filters.subjectId, filters.status, filters.difficulty, filters.language, filters.isPyq, debouncedSearch]);
 
   useEffect(() => {
     fetchQuestions();
-  }, [filters.subjectId, filters.difficulty, filters.language, filters.isPyq, debouncedSearch]);
+  }, [fetchQuestions]);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await questionApi.remove(deleteTarget._id);
+      setQuestions((prev) => prev.filter((q) => q._id !== deleteTarget._id));
+      setTotalCount((c) => Math.max(0, c - 1));
+      setNotice({ type: "success", text: "Question deleted permanently." });
+      setDeleteTarget(null);
+    } catch (err) {
+      setNotice({ type: "error", text: getErrorMessage(err, "Could not delete question") });
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   return (
     <div className="space-y-6 animate-fade-up">
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1A4A]">
-          Question Bank
-        </h1>
-        <p className="mt-1 text-sm text-slate-600">
-          Explore approved questions with KaTeX math rendering, diagrams, EN/BN filters, and PYQ tags.
-        </p>
+      <Toast type={notice.type} text={notice.text} onClose={() => setNotice({ type: "", text: "" })} />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1A4A]">
+              Admin Question Bank
+            </h1>
+            <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-bold text-blue-700">
+              {totalCount} total
+            </span>
+          </div>
+          <p className="mt-1 text-sm text-slate-600">
+            Admin-only bank with answers, solution diagrams, instant edit, and delete controls.
+          </p>
+        </div>
+
+        <Button
+          variant="primary"
+          size="md"
+          icon={PlusIcon}
+          onClick={() => navigate("/admin")}
+        >
+          Add Question
+        </Button>
       </div>
 
-      <div className="grid gap-3 rounded-3xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs sm:grid-cols-2 lg:grid-cols-5">
-        <div className="relative lg:col-span-2">
+      {/* Filters */}
+      <div className="grid gap-3 rounded-3xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs sm:grid-cols-2 lg:grid-cols-6">
+        <div className="relative sm:col-span-2">
           <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -101,6 +182,13 @@ export default function QuestionBankPage() {
         />
 
         <PopupSelect
+          value={filters.status}
+          onChange={(val) => setFilters((f) => ({ ...f, status: val }))}
+          options={STATUS_OPTIONS}
+          placeholder="All Statuses"
+        />
+
+        <PopupSelect
           value={filters.difficulty}
           onChange={(val) => setFilters((f) => ({ ...f, difficulty: val }))}
           options={DIFFICULTY_OPTIONS}
@@ -118,7 +206,7 @@ export default function QuestionBankPage() {
           <button
             type="button"
             onClick={fetchQuestions}
-            className="inline-flex items-center justify-center rounded-2xl bg-[#0B1A4A] px-3.5 text-white hover:bg-blue-900 transition-colors"
+            className="inline-flex items-center justify-center rounded-2xl bg-[#0B1A4A] px-3.5 text-white hover:bg-blue-900 transition-colors active:scale-95"
             aria-label="Apply filters"
           >
             <FilterIcon className="w-4 h-4" />
@@ -127,101 +215,230 @@ export default function QuestionBankPage() {
       </div>
 
       {loading ? (
-        <div className="rounded-3xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-          Loading questions...
+        <div className="flex flex-col items-center justify-center gap-2.5 rounded-3xl border border-slate-200 bg-white py-14 text-sm font-semibold text-slate-500">
+          <Spinner className="h-7 w-7 text-blue-600" />
+          <span>Loading questions...</span>
         </div>
       ) : questions.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">
-          No approved questions matched your filters.
+          No questions matched your filters.
         </div>
       ) : (
         <div className="space-y-4">
-          {questions.map((q) => (
-            <div
-              key={q._id}
-              className="rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-3.5"
-            >
-              <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-                <span className="rounded-full bg-blue-50 px-3 py-0.5 text-blue-700">
-                  {q.type}
-                </span>
-                <span
-                  className={`rounded-full px-3 py-0.5 ${
-                    q.difficulty === "HARD"
-                      ? "bg-red-50 text-red-700"
-                      : q.difficulty === "MEDIUM"
-                        ? "bg-amber-50 text-amber-800"
-                        : "bg-emerald-50 text-emerald-700"
-                  }`}
-                >
-                  {q.difficulty}
-                </span>
-                <span className="rounded-full bg-slate-100 px-3 py-0.5 text-slate-700">
-                  {q.language}
-                </span>
-                {q.subjectId?.name && (
-                  <span className="text-slate-600 font-semibold">{q.subjectId.name}</span>
+          {questions.map((q) => {
+            const correctKeys = q.answer?.correctOptions || [];
+            const hasSolution =
+              q.solution?.content?.text ||
+              q.solution?.content?.assets?.length > 0 ||
+              q.solution?.hint ||
+              q.answer?.modelAnswerText;
+
+            return (
+              <div
+                key={q._id}
+                className="rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-3.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                    <span
+                      className={`rounded-full border px-2.5 py-0.5 ${
+                        STATUS_BADGE[q.status] || STATUS_BADGE.DRAFT
+                      }`}
+                    >
+                      {q.status}
+                    </span>
+                    <span className="rounded-full bg-blue-50 px-3 py-0.5 text-blue-700">
+                      {q.type}
+                    </span>
+                    <span
+                      className={`rounded-full px-3 py-0.5 ${
+                        q.difficulty === "HARD"
+                          ? "bg-red-50 text-red-700"
+                          : q.difficulty === "MEDIUM"
+                            ? "bg-amber-50 text-amber-800"
+                            : "bg-emerald-50 text-emerald-700"
+                      }`}
+                    >
+                      {q.difficulty}
+                    </span>
+                    <span className="rounded-full bg-slate-100 px-3 py-0.5 text-slate-700">
+                      {q.language}
+                    </span>
+                    {q.subjectId?.name && (
+                      <span className="text-slate-600 font-semibold">{q.subjectId.name}</span>
+                    )}
+                    {q.chapterId?.title && (
+                      <span className="text-slate-400 font-medium">• {q.chapterId.title}</span>
+                    )}
+                    {q.source?.isPyq && (
+                      <span className="rounded-full bg-purple-50 px-3 py-0.5 text-purple-700">
+                        PYQ {q.source.examCode || ""} {q.source.year || ""}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Admin Controls */}
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="xs"
+                      variant="soft"
+                      icon={EditIcon}
+                      onClick={() => navigate(`/admin?edit=${q._id}`)}
+                    >
+                      Edit
+                    </Button>
+                    {isAdmin && (
+                      <Button
+                        size="xs"
+                        variant="danger"
+                        icon={TrashIcon}
+                        onClick={() => setDeleteTarget(q)}
+                      >
+                        Delete
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {q.content?.text && (
+                  <div className="text-base text-slate-900 leading-relaxed">
+                    <MathText text={q.content.text} />
+                  </div>
                 )}
-                {q.chapterId?.title && (
-                  <span className="text-slate-400 font-medium">• {q.chapterId.title}</span>
+
+                {q.content?.assets?.length > 0 && (
+                  <div className="flex flex-wrap gap-3">
+                    {q.content.assets.map((asset, i) => (
+                      <img
+                        key={asset.publicId || i}
+                        src={asset.secureUrl || asset.url}
+                        alt={asset.altText || `Question diagram ${i + 1}`}
+                        className="max-h-56 rounded-2xl border border-slate-200 object-contain bg-slate-50"
+                      />
+                    ))}
+                  </div>
                 )}
-                {q.source?.isPyq && (
-                  <span className="rounded-full bg-purple-50 px-3 py-0.5 text-purple-700">
-                    PYQ {q.source.examCode || ""} {q.source.year || ""}
-                  </span>
+
+                {q.options?.length > 0 && (
+                  <div className="grid gap-2.5 sm:grid-cols-2 pt-1">
+                    {q.options.map((opt) => {
+                      const isCorrect = correctKeys.includes(opt.key);
+                      return (
+                        <div
+                          key={opt.key}
+                          className={`flex flex-col gap-2 rounded-2xl border px-3.5 py-2.5 text-[15px] ${
+                            isCorrect
+                              ? "border-emerald-300 bg-emerald-50/70"
+                              : "border-slate-200 bg-slate-50/70"
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2 min-w-0">
+                              <span className="font-bold text-[#0B1A4A]">{opt.key}.</span>
+                              {opt.content?.text && <MathText text={opt.content.text} />}
+                            </div>
+                            {isCorrect && (
+                              <CheckCircleIcon className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
+                            )}
+                          </div>
+                          {opt.content?.assets?.length > 0 && (
+                            <div className="flex flex-wrap gap-2 pl-5">
+                              {opt.content.assets.map((asset, idx) => (
+                                <img
+                                  key={asset.publicId || idx}
+                                  src={asset.secureUrl || asset.url}
+                                  alt={asset.altText || `Option ${opt.key}`}
+                                  className="max-h-32 rounded-xl border border-slate-200 object-contain bg-white"
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {(q.type === "NUMERICAL" || q.type === "INTEGER") && q.answer && (
+                  <div className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 border border-emerald-200">
+                    <span>
+                      Answer: {q.answer.numericalValue ?? `${q.answer.rangeMin} – ${q.answer.rangeMax}`}
+                      {q.answer.tolerance ? ` (±${q.answer.tolerance})` : ""}
+                      {q.answer.unit ? ` ${q.answer.unit}` : ""}
+                    </span>
+                  </div>
+                )}
+
+                {hasSolution && (
+                  <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-2 text-sm">
+                    <p className="text-[11px] font-extrabold uppercase tracking-wider text-blue-800">
+                      Model Solution
+                    </p>
+                    {q.answer?.modelAnswerText && (
+                      <div className="text-slate-800 font-medium">
+                        <MathText text={q.answer.modelAnswerText} />
+                      </div>
+                    )}
+                    {q.solution?.content?.text && (
+                      <div className="text-slate-700 leading-relaxed">
+                        <MathText text={q.solution.content.text} />
+                      </div>
+                    )}
+                    {q.solution?.content?.assets?.length > 0 && (
+                      <div className="flex flex-wrap gap-2.5 pt-1">
+                        {q.solution.content.assets.map((asset, i) => (
+                          <img
+                            key={asset.publicId || i}
+                            src={asset.secureUrl || asset.url}
+                            alt={asset.altText || `Solution diagram ${i + 1}`}
+                            className="max-h-48 rounded-xl border border-blue-200 bg-white object-contain"
+                          />
+                        ))}
+                      </div>
+                    )}
+                    {q.solution?.hint && (
+                      <p className="text-xs text-slate-600">
+                        <b>Hint:</b> <MathText text={q.solution.hint} />
+                      </p>
+                    )}
+                  </div>
                 )}
               </div>
-
-              {q.content?.text && (
-                <div className="text-base text-slate-900 leading-relaxed">
-                  <MathText text={q.content.text} />
-                </div>
-              )}
-
-              {q.content?.assets?.length > 0 && (
-                <div className="flex flex-wrap gap-3">
-                  {q.content.assets.map((asset, i) => (
-                    <img
-                      key={asset.publicId || i}
-                      src={asset.secureUrl || asset.url}
-                      alt={asset.altText || `Question diagram ${i + 1}`}
-                      className="max-h-56 rounded-2xl border border-slate-200 object-contain bg-slate-50"
-                    />
-                  ))}
-                </div>
-              )}
-
-              {q.options?.length > 0 && (
-                <div className="grid gap-2.5 sm:grid-cols-2 pt-1">
-                  {q.options.map((opt) => (
-                    <div
-                      key={opt.key}
-                      className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-[15px]"
-                    >
-                      <div className="flex items-start gap-2">
-                        <span className="font-bold text-[#0B1A4A]">{opt.key}.</span>
-                        {opt.content?.text && <MathText text={opt.content.text} />}
-                      </div>
-                      {opt.content?.assets?.length > 0 && (
-                        <div className="flex flex-wrap gap-2 pl-5">
-                          {opt.content.assets.map((asset, idx) => (
-                            <img
-                              key={asset.publicId || idx}
-                              src={asset.secureUrl || asset.url}
-                              alt={asset.altText || `Option ${opt.key}`}
-                              className="max-h-32 rounded-xl border border-slate-200 object-contain bg-white"
-                            />
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
+
+      {/* Delete Confirmation Modal */}
+      <Modal
+        open={Boolean(deleteTarget)}
+        onClose={() => !deleting && setDeleteTarget(null)}
+        title="Delete Question?"
+        subtitle="This removes the question and its Cloudinary images permanently"
+        icon={AlertTriangleIcon}
+        tone="red"
+        footer={
+          <>
+            <Button variant="outline" disabled={deleting} onClick={() => setDeleteTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              icon={TrashIcon}
+              loading={deleting}
+              loadingText="Deleting..."
+              onClick={handleConfirmDelete}
+            >
+              Delete Permanently
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-slate-600">
+          Are you sure you want to delete this question? Existing submitted test results keep their
+          own snapshots, so past student scores will not break.
+        </p>
+      </Modal>
     </div>
   );
 }

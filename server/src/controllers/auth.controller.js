@@ -2,12 +2,19 @@ import { ApiResponse } from "../utils/ApiResponse.js";
 import { getAuthCookieOptions } from "../utils/generateToken.js";
 import * as authService from "../services/auth.service.js";
 
-const ACCESS_COOKIE_MS = 15 * 60 * 1000;
-const REFRESH_COOKIE_MS = 7 * 24 * 60 * 60 * 1000;
+const ACCESS_COOKIE_MS = 2 * 60 * 60 * 1000;
+const REFRESH_COOKIE_MS = 30 * 24 * 60 * 60 * 1000;
 
 const setAuthCookies = (res, accessToken, refreshToken) => {
   res.cookie("accessToken", accessToken, getAuthCookieOptions(ACCESS_COOKIE_MS));
   res.cookie("refreshToken", refreshToken, getAuthCookieOptions(REFRESH_COOKIE_MS));
+};
+
+const clearAuthCookies = (res) => {
+  const opts = getAuthCookieOptions(0);
+  delete opts.maxAge;
+  res.clearCookie("accessToken", opts);
+  res.clearCookie("refreshToken", opts);
 };
 
 const getRequestMeta = (req) => ({
@@ -31,19 +38,19 @@ export const login = async (req, res) => {
 };
 
 export const refresh = async (req, res) => {
-  const rawToken = req.cookies?.refreshToken || req.body?.refreshToken;
-  const result = await authService.refreshSession(rawToken, getRequestMeta(req));
+  // Prefer body refreshToken (actively synced by SPA), fallback to HttpOnly cookie
+  const candidates = [req.body?.refreshToken, req.cookies?.refreshToken].filter(Boolean);
+  const result = await authService.refreshSession(candidates, getRequestMeta(req));
   setAuthCookies(res, result.accessToken, result.refreshToken);
 
   return ApiResponse.send(res, 200, "Session refreshed successfully", result);
 };
 
 export const logout = async (req, res) => {
-  const rawToken = req.cookies?.refreshToken || req.body?.refreshToken;
-  await authService.logoutSession(rawToken);
+  const candidates = [req.body?.refreshToken, req.cookies?.refreshToken].filter(Boolean);
+  await authService.logoutSession(candidates);
 
-  res.clearCookie("accessToken", { path: "/" });
-  res.clearCookie("refreshToken", { path: "/" });
+  clearAuthCookies(res);
 
   return ApiResponse.send(res, 200, "Logged out successfully");
 };

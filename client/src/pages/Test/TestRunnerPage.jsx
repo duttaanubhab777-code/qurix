@@ -326,7 +326,7 @@ export default function TestRunnerPage() {
     updateCurrentResp({ localSnapshots: nextSnapshots }, false);
     try {
       const uploaded = await uploadApi.uploadAnswerSheetFromDataUrl(dataUrl);
-      const url = uploaded?.data?.asset?.url;
+      const url = uploaded?.data?.asset?.secureUrl || uploaded?.data?.asset?.url;
       if (url) {
         const nextUrls = [...(currentResp.answerSheetUrls || []), url];
         updateCurrentResp({ localSnapshots: nextSnapshots, answerSheetUrls: nextUrls }, true);
@@ -494,8 +494,20 @@ export default function TestRunnerPage() {
                 Comprehension Passage {currentPassage.title ? `— ${currentPassage.title}` : ""}
               </p>
               <div className="mt-2 text-sm leading-relaxed text-slate-800">
-                <MathText text={currentPassage.content?.text || ""} />
+                <MathText text={currentPassage.contentSnapshot?.text || currentPassage.content?.text || ""} />
               </div>
+              {(currentPassage.contentSnapshot?.assets || currentPassage.content?.assets)?.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-3">
+                  {(currentPassage.contentSnapshot?.assets || currentPassage.content?.assets).map((asset, i) => (
+                    <img
+                      key={asset.publicId || i}
+                      src={asset.secureUrl || asset.url}
+                      alt={asset.altText || asset.alt || "Passage diagram"}
+                      className="max-h-60 rounded-xl border border-sky-200 bg-white object-contain"
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -552,9 +564,9 @@ export default function TestRunnerPage() {
                 {currentQuestion.contentSnapshot.assets.map((asset, i) => (
                   <img
                     key={asset.publicId || i}
-                    src={asset.url}
-                    alt={asset.alt || "Question diagram"}
-                    className="max-h-64 rounded-xl border border-slate-200 object-contain"
+                    src={asset.secureUrl || asset.url}
+                    alt={asset.altText || asset.alt || "Question diagram"}
+                    className="max-h-64 rounded-xl border border-slate-200 bg-white object-contain"
                   />
                 ))}
               </div>

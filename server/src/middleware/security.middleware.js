@@ -8,6 +8,7 @@ export const applySecurityMiddleware = (app) => {
     helmet({
       contentSecurityPolicy: false,
       crossOriginEmbedderPolicy: false,
+      crossOriginResourcePolicy: { policy: "cross-origin" },
     })
   );
   app.use(corsMiddleware);

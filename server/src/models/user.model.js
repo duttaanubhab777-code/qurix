@@ -158,7 +158,7 @@ userSchema.methods.generateAccessToken = function () {
             role: this.role
         },
         process.env.JWT_ACCESS_SECRET,
-        { expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "15m" }
+        { expiresIn: process.env.JWT_ACCESS_EXPIRES_IN || "2h" }
     );
 };
 
@@ -168,7 +168,7 @@ userSchema.methods.generateRefreshToken = function () {
             sub: this._id.toString()
         },
         process.env.JWT_REFRESH_SECRET,
-        { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "7d" }
+        { expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || "30d" }
     );
 };
 

@@ -19,7 +19,7 @@ export default function AppLayout() {
   const navItems = [
     { to: "/dashboard", label: "Home", icon: HomeIcon },
     { to: "/practice", label: "Practice", icon: PlayIcon },
-    { to: "/question-bank", label: "Bank", icon: BookOpenIcon },
+    ...(isReviewer ? [{ to: "/question-bank", label: "Bank", icon: BookOpenIcon }] : []),
     { to: "/results", label: "Results", icon: ClipboardCheckIcon },
     { to: "/leaderboards", label: "Ranks", icon: TrophyIcon },
     ...(isReviewer ? [{ to: "/admin", label: "Admin", icon: ShieldCheckIcon }] : []),

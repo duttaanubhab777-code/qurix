@@ -55,6 +55,7 @@ export const listAdminUsers = async (query = {}) => {
     filter.$or = [{ fullName: rx }, { username: rx }, { email: rx }];
   }
   if (query.role) filter.role = query.role;
+  if (query.status) filter.status = query.status;
 
   const [users, total] = await Promise.all([
     User.find(filter)
@@ -89,6 +90,32 @@ export const updateUserRole = async (targetUserId, role, auditCtx = {}) => {
     resourceType: "User",
     resourceId: user._id,
     metadata: { newRole: role },
+  });
+
+  return user;
+};
+
+export const updateUserStatus = async (targetUserId, status, auditCtx = {}) => {
+  if (auditCtx.actorId && String(auditCtx.actorId) === String(targetUserId) && status !== "ACTIVE") {
+    throw ApiError.badRequest("You cannot suspend or deactivate your own admin account");
+  }
+
+  const user = await User.findByIdAndUpdate(
+    targetUserId,
+    { $set: { status } },
+    { returnDocument: "after", runValidators: true }
+  )
+    .select("fullName username email role status")
+    .lean();
+
+  if (!user) throw ApiError.notFound("User not found");
+
+  await recordAuditLog({
+    ...auditCtx,
+    action: "USER_STATUS_UPDATED",
+    resourceType: "User",
+    resourceId: user._id,
+    metadata: { newStatus: status },
   });
 
   return user;

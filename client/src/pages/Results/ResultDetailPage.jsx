@@ -241,6 +241,18 @@ export default function ResultDetailPage() {
               <div className="mt-3 text-sm leading-relaxed text-slate-900">
                 <MathText text={item.content?.text || ""} />
               </div>
+              {item.content?.assets?.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-3">
+                  {item.content.assets.map((asset, i) => (
+                    <img
+                      key={asset.publicId || i}
+                      src={asset.secureUrl || asset.url}
+                      alt={asset.altText || asset.alt || `Question diagram ${i + 1}`}
+                      className="max-h-64 rounded-xl border border-slate-200 bg-slate-50 object-contain"
+                    />
+                  ))}
+                </div>
+              )}
 
               {/* Options Review */}
               {item.options?.length > 0 && (
@@ -326,7 +338,7 @@ export default function ResultDetailPage() {
               )}
 
               {/* Model Solution */}
-              {(solution.content?.text || solution.hint || modelAns.modelAnswerText) && (
+              {(solution.content?.text || solution.content?.assets?.length > 0 || solution.hint || modelAns.modelAnswerText) && (
                 <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/50 p-4">
                   <p className="text-xs font-bold uppercase tracking-wider text-blue-800">
                     Model Solution
@@ -339,6 +351,18 @@ export default function ResultDetailPage() {
                   {solution.content?.text && (
                     <div className="mt-1.5 text-sm leading-relaxed text-slate-700">
                       <MathText text={solution.content.text} />
+                    </div>
+                  )}
+                  {solution.content?.assets?.length > 0 && (
+                    <div className="mt-3 flex flex-wrap gap-3">
+                      {solution.content.assets.map((asset, i) => (
+                        <img
+                          key={asset.publicId || i}
+                          src={asset.secureUrl || asset.url}
+                          alt={asset.altText || asset.alt || `Solution diagram ${i + 1}`}
+                          className="max-h-64 rounded-xl border border-blue-200 bg-white object-contain"
+                        />
+                      ))}
                     </div>
                   )}
                   {solution.hint && (

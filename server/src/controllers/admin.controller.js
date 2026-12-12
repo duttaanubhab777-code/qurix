@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ROLES } from "../constants/roles.constants.js";
+import { ROLES, USER_STATUS_VALUES } from "../constants/roles.constants.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { extractAuditContext } from "../utils/audit.js";
 import { objectIdSchema } from "../validators/common.validator.js";
@@ -11,6 +11,13 @@ export const updateUserRoleSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
     role: z.enum([ROLES.STUDENT, ROLES.REVIEWER, ROLES.ADMIN]),
+  }),
+});
+
+export const updateUserStatusSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z.object({
+    status: z.enum(USER_STATUS_VALUES),
   }),
 });
 
@@ -31,6 +38,15 @@ export const updateUserRole = async (req, res) => {
     extractAuditContext(req)
   );
   return ApiResponse.send(res, 200, "User role updated successfully", { user });
+};
+
+export const updateUserStatus = async (req, res) => {
+  const user = await adminService.updateUserStatus(
+    req.validated.params.id,
+    req.validated.body.status,
+    extractAuditContext(req)
+  );
+  return ApiResponse.send(res, 200, "User status updated successfully", { user });
 };
 
 export const seedOfficialSyllabus = async (_req, res) => {

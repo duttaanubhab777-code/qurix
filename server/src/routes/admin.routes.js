@@ -17,6 +17,12 @@ router.patch(
   validate(adminController.updateUserRoleSchema),
   adminController.updateUserRole
 );
+router.patch(
+  "/users/:id/status",
+  requireRole(ROLES.ADMIN, ROLES.SUPER_ADMIN),
+  validate(adminController.updateUserStatusSchema),
+  adminController.updateUserStatus
+);
 router.post(
   "/seed-syllabus",
   requireRole(ROLES.ADMIN, ROLES.SUPER_ADMIN),

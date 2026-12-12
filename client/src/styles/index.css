@@ -34,7 +34,7 @@ h1, h2, h3, h4, .font-display {
   display: none;
 }
 
-/* 60fps GPU-friendly animations (transform & opacity only) */
+/* 60fps GPU-friendly animations (ends with transform: none so fixed children never trap) */
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
@@ -42,7 +42,7 @@ h1, h2, h3, h4, .font-display {
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0);
+    transform: none;
   }
 }
 
@@ -53,7 +53,7 @@ h1, h2, h3, h4, .font-display {
   }
   to {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: none;
   }
 }
 

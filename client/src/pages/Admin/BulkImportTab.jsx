@@ -1,14 +1,20 @@
+import { useState } from "react";
 import MathText from "../../components/common/MathText.jsx";
 import Button from "../../components/ui/Button.jsx";
+import PopupSelect from "../../components/ui/PopupSelect.jsx";
 import Spinner from "../../components/ui/Spinner.jsx";
 import {
   AlertTriangleIcon,
   CheckIcon,
   DownloadIcon,
+  EditIcon,
   LayersIcon,
+  PlusIcon,
+  TrashIcon,
 } from "../../components/ui/Icons.jsx";
-import { Chip, SectionCard } from "./StudioParts.jsx";
+import { Chip, Field, SectionCard, inputCls } from "./StudioParts.jsx";
 import { TYPE_META } from "./questionProfiles.js";
+import { OPTION_KEYS, OPTION_BASED_TYPES, SINGLE_CHOICE_TYPES, NUMERIC_TYPES } from "./questionForm.js";
 
 const OCR_LANG_OPTIONS = [
   { value: "eng", label: "English" },
@@ -16,12 +22,222 @@ const OCR_LANG_OPTIONS = [
   { value: "eng+ben", label: "English + বাংলা" },
 ];
 
+const TYPE_SELECT_OPTIONS = Object.entries(TYPE_META).map(([value, meta]) => ({
+  value,
+  label: meta.label,
+  sublabel: meta.hint,
+}));
+
 /**
- * Tab 2: Bulk PDF / Image OCR & Multi-Question Import.
+ * Inline editor for a single PDF/OCR extracted candidate right inside Bulk Import.
+ */
+function InlineCandidateEditor({ cand, onSave, onCancel }) {
+  const [type, setType] = useState(cand.type || "SINGLE_CORRECT");
+  const [stem, setStem] = useState(cand.stem || "");
+  const [options, setOptions] = useState(() =>
+    cand.options?.length > 0
+      ? cand.options.map((o) => ({ key: o.key, text: o.text || "" }))
+      : OPTION_KEYS.slice(0, 4).map((key) => ({ key, text: "" }))
+  );
+  const [correctOptions, setCorrectOptions] = useState(cand.correctOptions || []);
+  const [numericValue, setNumericValue] = useState(
+    cand.numericValue !== null && cand.numericValue !== undefined ? String(cand.numericValue) : ""
+  );
+  const [unit, setUnit] = useState(cand.unit || "");
+  const [solutionText, setSolutionText] = useState(cand.solutionText || "");
+
+  const toggleCorrect = (key) => {
+    if (SINGLE_CHOICE_TYPES.has(type)) {
+      setCorrectOptions([key]);
+    } else {
+      setCorrectOptions((prev) =>
+        prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+      );
+    }
+  };
+
+  const addOpt = () => {
+    if (options.length >= OPTION_KEYS.length) return;
+    setOptions((prev) => [...prev, { key: OPTION_KEYS[prev.length], text: "" }]);
+  };
+
+  const handleSave = () => {
+    const cleanOpts = OPTION_BASED_TYPES.has(type)
+      ? options.filter((o) => o.text.trim())
+      : [];
+    const parsedNum = NUMERIC_TYPES.has(type) && numericValue.trim() !== ""
+      ? Number(numericValue.trim())
+      : null;
+
+    onSave({
+      ...cand,
+      type,
+      stem: stem.trim(),
+      options: cleanOpts,
+      correctOptions: OPTION_BASED_TYPES.has(type)
+        ? correctOptions.filter((k) => cleanOpts.some((o) => o.key === k))
+        : type === "TRUE_FALSE"
+          ? correctOptions.length ? [correctOptions[0]] : ["TRUE"]
+          : [],
+      numericValue: Number.isFinite(parsedNum) ? parsedNum : null,
+      unit: unit.trim(),
+      solutionText: solutionText.trim(),
+      warnings: [],
+    });
+  };
+
+  return (
+    <div className="mt-3 space-y-3 rounded-2xl border border-blue-200 bg-white p-3.5 shadow-xs sm:p-4">
+      <div className="grid gap-3 sm:grid-cols-2">
+        <PopupSelect
+          label="Question Type"
+          value={type}
+          onChange={(val) => {
+            setType(val);
+            if (SINGLE_CHOICE_TYPES.has(val) && correctOptions.length > 1) {
+              setCorrectOptions([correctOptions[0]]);
+            }
+          }}
+          options={TYPE_SELECT_OPTIONS}
+        />
+        {NUMERIC_TYPES.has(type) && (
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Numeric Answer">
+              <input
+                type="text"
+                inputMode="decimal"
+                value={numericValue}
+                onChange={(e) => setNumericValue(e.target.value)}
+                placeholder="e.g. 42"
+                className={inputCls}
+              />
+            </Field>
+            <Field label="Unit (Optional)">
+              <input
+                type="text"
+                value={unit}
+                onChange={(e) => setUnit(e.target.value)}
+                placeholder="m/s"
+                className={inputCls}
+              />
+            </Field>
+          </div>
+        )}
+      </div>
+
+      <Field label="Question Text">
+        <textarea
+          rows={3}
+          value={stem}
+          onChange={(e) => setStem(e.target.value)}
+          className={inputCls}
+        />
+      </Field>
+
+      {stem.trim() && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800">
+          <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            Preview
+          </span>
+          <MathText text={stem} />
+        </div>
+      )}
+
+      {OPTION_BASED_TYPES.has(type) && (
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
+              Options (tap letter to mark correct)
+            </span>
+            {options.length < OPTION_KEYS.length && (
+              <Button size="xs" variant="ghost" icon={PlusIcon} onClick={addOpt}>
+                Add option
+              </Button>
+            )}
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {options.map((o, idx) => {
+              const isCorrect = correctOptions.includes(o.key);
+              return (
+                <div
+                  key={o.key}
+                  className={`flex items-center gap-2 rounded-xl border p-2 ${
+                    isCorrect ? "border-emerald-400 bg-emerald-50/70" : "border-slate-200 bg-slate-50/50"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleCorrect(o.key)}
+                    aria-pressed={isCorrect}
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold transition-all active:scale-90 ${
+                      isCorrect
+                        ? "bg-emerald-600 text-white"
+                        : "border border-slate-300 bg-white text-slate-700"
+                    }`}
+                  >
+                    {o.key}
+                  </button>
+                  <input
+                    type="text"
+                    value={o.text}
+                    onChange={(e) =>
+                      setOptions((prev) =>
+                        prev.map((item, i) => (i === idx ? { ...item, text: e.target.value } : item))
+                      )
+                    }
+                    placeholder={`Option ${o.key}`}
+                    className="min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-blue-500"
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {type === "TRUE_FALSE" && (
+        <div className="flex gap-2">
+          {["TRUE", "FALSE"].map((v) => (
+            <Chip
+              key={v}
+              active={correctOptions[0] === v}
+              onClick={() => setCorrectOptions([v])}
+            >
+              {v}
+            </Chip>
+          ))}
+        </div>
+      )}
+
+      <Field label="Solution / Model Answer (Optional)">
+        <textarea
+          rows={2}
+          value={solutionText}
+          onChange={(e) => setSolutionText(e.target.value)}
+          placeholder="Step-by-step explanation..."
+          className={inputCls}
+        />
+      </Field>
+
+      <div className="flex flex-wrap justify-end gap-2 pt-1">
+        <Button size="xs" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button size="xs" variant="success" icon={CheckIcon} onClick={handleSave}>
+          Save Changes
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Tab 2: Bulk PDF / Image OCR & Multi-Question Import with inline question editing.
  */
 export default function BulkImportTab({
   profilePicker,
   syllabusPicker,
+  lockedBar,
   domain,
   ocrLang,
   setOcrLang,
@@ -34,9 +250,12 @@ export default function BulkImportTab({
   candidateChecks,
   toggleCandidate,
   loadCandidateIntoStudio,
+  onUpdateCandidate,
+  onRemoveCandidate,
   bulk,
   saveSelectedCandidates,
 }) {
+  const [editingIndex, setEditingIndex] = useState(null);
   const bulkPercent = bulk.total ? Math.round((bulk.done / bulk.total) * 100) : 0;
   const candidates = ocrResult?.candidates || [];
 
@@ -58,21 +277,26 @@ export default function BulkImportTab({
 
   return (
     <div className="space-y-4">
-      {profilePicker}
+      {lockedBar ? (
+        lockedBar
+      ) : (
+        <>
+          {profilePicker}
+          <SectionCard
+            step={1}
+            title={domain === "ACADEMIC" ? "Destination syllabus" : "Destination category"}
+            subtitle="All bulk-imported questions will be saved here as Drafts"
+          >
+            {syllabusPicker}
+          </SectionCard>
+        </>
+      )}
 
       <SectionCard
-        step={1}
-        title={domain === "ACADEMIC" ? "Destination syllabus" : "Destination category"}
-        subtitle="All bulk-imported questions will be saved here as Drafts"
-      >
-        {syllabusPicker}
-      </SectionCard>
-
-      <SectionCard
-        step={2}
+        step={lockedBar ? 1 : 2}
         tone="blue"
         title="Upload PDF or Question Paper Photo"
-        subtitle="Extracts questions, options, answers & solutions automatically"
+        subtitle="Extracts questions, options, answers & solutions — edit any question inline before saving"
       >
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
@@ -123,7 +347,7 @@ export default function BulkImportTab({
 
       {candidates.length > 0 && (
         <SectionCard
-          step={3}
+          step={lockedBar ? 2 : 3}
           tone="green"
           title={`Detected Questions (${candidates.length})`}
           subtitle={ocrResult?.fileName || "Parsed candidates"}
@@ -145,6 +369,7 @@ export default function BulkImportTab({
             {candidates.map((cand) => {
               const checked = selectedCands.has(cand.index);
               const isSaved = savedCands.has(cand.index);
+              const isEditing = editingIndex === cand.index;
               const problems = candidateChecks[cand.index] || [];
               const confTone =
                 (cand.confidence || 0) >= 0.75
@@ -211,60 +436,103 @@ export default function BulkImportTab({
                         )}
                       </div>
 
-                      <div className="break-words text-sm text-slate-900">
-                        <MathText text={cand.stem} />
-                      </div>
+                      {isEditing ? (
+                        <InlineCandidateEditor
+                          cand={cand}
+                          onCancel={() => setEditingIndex(null)}
+                          onSave={(updated) => {
+                            onUpdateCandidate?.(cand.index, updated);
+                            setEditingIndex(null);
+                          }}
+                        />
+                      ) : (
+                        <>
+                          <div className="break-words text-sm text-slate-900">
+                            <MathText text={cand.stem} />
+                          </div>
 
-                      {cand.options?.length > 0 && (
-                        <ul className="grid gap-1.5 text-sm sm:grid-cols-2">
-                          {cand.options.map((o) => {
-                            const correct = cand.correctOptions?.includes(o.key);
-                            return (
-                              <li
-                                key={o.key}
-                                className={`flex min-w-0 items-start gap-2 rounded-xl px-2.5 py-1.5 ${
-                                  correct
-                                    ? "bg-emerald-100 font-semibold text-emerald-900"
-                                    : "bg-white text-slate-700"
-                                }`}
+                          {cand.options?.length > 0 && (
+                            <ul className="grid gap-1.5 text-sm sm:grid-cols-2">
+                              {cand.options.map((o) => {
+                                const correct = cand.correctOptions?.includes(o.key);
+                                return (
+                                  <li
+                                    key={o.key}
+                                    className={`flex min-w-0 items-start gap-2 rounded-xl px-2.5 py-1.5 ${
+                                      correct
+                                        ? "bg-emerald-100 font-semibold text-emerald-900"
+                                        : "bg-white text-slate-700"
+                                    }`}
+                                  >
+                                    <span className="font-extrabold">{o.key}.</span>
+                                    <span className="min-w-0 break-words">
+                                      <MathText text={o.text} />
+                                    </span>
+                                  </li>
+                                );
+                              })}
+                            </ul>
+                          )}
+
+                          {cand.numericValue !== null && cand.numericValue !== undefined && (
+                            <p className="text-sm font-bold text-emerald-800">
+                              Answer: {cand.numericValue}
+                              {cand.unit ? ` ${cand.unit}` : ""}
+                            </p>
+                          )}
+
+                          {cand.solutionText && (
+                            <div className="rounded-xl bg-blue-50/60 px-3 py-2 text-xs text-slate-700">
+                              <b className="text-blue-800">Solution:</b>{" "}
+                              <MathText text={cand.solutionText} />
+                            </div>
+                          )}
+
+                          {!isSaved && (problems.length > 0 || cand.warnings?.length > 0) && (
+                            <ul className="space-y-0.5 text-xs font-semibold text-amber-800">
+                              {[...new Set([...problems, ...(cand.warnings || [])])]
+                                .slice(0, 3)
+                                .map((w) => (
+                                  <li key={w} className="flex items-start gap-1.5">
+                                    <AlertTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                    <span>{w}</span>
+                                  </li>
+                                ))}
+                            </ul>
+                          )}
+
+                          {!isSaved && (
+                            <div className="flex flex-wrap items-center gap-2 pt-1">
+                              <Button
+                                size="xs"
+                                variant="primary"
+                                icon={EditIcon}
+                                onClick={() => setEditingIndex(cand.index)}
                               >
-                                <span className="font-extrabold">{o.key}.</span>
-                                <span className="min-w-0 break-words">
-                                  <MathText text={o.text} />
-                                </span>
-                              </li>
-                            );
-                          })}
-                        </ul>
+                                Edit Here
+                              </Button>
+                              <Button
+                                size="xs"
+                                variant="soft"
+                                onClick={() => loadCandidateIntoStudio(cand)}
+                              >
+                                Open in Studio
+                              </Button>
+                              {onRemoveCandidate && (
+                                <Button
+                                  size="xs"
+                                  variant="ghost"
+                                  icon={TrashIcon}
+                                  onClick={() => onRemoveCandidate(cand.index)}
+                                  className="text-red-600 hover:bg-red-50"
+                                >
+                                  Remove
+                                </Button>
+                              )}
+                            </div>
+                          )}
+                        </>
                       )}
-
-                      {cand.numericValue !== null && cand.numericValue !== undefined && (
-                        <p className="text-sm font-bold text-emerald-800">
-                          Answer: {cand.numericValue}
-                          {cand.unit ? ` ${cand.unit}` : ""}
-                        </p>
-                      )}
-
-                      {!isSaved && (problems.length > 0 || cand.warnings?.length > 0) && (
-                        <ul className="space-y-0.5 text-xs font-semibold text-amber-800">
-                          {[...new Set([...problems, ...(cand.warnings || [])])]
-                            .slice(0, 3)
-                            .map((w) => (
-                              <li key={w} className="flex items-start gap-1.5">
-                                <AlertTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                                <span>{w}</span>
-                              </li>
-                            ))}
-                        </ul>
-                      )}
-
-                      <Button
-                        size="xs"
-                        variant="soft"
-                        onClick={() => loadCandidateIntoStudio(cand)}
-                      >
-                        Edit in Studio
-                      </Button>
                     </div>
                   </div>
                 </div>

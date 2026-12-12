@@ -33,12 +33,10 @@ export default function AppRoutes() {
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
 
-        {/* All core features require Login/Register */}
+        {/* Student & general authenticated routes */}
         <Route element={<ProtectedRoute />}>
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/practice" element={<PracticePage />} />
-          <Route path="/question-bank" element={<QuestionBankPage />} />
-          <Route path="/questions" element={<Navigate to="/question-bank" replace />} />
           <Route path="/leaderboards" element={<LeaderboardPage />} />
           <Route path="/leaderboard" element={<Navigate to="/leaderboards" replace />} />
           <Route path="/profile" element={<ProfilePage />} />
@@ -46,7 +44,10 @@ export default function AppRoutes() {
           <Route path="/results/:resultId" element={<ResultDetailPage />} />
         </Route>
 
+        {/* Admin & Reviewer only routes (Question Bank + Question Studio) */}
         <Route element={<AdminRoute />}>
+          <Route path="/question-bank" element={<QuestionBankPage />} />
+          <Route path="/questions" element={<Navigate to="/question-bank" replace />} />
           <Route path="/admin" element={<AdminPage />} />
         </Route>
 

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import { CloseIcon } from "./Icons.jsx";
 
 const TONE_BADGE = {
@@ -9,7 +10,7 @@ const TONE_BADGE = {
 };
 
 /**
- * Responsive Popup Modal (bottom-sheet on mobile, centered card on desktop).
+ * Responsive Viewport-Anchored Popup Modal (Portal into document.body so it never scrolls off-screen on mobile).
  */
 export default function Modal({
   open,
@@ -36,18 +37,18 @@ export default function Modal({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       onClick={() => onClose?.()}
     >
       <div
-        className={`animate-modal-pop flex max-h-[90vh] w-full ${maxWidth} flex-col overflow-hidden rounded-t-3xl border border-slate-200/90 bg-white shadow-2xl sm:rounded-3xl`}
+        className={`animate-modal-pop flex max-h-[88dvh] w-full ${maxWidth} flex-col overflow-hidden rounded-t-3xl border border-slate-200/90 bg-white shadow-2xl sm:rounded-3xl`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Mobile drag indicator */}
@@ -87,15 +88,16 @@ export default function Modal({
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
 
         {/* Footer */}
         {footer && (
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/80 px-5 py-3.5">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50/80 px-5 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))]">
             {footer}
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
