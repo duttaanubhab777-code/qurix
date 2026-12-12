@@ -10,6 +10,7 @@ import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { evaluateTestAttempt } from "../utils/calculate-score.js";
 import { awardAttemptPoints } from "./points.service.js";
 import { recordAuditLog } from "../utils/audit.js";
+import { notifyUser } from "./notification.service.js";
 import { env } from "../config/env.js";
 
 const PROCTORING_STRIKE_LIMIT = 3;
@@ -862,6 +863,21 @@ export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}
       obtainedMarks: evaluated.obtainedMarks,
     },
   });
+
+  if (attempt.userId) {
+    await notifyUser({
+      userId: attempt.userId,
+      type: "GRADING_COMPLETED",
+      title: `Grading updated for ${test.title || "your test"}`,
+      body: `Score: ${evaluated.obtainedMarks}/${evaluated.maxMarks} (${evaluated.percentage}%). Tap to view detailed results.`,
+      link: result?._id ? `/results/${result._id}` : "/results",
+      meta: {
+        attemptId: attempt._id.toString(),
+        resultId: result?._id?.toString() || null,
+        pendingManualCount: evaluated.pendingManualCount,
+      },
+    });
+  }
 
   return {
     result,

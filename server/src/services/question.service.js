@@ -14,6 +14,7 @@ import {
 } from "../constants/question.constants.js";
 import { ROLES, normalizeRole } from "../constants/roles.constants.js";
 import { getAppSettings } from "../models/app-setting.model.js";
+import { notifyUser } from "./notification.service.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { escapeRegex } from "../utils/sanitize.js";
@@ -660,6 +661,15 @@ export const updateQuestion = async (id, payload, auditCtx = {}, actor = null) =
   }
 
   const previousPublicIds = extractAssetPublicIds(question);
+  const previousSnapshot = {
+    version: question.version || 1,
+    editedAt: new Date(),
+    editedBy: auditCtx.actorId || actor?.id || null,
+    status: question.status,
+    difficulty: question.difficulty,
+    text: String(question.content?.text || "").slice(0, 600),
+    reviewNotes: question.reviewNotes || "",
+  };
   const changedFields = Object.keys(payload).filter((k) => k !== "allowDuplicate");
 
   // সাধারণ ফিল্ড আপডেট
@@ -751,6 +761,11 @@ export const updateQuestion = async (id, payload, auditCtx = {}, actor = null) =
     if (actorRole === ROLES.TEACHER) {
       question.status = QUESTION_STATUSES.PENDING_REVIEW;
     }
+  }
+
+  if (payload.content || payload.options || payload.answer || payload.solution || payload.difficulty) {
+    const nextRevisions = [...(question.revisions || []), previousSnapshot].slice(-15);
+    question.revisions = nextRevisions;
   }
 
   await question.save();
@@ -858,7 +873,47 @@ export const reviewQuestion = async (
     },
   });
 
+  if (
+    (action === "APPROVE" || action === "REJECT") &&
+    question.createdBy &&
+    question.createdBy.toString() !== actorId
+  ) {
+    await notifyUser({
+      userId: question.createdBy,
+      type: action === "APPROVE" ? "QUESTION_APPROVED" : "QUESTION_REJECTED",
+      title:
+        action === "APPROVE"
+          ? "Your question was approved"
+          : "Your question needs changes",
+      body:
+        reviewNotes ||
+        (action === "APPROVE"
+          ? "Your question is now live in the approved question bank."
+          : "An admin rejected your question. Open Question Studio to revise it."),
+      link: `/admin/studio?edit=${question._id}`,
+      meta: { questionId: question._id.toString(), status: question.status },
+    });
+  }
+
   return question.toObject();
+};
+
+export const getQuestionRevisions = async (id) => {
+  const question = await Question.findById(id)
+    .select("version status difficulty content.text reviewNotes revisions updatedAt")
+    .populate("revisions.editedBy", "fullName username role")
+    .lean();
+  if (!question) {
+    throw ApiError.notFound("Question not found");
+  }
+  return {
+    questionId: question._id.toString(),
+    currentVersion: question.version || 1,
+    currentStatus: question.status,
+    currentDifficulty: question.difficulty,
+    currentText: question.content?.text || "",
+    revisions: [...(question.revisions || [])].reverse(),
+  };
 };
 
 export const bulkReviewQuestions = async (

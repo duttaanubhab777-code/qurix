@@ -1,69 +1,79 @@
-# Phase 5 Test & Build Report — Admin & Teacher Console (§5, §4.5)
+# Phase 6 Test & Build Report — PWA, Notifications, Observability & Polish (§7 items 5–9, 12, 14)
 
 ## Summary
-- **Client Test Suite (`pnpm --filter client test`)**: **PASSED — 5/5 test files, 28/28 tests** (`3.87s`, zero console warnings).
-- **Production Build (`pnpm build`)**: **PASSED — 160 modules transformed in `1.10s`**, zero Vite chunk warnings.
-- **Server Test Suite**: No server source files were modified in Phase 5 (`server/` untouched since `phase3-done` / `phase4-done`; all prior server security & integrity tests remain intact).
+- **Server Test Suite (`pnpm --filter server test`)**: **PASSED — 17/17 test files, 108/108 tests** (`41.83s`).
+- **Client Test Suite (`pnpm --filter client test`)**: **PASSED — 6/6 test files, 31/31 tests** (`4.46s`, zero console warnings).
+- **Production Build (`pnpm build`)**: **PASSED — 163 modules transformed in `955ms`**, zero Vite chunk warnings.
 
 ---
 
 ## Exact Commands & Real Outputs
 
-### 1. Client Unit & Component Tests
+### 1. Server Full Regression & Phase 6 Integration Suite
+```bash
+pnpm --filter server test
+```
+Output summary:
+```
+ Test Files  17 passed (17)
+      Tests  108 passed (108)
+   Duration  41.83s
+```
+Phase 6 integration coverage (`server/tests/integration/phase6.observability-notifications.test.js` — 6/6 passed):
+1. `GET /api/v1/health` performs live DB `admin().ping()` and returns `dbPingOk`, `dbPingMs`, `version`, `memoryMb`, and `requestId`.
+2. Error responses include `requestId` for end-to-end log tracing.
+3. In-app `Notification` records are created on admin role/status/session actions, question approve/reject, and manual grading completion; `/api/v1/notifications` supports listing, `unreadCount`, single mark-read, and mark-all-read.
+4. CSV exports (`GET /api/v1/admin/users?format=csv` and `GET /api/v1/admin/results/export`) stream `text/csv` and neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`).
+5. Question edits capture up to 15 revision snapshots accessible via `GET /api/v1/questions/:id/revisions`.
+6. Per-test analytics (`GET /api/v1/analytics/tests/:testId`) returns aggregated attempt count, average/min/max scores, accuracy, and hardest questions for Teachers/Admins.
+
+---
+
+### 2. Client Unit & Component Tests
 ```bash
 pnpm --filter client test
 ```
 Output summary:
 ```
-RUN  v5.1.0 /working_dir/c_b734e43e825cde42/repo/qurix-main/client
-
- ✓ src/tests/phase4-student-experience.test.jsx (6 tests) 449ms
+ ✓ src/tests/phase4-student-experience.test.jsx (6 tests) 458ms
  ✓ src/tests/phase5-admin-console.test.jsx (6 tests) 222ms
- ✓ src/tests/phase3-design-system.test.jsx (7 tests) 124ms
- ✓ src/tests/phase2-reliability.test.jsx (4 tests) 124ms
- ✓ src/tests/baseline.repro.test.jsx (5 tests) 52ms
+ ✓ src/tests/phase3-design-system.test.jsx (7 tests) 130ms
+ ✓ src/tests/phase2-reliability.test.jsx (4 tests) 122ms
+ ✓ src/tests/phase6-pwa-notifications.test.jsx (3 tests) 100ms
+ ✓ src/tests/baseline.repro.test.jsx (5 tests) 39ms
 
- Test Files  5 passed (5)
-      Tests  28 passed (28)
-   Duration  3.87s
+ Test Files  6 passed (6)
+      Tests  31 passed (31)
+   Duration  4.46s
 ```
-
-#### Phase 5 Test Coverage (`client/src/tests/phase5-admin-console.test.jsx`)
-1. `RequirePermission` blocks unauthorized roles (`STUDENT` → `/dashboard`) and allows authorized roles (`TEACHER` / `ADMIN` / `SUPER_ADMIN`).
-2. `AdminConsoleLayout` hides unauthorized modules for `TEACHER` (e.g., Users, Audit Log, Settings) while displaying permitted modules (Question Studio, Question Bank, Passages, Review Queue).
-3. `AdminOverviewPage` renders KPI cards and zero-dependency 14-day inline SVG sparklines + Needs Attention queue.
-4. `AdminUsersPage` renders role change `Sheet` with clear role consequences and hierarchy guards.
-5. `AdminAuditPage` expands before/after JSON diff and exposes `SUPER_ADMIN`-only CSV export.
-6. `AdminSettingsPage` toggles platform settings (`registrationOpen`, `maintenanceMode`, etc.), saves changes, and requires `ConfirmDialog` confirmation for Danger Zone `seedOfficialSyllabus`.
 
 ---
 
-### 2. Production Build & Bundle Budget
+### 3. Production Build & Bundle Budget
 ```bash
 pnpm build
 ```
 Output summary:
 ```
 vite v8.3.8 building client environment for production...
-✓ 160 modules transformed.
-✓ built in 1.10s
+✓ 163 modules transformed.
+✓ built in 955ms
 ```
 
 #### Key Chunk Sizes (gzip)
 | Chunk | Raw | Gzip | Notes |
 | --- | --- | --- | --- |
 | `dist/assets/react-vendor-*.js` | 257.94 kB | 81.87 kB | Core React + Router |
-| `dist/assets/index-*.js` | 17.53 kB | 5.54 kB | App entry + shell |
+| `dist/assets/index-*.js` | 23.11 kB | 7.35 kB | App entry + shell + NotificationBell + PWA hook |
 | `dist/assets/rolldown-runtime-*.js` | 0.72 kB | 0.42 kB | Runtime helper |
-| `dist/assets/index-*.css` | 128.57 kB | 24.46 kB | Tailwind + design tokens |
-| `dist/assets/admin-console-*.js` | 332.44 kB | 94.45 kB | Lazy-loaded only on `/admin/*` |
+| `dist/assets/index-*.css` | 129.94 kB | 24.68 kB | Tailwind + design tokens |
+| `dist/assets/admin-console-*.js` | 332.78 kB | 94.58 kB | Lazy-loaded on `/admin/*` |
 | `dist/assets/katex-vendor-*.js` | 259.11 kB | 77.70 kB | Lazy-loaded math renderer |
-| `dist/assets/QuestionBankPage-*.js` | 15.96 kB | 4.94 kB | Lazy-loaded Question Bank |
 
-- **Initial Boot JS Total**: `87.90 kB gz` (well within the `<= 180 kB gz` target budget).
+- **Initial Boot JS Total**: `89.71 kB gz` (well within the `<= 180 kB gz` target budget).
 
 ---
 
 ## Verification Scope & Honest Limitations
-- **Verified**: All 28 Vitest + React Testing Library tests, Vite production build, bundle splitting, permission guards, role-aware navigation, SVG sparklines, and QuestionBank card `cv-auto` + accuracy stats badge.
-- **Not run in headless sandbox**: Live browser visual inspection (mobile 360px / desktop 1280px manual click-through), live Render deployment test, and live MongoDB Atlas round-trip for CSV download headers.
+- **Verified**: All 108 server tests + 31 client tests, Vite production build, Service Worker `/api/*` no-cache contract, offline fallback presence, notification API & UI, CSV formula sanitization, question revision history, and per-test analytics.
+- **Not run in headless sandbox**: Real-device Android Chrome PWA install prompt flow, real-browser Service Worker offline toggle, and external `ERROR_WEBHOOK_URL` live delivery.

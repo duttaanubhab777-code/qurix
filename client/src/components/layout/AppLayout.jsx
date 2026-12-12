@@ -4,6 +4,8 @@ import { useAuth } from "../../context/AuthContext.jsx";
 import { useMotionMode, useOnlineStatus } from "../../hooks/useMotion.js";
 import qurixLogo from "../../assets/images/qurix-logo.png";
 import { ThemeToggle, Badge } from "../ui/Primitives.jsx";
+import NotificationBell from "../ui/NotificationBell.jsx";
+import { useInstallPrompt } from "../../utils/pwa.js";
 import {
   HomeIcon,
   PlayIcon,
@@ -21,6 +23,7 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const online = useOnlineStatus();
+  const { canInstall, promptInstall, dismissInstall } = useInstallPrompt();
   const [scrolled, setScrolled] = useState(false);
 
   // Sync <html data-motion="full|lite|off"> globally
@@ -99,10 +102,30 @@ export default function AppLayout() {
           </Link>
 
           <div className="flex items-center gap-2">
+            {canInstall && (
+              <div className="hidden sm:inline-flex items-center rounded-2xl border border-primary/30 bg-primary/10 pl-3 pr-1.5 py-1 text-xs font-bold text-primary">
+                <button
+                  type="button"
+                  onClick={promptInstall}
+                  className="hover:underline pr-1.5"
+                >
+                  Install App
+                </button>
+                <button
+                  type="button"
+                  onClick={dismissInstall}
+                  aria-label="Dismiss install prompt"
+                  className="rounded-full px-1.5 py-0.5 text-primary/70 hover:text-primary"
+                >
+                  ×
+                </button>
+              </div>
+            )}
             <ThemeToggle />
 
             {isAuthenticated ? (
               <>
+                <NotificationBell />
                 <Link
                   to="/profile"
                   className="flex min-h-[40px] items-center gap-2 rounded-full border border-line bg-surface-2 px-3 py-1.5 text-sm font-semibold text-fg hover:border-primary/50 hover:bg-surface-3 transition-colors"

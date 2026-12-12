@@ -7,6 +7,9 @@ import { ToastProvider } from "./context/ToastContext.jsx";
 import ErrorBoundary from "./components/ui/ErrorBoundary.jsx";
 import App from "./App.jsx";
 import "./styles/index.css";
+import { registerServiceWorker } from "./utils/pwa.js";
+
+registerServiceWorker();
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>

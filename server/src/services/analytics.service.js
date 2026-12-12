@@ -1,5 +1,7 @@
 import { User } from "../models/user.model.js";
 import { Result } from "../models/result.model.js";
+import { Test } from "../models/test.model.js";
+import { ApiError } from "../utils/ApiError.js";
 import { PointTransaction } from "../models/point-transaction.model.js";
 import { Subject } from "../models/subject.model.js";
 import { ROLES, USER_STATUSES } from "../constants/roles.constants.js";
@@ -245,5 +247,79 @@ export const getStudentOverview = async (userId, now = new Date()) => {
       evaluatedAt: r.evaluatedAt,
     })),
     recentPoints,
+  };
+};
+
+
+export const getTestAnalytics = async (testId) => {
+  const test = await Test.findById(testId).select("title mode maxMarks totalQuestions").lean();
+  if (!test) {
+    throw ApiError.notFound("Test not found");
+  }
+
+  const results = await Result.find({ testId })
+    .select("obtainedMarks maxMarks percentage accuracy questionResults")
+    .lean();
+
+  const totalAttempts = results.length;
+  if (totalAttempts === 0) {
+    return {
+      testId: test._id.toString(),
+      title: test.title,
+      mode: test.mode,
+      totalAttempts: 0,
+      avgScore: 0,
+      avgPercentage: 0,
+      avgAccuracy: 0,
+      highestScore: 0,
+      lowestScore: 0,
+      hardestQuestions: [],
+    };
+  }
+
+  let sumScore = 0;
+  let sumPct = 0;
+  let sumAcc = 0;
+  let highestScore = -Infinity;
+  let lowestScore = Infinity;
+  const qMap = new Map();
+
+  for (const r of results) {
+    const sc = Number(r.obtainedMarks) || 0;
+    sumScore += sc;
+    sumPct += Number(r.percentage) || 0;
+    sumAcc += Number(r.accuracy) || 0;
+    if (sc > highestScore) highestScore = sc;
+    if (sc < lowestScore) lowestScore = sc;
+
+    for (const qr of r.questionResults || []) {
+      const qid = qr.questionId?.toString();
+      if (!qid) continue;
+      const entry = qMap.get(qid) || { questionId: qid, attempts: 0, correct: 0 };
+      entry.attempts += 1;
+      if (qr.status === "CORRECT" || qr.isCorrect) entry.correct += 1;
+      qMap.set(qid, entry);
+    }
+  }
+
+  const hardestQuestions = [...qMap.values()]
+    .map((q) => ({
+      ...q,
+      accuracy: q.attempts > 0 ? Math.round((q.correct / q.attempts) * 100) : 0,
+    }))
+    .sort((a, b) => a.accuracy - b.accuracy)
+    .slice(0, 5);
+
+  return {
+    testId: test._id.toString(),
+    title: test.title,
+    mode: test.mode,
+    totalAttempts,
+    avgScore: Number((sumScore / totalAttempts).toFixed(2)),
+    avgPercentage: Number((sumPct / totalAttempts).toFixed(2)),
+    avgAccuracy: Number((sumAcc / totalAttempts).toFixed(2)),
+    highestScore,
+    lowestScore,
+    hardestQuestions,
   };
 };

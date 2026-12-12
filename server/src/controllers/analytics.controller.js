@@ -19,3 +19,8 @@ export const getStudentOverview = async (req, res) => {
   const overview = await analyticsService.getStudentOverview(req.user.id);
   return ApiResponse.send(res, 200, "Student analytics fetched successfully", overview);
 };
+
+export const getTestAnalytics = async (req, res) => {
+  const data = await analyticsService.getTestAnalytics(req.params.testId);
+  return ApiResponse.send(res, 200, "Test analytics fetched successfully", data);
+};

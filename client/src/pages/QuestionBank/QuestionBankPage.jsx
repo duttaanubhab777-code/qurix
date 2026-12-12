@@ -453,6 +453,14 @@ export default function QuestionBankPage() {
                           PYQ {q.source.examCode || ""} {q.source.year || ""}
                         </span>
                       )}
+                      {q.translationGroupId && (
+                        <span
+                          className="rounded-full bg-cyan-50 px-2.5 py-0.5 text-cyan-700"
+                          title={`Translation group: ${q.translationGroupId}`}
+                        >
+                          EN/BN Paired
+                        </span>
+                      )}
                       {Number(q.stats?.attemptCount) > 0 && (
                         <span
                           className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-indigo-700 tabular-nums"

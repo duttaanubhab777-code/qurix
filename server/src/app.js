@@ -59,7 +59,17 @@ app.use(cookieParser());
 app.use("/api/v1", apiRateLimiter, optionalAuth, maintenanceMiddleware, apiV1Routes);
 
 if (fs.existsSync(clientIndexHtml)) {
-  app.use(express.static(clientDistDir, { maxAge: "7d", index: false }));
+  app.use(
+    express.static(clientDistDir, {
+      maxAge: "7d",
+      index: false,
+      setHeaders: (res, filePath) => {
+        if (filePath.endsWith("sw.js") || filePath.endsWith("manifest.webmanifest")) {
+          res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        }
+      },
+    })
+  );
   app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
     res.sendFile(clientIndexHtml);
   });

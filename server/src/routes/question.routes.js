@@ -61,6 +61,13 @@ router.get(
   questionController.listQuestions
 );
 router.get(
+  "/:id/revisions",
+  requireAuth,
+  requirePermission(PERMISSIONS.QUESTION_VIEW),
+  validate(questionIdParamSchema),
+  questionController.getQuestionRevisions
+);
+router.get(
   "/:id",
   requireAuth,
   requirePermission(PERMISSIONS.QUESTION_VIEW),

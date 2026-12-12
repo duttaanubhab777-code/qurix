@@ -3,6 +3,25 @@ import { env } from "../config/env.js";
 import { logger } from "../config/logger.js";
 import { ApiError } from "../utils/ApiError.js";
 
+const notifyErrorWebhook = (payload) => {
+  const url = env.ERROR_WEBHOOK_URL?.trim();
+  if (!url || env.isTest) return;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+      .catch(() => {})
+      .finally(() => clearTimeout(timer));
+  } catch {
+    // non-blocking observability hook
+  }
+};
+
 export const errorMiddleware = (err, req, res, _next) => {
   let statusCode = 500;
   let code = "INTERNAL_SERVER_ERROR";
@@ -47,6 +66,16 @@ export const errorMiddleware = (err, req, res, _next) => {
 
   if (statusCode >= 500) {
     logger.error({ err, requestId: req.id, path: req.originalUrl }, "Unhandled server error");
+    notifyErrorWebhook({
+      service: "qurix-api",
+      statusCode,
+      code,
+      message: err?.message || message,
+      requestId: req.id || null,
+      method: req.method,
+      path: req.originalUrl,
+      timestamp: new Date().toISOString(),
+    });
   } else {
     logger.warn({ statusCode, code, requestId: req.id, path: req.originalUrl }, message);
   }
@@ -55,6 +84,7 @@ export const errorMiddleware = (err, req, res, _next) => {
     success: false,
     message,
     code,
+    ...(req.id && { requestId: req.id }),
     ...(errors.length > 0 && { errors }),
     ...(env.NODE_ENV === "development" && statusCode >= 500 && { stack: err.stack }),
   });

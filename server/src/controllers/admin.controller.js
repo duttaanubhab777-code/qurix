@@ -69,8 +69,25 @@ export const getReviewStats = async (_req, res) => {
 };
 
 export const listUsers = async (req, res) => {
+  if (req.query.format === "csv") {
+    const { users } = await adminService.listAdminUsers(
+      { ...req.query, limit: 500, page: 1 },
+      req.user
+    );
+    const csv = adminService.formatUsersCsv(users);
+    res.setHeader("Content-Type", "text/csv; charset=utf-8");
+    res.setHeader("Content-Disposition", 'attachment; filename="qurix-users.csv"');
+    return res.status(200).send(csv);
+  }
   const { users, meta } = await adminService.listAdminUsers(req.query, req.user);
   return ApiResponse.send(res, 200, "Users fetched successfully", { users }, meta);
+};
+
+export const exportResultsCsv = async (req, res) => {
+  const csv = await adminService.exportResultsCsv(req.query);
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", 'attachment; filename="qurix-results.csv"');
+  return res.status(200).send(csv);
 };
 
 export const getUserDetail = async (req, res) => {

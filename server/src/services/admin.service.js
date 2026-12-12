@@ -11,6 +11,7 @@ import { ApiError } from "../utils/ApiError.js";
 import { canManageUser } from "../utils/rbac.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { recordAuditLog } from "../utils/audit.js";
+import { notifyUser } from "./notification.service.js";
 import { revokeAllUserSessions } from "./auth.service.js";
 import { invalidateSettingsCache } from "../middleware/maintenance.middleware.js";
 
@@ -260,6 +261,15 @@ export const updateUserRole = async (targetUserId, nextRoleRaw, actor, auditCtx 
     metadata: { previousRole: prevRole, newRole: nextRole },
   });
 
+  await notifyUser({
+    userId: target._id,
+    type: "ACCOUNT_ACTION",
+    title: "Your account role was updated",
+    body: `Your role changed from ${prevRole} to ${nextRole}. Please sign in again if prompted.`,
+    link: "/profile",
+    meta: { previousRole: prevRole, newRole: nextRole },
+  });
+
   return {
     _id: target._id,
     id: target._id.toString(),
@@ -304,6 +314,15 @@ export const updateUserStatus = async (targetUserId, nextStatus, actor, auditCtx
     before: { status: prevStatus },
     after: { status: nextStatus },
     metadata: { previousStatus: prevStatus, newStatus: nextStatus },
+  });
+
+  await notifyUser({
+    userId: target._id,
+    type: "ACCOUNT_ACTION",
+    title: `Account status changed to ${nextStatus}`,
+    body: `An administrator updated your account status from ${prevStatus} to ${nextStatus}.`,
+    link: "/profile",
+    meta: { previousStatus: prevStatus, newStatus: nextStatus },
   });
 
   return {
@@ -383,6 +402,14 @@ export const revokeAdminUserSessions = async (targetUserId, actor, auditCtx = {}
     metadata: { username: target.username },
   });
 
+  await notifyUser({
+    userId: target._id,
+    type: "ACCOUNT_ACTION",
+    title: "Active sessions were signed out",
+    body: "An administrator revoked your active sessions for security.",
+    link: "/profile",
+  });
+
   return { revoked: true, userId: target._id.toString() };
 };
 
@@ -429,8 +456,16 @@ export const listAuditLogs = async (query = {}, actor = null) => {
   };
 };
 
+const escapeCsvCell = (v) => {
+  let str = String(v ?? "");
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
+  return `"${str.replace(/"/g, '""')}"`;
+};
+
 export const formatAuditLogsCsv = (logs = []) => {
-  const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const esc = escapeCsvCell;
   const header = [
     "createdAt",
     "action",
@@ -454,6 +489,85 @@ export const formatAuditLogsCsv = (logs = []) => {
       l.requestId || "",
     ]
       .map(esc)
+      .join(",")
+  );
+
+  return [header, ...rows].join("\n");
+};
+
+export const formatUsersCsv = (users = []) => {
+  const header = [
+    "id",
+    "fullName",
+    "username",
+    "email",
+    "role",
+    "status",
+    "totalPoints",
+    "testsAttempted",
+    "createdAt",
+  ].join(",");
+
+  const rows = users.map((u) =>
+    [
+      u.id || u._id || "",
+      u.fullName || "",
+      u.username || "",
+      u.email || "",
+      normalizeRole(u.role),
+      u.status || "",
+      u.stats?.totalPoints ?? 0,
+      u.stats?.testsAttempted ?? 0,
+      u.createdAt ? new Date(u.createdAt).toISOString() : "",
+    ]
+      .map(escapeCsvCell)
+      .join(",")
+  );
+
+  return [header, ...rows].join("\n");
+};
+
+export const exportResultsCsv = async (query = {}) => {
+  const limit = Math.min(Math.max(Number(query.limit) || 500, 1), 2000);
+  const filter = {};
+  if (query.testId) filter.testId = query.testId;
+
+  const results = await Result.find(filter)
+    .sort({ createdAt: -1 })
+    .limit(limit)
+    .populate("userId", "fullName username email")
+    .populate("testId", "title mode")
+    .lean();
+
+  const header = [
+    "resultId",
+    "testTitle",
+    "mode",
+    "studentName",
+    "studentUsername",
+    "studentEmail",
+    "obtainedMarks",
+    "maxMarks",
+    "percentage",
+    "accuracy",
+    "submittedAt",
+  ].join(",");
+
+  const rows = results.map((r) =>
+    [
+      r._id?.toString() || "",
+      r.testId?.title || r.testSnapshot?.title || "",
+      r.testId?.mode || r.testSnapshot?.mode || "",
+      r.userId?.fullName || "",
+      r.userId?.username || "",
+      r.userId?.email || "",
+      r.obtainedMarks ?? 0,
+      r.totalMarks ?? r.maxMarks ?? 0,
+      r.percentage ?? 0,
+      r.accuracy ?? 0,
+      r.createdAt ? new Date(r.createdAt).toISOString() : "",
+    ]
+      .map(escapeCsvCell)
       .join(",")
   );
 

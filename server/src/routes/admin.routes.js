@@ -62,6 +62,11 @@ router.post(
 );
 
 router.get(
+  "/results/export",
+  requirePermission(PERMISSIONS.ADMIN_OVERVIEW),
+  adminController.exportResultsCsv
+);
+router.get(
   "/audit-logs",
   requirePermission(PERMISSIONS.AUDIT_VIEW_OWN, PERMISSIONS.AUDIT_VIEW_ALL),
   adminController.listAuditLogs

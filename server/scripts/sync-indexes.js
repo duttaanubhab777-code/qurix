@@ -16,7 +16,8 @@ import {
   PointTransaction,
   UploadBatch,
   UploadAsset,
-  AuditLog
+  AuditLog,
+  Notification
 } from "../src/models/index.js";
 import { AppSetting } from "../src/models/app-setting.model.js";
 
@@ -37,6 +38,7 @@ const MODELS = [
   UploadBatch,
   UploadAsset,
   AuditLog,
+  Notification,
   AppSetting
 ];
 

@@ -1,6 +1,21 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { Router } from "express";
 import mongoose from "mongoose";
 import { ApiResponse } from "../utils/ApiResponse.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+let appVersion = "1.0.0";
+try {
+  const pkgPath = path.resolve(__dirname, "../../package.json");
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, "utf8"));
+  if (pkg?.version) appVersion = pkg.version;
+} catch {
+  // fallback to default version
+}
 
 const router = Router();
 
@@ -11,9 +26,29 @@ const DB_STATES = {
   3: "disconnecting",
 };
 
-router.get("/", (_req, res) => {
+router.get("/", async (req, res) => {
   const dbState = DB_STATES[mongoose.connection.readyState] || "unknown";
-  const isHealthy = mongoose.connection.readyState === 1;
+  let dbPingOk = false;
+  let dbPingMs = null;
+
+  if (mongoose.connection.readyState === 1 && mongoose.connection.db) {
+    const start = Date.now();
+    try {
+      await Promise.race([
+        mongoose.connection.db.admin().ping(),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("DB ping timeout")), 2000)
+        ),
+      ]);
+      dbPingOk = true;
+      dbPingMs = Date.now() - start;
+    } catch {
+      dbPingOk = false;
+    }
+  }
+
+  const isHealthy = mongoose.connection.readyState === 1 && dbPingOk;
+  const mem = process.memoryUsage();
 
   return ApiResponse.send(
     res,
@@ -21,8 +56,16 @@ router.get("/", (_req, res) => {
     isHealthy ? "Qurix API is healthy" : "Qurix API is degraded",
     {
       status: isHealthy ? "ok" : "degraded",
+      version: appVersion,
       database: dbState,
+      dbPingOk,
+      dbPingMs,
       uptimeSeconds: Math.floor(process.uptime()),
+      memoryMb: {
+        rss: Math.round(mem.rss / 1024 / 1024),
+        heapUsed: Math.round(mem.heapUsed / 1024 / 1024),
+      },
+      requestId: req.id || null,
       timestamp: new Date().toISOString(),
     }
   );

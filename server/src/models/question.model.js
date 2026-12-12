@@ -162,6 +162,20 @@ const baseQuestionSchema = new mongoose.Schema(
             default: 1,
             min: 1
         },
+        revisions: {
+            type: [
+                {
+                    version: { type: Number, required: true },
+                    editedAt: { type: Date, default: Date.now },
+                    editedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+                    status: { type: String, default: "" },
+                    difficulty: { type: String, default: "" },
+                    text: { type: String, default: "" },
+                    reviewNotes: { type: String, default: "" }
+                }
+            ],
+            default: []
+        },
         contentHash: {
             type: String,
             default: null,

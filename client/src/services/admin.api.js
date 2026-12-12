@@ -23,5 +23,14 @@ export const adminApi = {
   updateSettings: (payload) =>
     api.put("/admin/settings", payload).then((r) => r.data),
 
+  getUsersCsvUrl: (params = {}) => {
+    const qs = new URLSearchParams({ ...params, format: "csv" }).toString();
+    return `${api.defaults.baseURL || "/api/v1"}/admin/users?${qs}`;
+  },
+  getResultsCsvUrl: (params = {}) => {
+    const qs = new URLSearchParams(params).toString();
+    return `${api.defaults.baseURL || "/api/v1"}/admin/results/export${qs ? `?${qs}` : ""}`;
+  },
+  getTestAnalytics: (testId) => api.get(`/analytics/tests/${testId}`),
   seedOfficialSyllabus: () => api.post("/admin/seed-syllabus").then((r) => r.data),
 };

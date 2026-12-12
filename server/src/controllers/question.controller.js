@@ -47,6 +47,11 @@ export const listQuestions = async (req, res) => {
   );
 };
 
+export const getQuestionRevisions = async (req, res) => {
+  const data = await questionService.getQuestionRevisions(req.validated.params.id);
+  return ApiResponse.send(res, 200, "Question revisions fetched successfully", data);
+};
+
 export const getQuestionById = async (req, res) => {
   const question = await questionService.getQuestionById(
     req.validated.params.id,
