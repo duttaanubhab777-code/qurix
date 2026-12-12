@@ -8,22 +8,22 @@ import { env } from "./config/env.js";
 import { logger } from "./config/logger.js";
 import { requestIdMiddleware } from "./middleware/request-id.middleware.js";
 import { applySecurityMiddleware } from "./middleware/security.middleware.js";
+import { apiRateLimiter } from "./middleware/rate-limit.middleware.js";
+import { optionalAuth } from "./middleware/auth.middleware.js";
+import { maintenanceMiddleware } from "./middleware/maintenance.middleware.js";
 import { notFoundMiddleware } from "./middleware/not-found.middleware.js";
 import { errorMiddleware } from "./middleware/error.middleware.js";
 import apiV1Routes from "./routes/index.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-// __dirname is <repo>/server/src -> ../../client/dist resolves to <repo>/client/dist
 const clientDistDir = path.resolve(__dirname, "../../client/dist");
 const clientIndexHtml = path.join(clientDistDir, "index.html");
 
 const app = express();
 
-// Render / reverse proxy-তে আসল client IP পাওয়ার জন্য
 app.set("trust proxy", 1);
 
-// Email Sender / Sync Domain Verification (plain text, above all other routes)
 app.get("/.well-known/sync-verify.txt", (_req, res) => {
   const raw = env.SYNC_VERIFY_TOKEN?.trim();
   if (!raw) {
@@ -55,10 +55,9 @@ app.use(express.json({ limit: "1mb" }));
 app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 app.use(cookieParser());
 
-// API v1 routes
-app.use("/api/v1", apiV1Routes);
+// API v1 global rate limiter + maintenance mode gate (admins bypass)
+app.use("/api/v1", apiRateLimiter, optionalAuth, maintenanceMiddleware, apiV1Routes);
 
-// Single Render Web Service: প্রোডাকশন বিল্ড থাকলে Express থেকেই React client/dist সার্ভ করবে
 if (fs.existsSync(clientIndexHtml)) {
   app.use(express.static(clientDistDir, { maxAge: "7d", index: false }));
   app.get(/^(?!\/api(?:\/|$)).*/, (_req, res) => {
@@ -66,7 +65,6 @@ if (fs.existsSync(clientIndexHtml)) {
   });
 }
 
-// 404 এবং সেন্ট্রাল এরর হ্যান্ডলার
 app.use(notFoundMiddleware);
 app.use(errorMiddleware);
 

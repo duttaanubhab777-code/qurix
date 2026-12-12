@@ -2,8 +2,8 @@ import { Router } from "express";
 import * as chapterController from "../controllers/chapter.controller.js";
 import { validate } from "../middleware/validate.middleware.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
-import { requireRole } from "../middleware/role.middleware.js";
-import { ROLES } from "../constants/roles.constants.js";
+import { requirePermission } from "../middleware/role.middleware.js";
+import { PERMISSIONS } from "../constants/permissions.constants.js";
 import {
   createChapterSchema,
   updateChapterSchema,
@@ -14,24 +14,26 @@ import {
 } from "../validators/chapter.validator.js";
 
 const router = Router();
-const adminOnly = [requireAuth, requireRole(ROLES.ADMIN, ROLES.SUPER_ADMIN)];
+const canCreateChapter = [requireAuth, requirePermission(PERMISSIONS.CHAPTER_CREATE)];
+const canManageChapter = [requireAuth, requirePermission(PERMISSIONS.CHAPTER_MANAGE)];
 
 router.get("/", validate(listChaptersSchema), chapterController.listChapters);
 router.get("/:id", validate(chapterIdParamSchema), chapterController.getChapterById);
 
-router.post("/", ...adminOnly, validate(createChapterSchema), chapterController.createChapter);
-router.patch("/:id", ...adminOnly, validate(updateChapterSchema), chapterController.updateChapter);
-router.delete("/:id", ...adminOnly, validate(chapterIdParamSchema), chapterController.deleteChapter);
+// A6: Teachers can add chapters & topics (rename/delete remain ADMIN+)
+router.post("/", ...canCreateChapter, validate(createChapterSchema), chapterController.createChapter);
+router.patch("/:id", ...canManageChapter, validate(updateChapterSchema), chapterController.updateChapter);
+router.delete("/:id", ...canManageChapter, validate(chapterIdParamSchema), chapterController.deleteChapter);
 
 router.post(
   "/:id/topics",
-  ...adminOnly,
+  ...canCreateChapter,
   validate(addChapterTopicSchema),
   chapterController.addChapterTopic
 );
 router.delete(
   "/:id/topics/:topicSlug",
-  ...adminOnly,
+  ...canManageChapter,
   validate(removeChapterTopicSchema),
   chapterController.removeChapterTopic
 );

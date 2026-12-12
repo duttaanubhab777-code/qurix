@@ -1,46 +1,53 @@
 import { Router } from "express";
 import * as uploadController from "../controllers/upload.controller.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
-import { requireRole } from "../middleware/role.middleware.js";
+import { requirePermission } from "../middleware/role.middleware.js";
+import { PERMISSIONS } from "../constants/permissions.constants.js";
 import {
   uploadImageMiddleware,
   uploadOcrMiddleware,
 } from "../middleware/upload.middleware.js";
-import { ROLES } from "../constants/roles.constants.js";
+import {
+  ocrRateLimiter,
+  uploadRateLimiter,
+} from "../middleware/rate-limit.middleware.js";
 
 const router = Router();
-const privileged = [ROLES.REVIEWER, ROLES.ADMIN, ROLES.SUPER_ADMIN];
 
 // Live camera answer sheet photo upload (auto-deletes after 7 days)
 router.post(
   "/answer-sheet",
   requireAuth,
+  uploadRateLimiter,
   uploadImageMiddleware,
   uploadController.uploadAnswerSheet
 );
 
-// Question diagram / asset upload (supports Zero-Waste replacePublicId)
+// Question diagram / asset upload (prefix + ownership checked on replacePublicId)
 router.post(
   "/question-asset",
   requireAuth,
-  requireRole(...privileged),
+  requirePermission(PERMISSIONS.ASSET_UPLOAD),
+  uploadRateLimiter,
   uploadImageMiddleware,
   uploadController.uploadQuestionAsset
 );
 
-// Zero-Waste immediate Cloudinary deletion
+// Guarded Cloudinary asset deletion (A5)
 router.delete(
   "/asset",
   requireAuth,
-  requireRole(...privileged),
+  requirePermission(PERMISSIONS.ASSET_DELETE_OWN, PERMISSIONS.ASSET_DELETE_ANY),
+  uploadRateLimiter,
   uploadController.deleteUploadedAsset
 );
 
-// Bulk PDF / Image OCR review pipeline
+// Bulk PDF / Image OCR review pipeline (A9: strict 5/min/user rate limit)
 router.post(
   "/ocr-parse",
   requireAuth,
-  requireRole(...privileged),
+  requirePermission(PERMISSIONS.QUESTION_CREATE),
+  ocrRateLimiter,
   uploadOcrMiddleware,
   uploadController.parseOcrDocument
 );
@@ -49,7 +56,8 @@ router.post(
 router.post(
   "/parse-text",
   requireAuth,
-  requireRole(...privileged),
+  requirePermission(PERMISSIONS.QUESTION_CREATE),
+  uploadRateLimiter,
   uploadController.parsePastedText
 );
 
@@ -57,7 +65,7 @@ router.post(
 router.post(
   "/cleanup-expired",
   requireAuth,
-  requireRole(ROLES.ADMIN, ROLES.SUPER_ADMIN),
+  requirePermission(PERMISSIONS.ASSET_DELETE_ANY),
   uploadController.cleanupExpiredSheets
 );
 

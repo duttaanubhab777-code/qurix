@@ -2,8 +2,9 @@ import { Router } from "express";
 import * as attemptController from "../controllers/attempt.controller.js";
 import { validate } from "../middleware/validate.middleware.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
-import { requireRole } from "../middleware/role.middleware.js";
-import { ROLES } from "../constants/roles.constants.js";
+import { requirePermission } from "../middleware/role.middleware.js";
+import { attemptSaveRateLimiter } from "../middleware/rate-limit.middleware.js";
+import { PERMISSIONS } from "../constants/permissions.constants.js";
 import {
   startAttemptSchema,
   saveResponseSchema,
@@ -14,14 +15,11 @@ import {
 } from "../validators/attempt.validator.js";
 
 const router = Router();
-const reviewerRoles = [
-  requireAuth,
-  requireRole(ROLES.REVIEWER, ROLES.ADMIN, ROLES.SUPER_ADMIN),
-];
+const canGrade = [requireAuth, requirePermission(PERMISSIONS.GRADING_PERFORM)];
 
 router.get(
   "/pending-grading",
-  ...reviewerRoles,
+  ...canGrade,
   validate(listPendingGradingSchema),
   attemptController.listPendingManualGrading
 );
@@ -35,12 +33,14 @@ router.post(
 router.put(
   "/:id/responses",
   requireAuth,
+  attemptSaveRateLimiter,
   validate(saveResponseSchema),
   attemptController.saveResponse
 );
 router.post(
   "/:id/proctoring",
   requireAuth,
+  attemptSaveRateLimiter,
   validate(proctoringEventSchema),
   attemptController.recordProctoringEvent
 );
@@ -52,7 +52,7 @@ router.post(
 );
 router.patch(
   "/:id/grade",
-  ...reviewerRoles,
+  ...canGrade,
   validate(gradeManualResponsesSchema),
   attemptController.gradeManualResponses
 );

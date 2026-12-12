@@ -1,4 +1,4 @@
-import { ROLES } from "../constants/roles.constants.js";
+import { ROLES, normalizeRole } from "../constants/roles.constants.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { extractAuditContext } from "../utils/audit.js";
 import * as questionService from "../services/question.service.js";
@@ -6,7 +6,7 @@ import * as questionService from "../services/question.service.js";
 const isPrivilegedUser = (user) =>
   Boolean(
     user &&
-      [ROLES.REVIEWER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(user.role)
+      [ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(normalizeRole(user.role))
   );
 
 export const checkDuplicateQuestion = async (req, res) => {
@@ -57,7 +57,8 @@ export const updateQuestion = async (req, res) => {
   const question = await questionService.updateQuestion(
     req.validated.params.id,
     req.validated.body,
-    extractAuditContext(req)
+    extractAuditContext(req),
+    req.user
   );
   return ApiResponse.send(res, 200, "Question updated successfully", { question });
 };
@@ -66,7 +67,8 @@ export const reviewQuestion = async (req, res) => {
   const question = await questionService.reviewQuestion(
     req.validated.params.id,
     req.validated.body,
-    extractAuditContext(req)
+    extractAuditContext(req),
+    req.user
   );
   return ApiResponse.send(res, 200, "Question review status updated", { question });
 };
@@ -74,7 +76,8 @@ export const reviewQuestion = async (req, res) => {
 export const bulkReviewQuestions = async (req, res) => {
   const result = await questionService.bulkReviewQuestions(
     req.validated.body,
-    extractAuditContext(req)
+    extractAuditContext(req),
+    req.user
   );
   return ApiResponse.send(res, 200, "Bulk review completed", result);
 };
@@ -82,7 +85,8 @@ export const bulkReviewQuestions = async (req, res) => {
 export const deleteQuestion = async (req, res) => {
   const result = await questionService.deleteQuestion(
     req.validated.params.id,
-    extractAuditContext(req)
+    extractAuditContext(req),
+    req.user
   );
   return ApiResponse.send(res, 200, "Question deleted successfully", result);
 };

@@ -3,6 +3,7 @@ import { Question } from "../models/question.model.js";
 import { Subject } from "../models/subject.model.js";
 import { Chapter } from "../models/chapter.model.js";
 import { QUESTION_STATUSES } from "../constants/question.constants.js";
+import { ROLES, normalizeRole } from "../constants/roles.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { escapeRegex } from "../utils/sanitize.js";
@@ -163,6 +164,13 @@ export const updatePassage = async (id, payload, auditCtx = {}) => {
   const passage = await Passage.findById(id);
   if (!passage) {
     throw ApiError.notFound("Passage not found");
+  }
+
+  if (
+    normalizeRole(auditCtx.actorRole) === ROLES.TEACHER &&
+    (!passage.createdBy || passage.createdBy.toString() !== String(auditCtx.actorId || ""))
+  ) {
+    throw ApiError.forbidden("Teachers can only edit their own passages");
   }
 
   const nextSubjectId =

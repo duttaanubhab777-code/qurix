@@ -1,13 +1,15 @@
 import jwt from "jsonwebtoken";
-import { env, isAdminEmail } from "../config/env.js";
+import {
+  env,
+  ACCESS_TOKEN_TTL_MS,
+  REFRESH_TOKEN_TTL_MS,
+} from "../config/env.js";
 import { User } from "../models/user.model.js";
-import { ROLES, USER_STATUSES } from "../constants/roles.constants.js";
+import { USER_STATUSES, normalizeRole } from "../constants/roles.constants.js";
+import { getPermissionsForRole } from "../constants/permissions.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { getAuthCookieOptions } from "../utils/generateToken.js";
 import * as authService from "../services/auth.service.js";
-
-const ACCESS_COOKIE_MS = 2 * 60 * 60 * 1000;
-const REFRESH_COOKIE_MS = 30 * 24 * 60 * 60 * 1000;
 
 const extractAccessToken = (req) => {
   if (req.cookies?.accessToken) {
@@ -37,26 +39,24 @@ const resolveAuthenticatedUser = async (token) => {
     throw ApiError.forbidden("Your account is suspended or inactive");
   }
 
-  // .env-এর ADMIN_EMAILS এবং DB—দুটোতেই থাকলে তবেই ADMIN রোল পাবে
-  const effectiveRole = isAdminEmail(user.email)
-    ? ROLES.ADMIN
-    : user.role === ROLES.ADMIN
-      ? ROLES.STUDENT
-      : user.role;
+  // Reject tokens issued before a password change, role change, suspend, or force-logout
+  const currentVersion = user.tokenVersion || 0;
+  const tokenVersion = decoded.tv ?? 0;
+  if (tokenVersion !== currentVersion) {
+    throw ApiError.unauthorized("Session has been revoked. Please sign in again.");
+  }
+
+  const canonicalRole = normalizeRole(user.role);
 
   return {
     ...user,
     id: user._id.toString(),
-    role: effectiveRole,
+    role: canonicalRole,
+    permissions: getPermissionsForRole(canonicalRole),
+    assignedSubjectIds: (user.assignedSubjectIds || []).map((id) => id.toString()),
   };
 };
 
-/**
- * Seamless server-side HttpOnly cookie refresh:
- * If accessToken is missing/expired but a valid 30-day refreshToken HttpOnly cookie
- * is present, mint a fresh accessToken cookie in-place and authenticate the request
- * without returning a 401 or forcing a client-side refresh round-trip.
- */
 const trySilentCookieRefresh = async (req, res) => {
   const refreshToken = req.cookies?.refreshToken;
   if (!refreshToken) return null;
@@ -67,8 +67,16 @@ const trySilentCookieRefresh = async (req, res) => {
       userAgent: req.headers["user-agent"] || "",
     });
     if (res && typeof res.cookie === "function") {
-      res.cookie("accessToken", refreshed.accessToken, getAuthCookieOptions(ACCESS_COOKIE_MS, req));
-      res.cookie("refreshToken", refreshed.refreshToken, getAuthCookieOptions(REFRESH_COOKIE_MS, req));
+      res.cookie(
+        "accessToken",
+        refreshed.accessToken,
+        getAuthCookieOptions(ACCESS_TOKEN_TTL_MS, req)
+      );
+      res.cookie(
+        "refreshToken",
+        refreshed.refreshToken,
+        getAuthCookieOptions(REFRESH_TOKEN_TTL_MS, req)
+      );
     }
     return await resolveAuthenticatedUser(refreshed.accessToken);
   } catch {
@@ -84,7 +92,6 @@ export const requireAuth = async (req, res, next) => {
       req.user = await resolveAuthenticatedUser(token);
       return next();
     } catch (err) {
-      // Only attempt silent refresh on 401 (expired/invalid access token), not 403 (suspended)
       if (err?.statusCode === 403) throw err;
     }
   }
@@ -98,9 +105,6 @@ export const requireAuth = async (req, res, next) => {
   throw ApiError.unauthorized("Authentication required");
 };
 
-/**
- * পাবলিক রাউটে টোকেন থাকলে req.user সেট করে, না থাকলে বা এক্সপায়ার হলে req.user = null রেখে এগিয়ে যায়।
- */
 export const optionalAuth = async (req, res, next) => {
   const token = extractAccessToken(req);
   if (token) {

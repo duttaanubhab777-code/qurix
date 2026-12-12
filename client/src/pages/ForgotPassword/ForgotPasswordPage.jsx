@@ -7,6 +7,7 @@ import PasswordInput from "../../components/ui/PasswordInput.jsx";
 import {
   AlertTriangleIcon,
   ArrowRightIcon,
+  CheckCircleIcon,
   ShieldCheckIcon,
 } from "../../components/ui/Icons.jsx";
 
@@ -14,11 +15,13 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setNotice("");
     setSubmitting(true);
     try {
       const res = await authApi.startHostedForgotPassword({
@@ -26,10 +29,16 @@ export default function ForgotPasswordPage() {
         newPassword,
       });
       const verifyUrl = res?.data?.verifyUrl;
-      if (!verifyUrl) {
-        throw new Error("Could not generate Hosted OTP reset link.");
+      if (verifyUrl) {
+        window.location.href = verifyUrl;
+        return;
       }
-      window.location.href = verifyUrl;
+      // Generic anti-enumeration response (A8 / E6)
+      setNotice(
+        res?.message ||
+          "If an account exists for that email, a password reset verification link has been prepared."
+      );
+      setSubmitting(false);
     } catch (err) {
       setError(getErrorMessage(err, "Could not start password reset"));
       setSubmitting(false);
@@ -46,6 +55,13 @@ export default function ForgotPasswordPage() {
             Enter your email and new password, then verify via Email Sender Hosted OTP.
           </p>
         </div>
+
+        {notice && (
+          <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            <CheckCircleIcon className="w-5 h-5 shrink-0 mt-0.5" />
+            <span>{notice}</span>
+          </div>
+        )}
 
         {error && (
           <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

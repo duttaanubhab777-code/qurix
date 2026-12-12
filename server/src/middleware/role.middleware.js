@@ -1,20 +1,39 @@
-import { isAdminEmail } from "../config/env.js";
-import { ROLES } from "../constants/roles.constants.js";
+import { normalizeRole } from "../constants/roles.constants.js";
+import { hasPermission } from "../constants/permissions.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 
-export const requireRole = (...allowedRoles) => (req, _res, next) => {
+/**
+ * Role guard. Normalizes legacy REVIEWER to TEACHER; trusts DB role resolved in requireAuth.
+ */
+export const requireRole = (...allowedRoles) => {
+  const normalizedAllowed = new Set(allowedRoles.map(normalizeRole));
+  return (req, _res, next) => {
+    if (!req.user) {
+      throw ApiError.unauthorized("Authentication required");
+    }
+
+    const userRole = normalizeRole(req.user.role);
+    if (!normalizedAllowed.has(userRole)) {
+      throw ApiError.forbidden("You do not have permission to perform this action");
+    }
+
+    next();
+  };
+};
+
+/**
+ * Permission guard backed by the centralized ROLE_PERMISSIONS matrix.
+ * Passes if the user has ANY of the listed permissions.
+ */
+export const requirePermission = (...requiredPermissions) => (req, _res, next) => {
   if (!req.user) {
     throw ApiError.unauthorized("Authentication required");
   }
 
-  const hasRole = allowedRoles.includes(req.user.role);
-  if (!hasRole) {
+  const userRole = normalizeRole(req.user.role);
+  const ok = requiredPermissions.some((perm) => hasPermission(userRole, perm));
+  if (!ok) {
     throw ApiError.forbidden("You do not have permission to perform this action");
-  }
-
-  // ADMIN রোলের জন্য ডাবল সেফটি: .env-এ ইমেইল থাকতেই হবে
-  if (req.user.role === ROLES.ADMIN && !isAdminEmail(req.user.email)) {
-    throw ApiError.forbidden("Admin access requires verified .env authorization");
   }
 
   next();

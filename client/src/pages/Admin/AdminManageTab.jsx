@@ -19,8 +19,9 @@ import { Chip, SectionCard, inputCls } from "./StudioParts.jsx";
 
 const ROLE_OPTIONS = [
   { value: "STUDENT", label: "Student", sublabel: "Can practice & take tests only" },
-  { value: "REVIEWER", label: "Reviewer", sublabel: "Can upload & review questions" },
-  { value: "ADMIN", label: "Admin", sublabel: "Full platform control" },
+  { value: "TEACHER", label: "Teacher", sublabel: "Can create & edit own questions & tests" },
+  { value: "ADMIN", label: "Admin", sublabel: "Can review, approve & manage users" },
+  { value: "SUPER_ADMIN", label: "Super Admin", sublabel: "Full platform & settings control" },
 ];
 
 const ROLE_FILTER_OPTIONS = [

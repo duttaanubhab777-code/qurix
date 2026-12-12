@@ -2,7 +2,8 @@ import { User } from "../models/user.model.js";
 import { Result } from "../models/result.model.js";
 import { PointTransaction } from "../models/point-transaction.model.js";
 import { Subject } from "../models/subject.model.js";
-import { USER_STATUSES } from "../constants/roles.constants.js";
+import { ROLES, USER_STATUSES } from "../constants/roles.constants.js";
+import { getAppSettings } from "../models/app-setting.model.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 
 const BOARD_FIELD_MAP = {
@@ -28,7 +29,12 @@ export const getLeaderboard = async (query = {}, currentUserId = null) => {
   const sortField = BOARD_FIELD_MAP[board] || BOARD_FIELD_MAP.TOTAL;
   const { page, limit, skip } = parsePagination(query, { defaultLimit: 25 });
 
-  const filter = { status: USER_STATUSES.ACTIVE };
+  const filter = {
+    status: USER_STATUSES.ACTIVE,
+    role: ROLES.STUDENT,
+    leaderboardOptOut: { $ne: true },
+  };
+  const settings = await getAppSettings();
 
   const [users, total] = await Promise.all([
     User.find(filter)
@@ -43,7 +49,7 @@ export const getLeaderboard = async (query = {}, currentUserId = null) => {
   const entries = users.map((u, idx) => ({
     rank: skip + idx + 1,
     userId: u._id.toString(),
-    fullName: u.fullName,
+    fullName: settings.hideLeaderboardNames ? `@${u.username}` : u.fullName,
     username: u.username,
     avatarUrl: u.avatarUrl,
     points: getNestedPoints(u, board),
@@ -60,6 +66,8 @@ export const getLeaderboard = async (query = {}, currentUserId = null) => {
       const myPoints = getNestedPoints(me, board);
       const higherCount = await User.countDocuments({
         status: USER_STATUSES.ACTIVE,
+        role: ROLES.STUDENT,
+        leaderboardOptOut: { $ne: true },
         [sortField]: { $gt: myPoints },
       });
       myRank = {

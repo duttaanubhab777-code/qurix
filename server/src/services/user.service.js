@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import { User } from "../models/user.model.js";
 import { ApiError } from "../utils/ApiError.js";
+import { revokeAllUserSessions } from "./auth.service.js";
 
 export const getUserProfile = async (userId) => {
   const user = await User.findById(userId)
@@ -16,11 +17,17 @@ export const updateUserProfile = async (userId, payload) => {
   if (payload.phone !== undefined) updates.phone = payload.phone || null;
   if (payload.classLevels !== undefined) updates.classLevels = payload.classLevels;
   if (payload.targetExamIds !== undefined) updates.targetExamIds = payload.targetExamIds;
+  if (payload.leaderboardOptOut !== undefined) {
+    updates.leaderboardOptOut = Boolean(payload.leaderboardOptOut);
+  }
   if (payload.preferences?.language) {
-    updates["preferences.language"] = payload.preferences.language;
+    updates["preferences.language"] = String(payload.preferences.language).toUpperCase();
   }
   if (payload.preferences?.theme) {
-    updates["preferences.theme"] = payload.preferences.theme;
+    updates["preferences.theme"] = String(payload.preferences.theme).toLowerCase();
+  }
+  if (payload.preferences?.motion) {
+    updates["preferences.motion"] = String(payload.preferences.motion).toLowerCase();
   }
 
   const user = await User.findByIdAndUpdate(
@@ -46,5 +53,9 @@ export const changeUserPassword = async (userId, { currentPassword, newPassword 
 
   user.passwordHash = await bcrypt.hash(newPassword, 12);
   await user.save();
+
+  // A7: Revoke all existing sessions & bump tokenVersion on password change
+  await revokeAllUserSessions(user._id);
+
   return { updated: true };
 };

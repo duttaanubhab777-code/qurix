@@ -1,13 +1,16 @@
 import { Result } from "../models/result.model.js";
 import { TestAttempt } from "../models/attempt.model.js";
 import { Test } from "../models/test.model.js";
-import { ROLES } from "../constants/roles.constants.js";
+import { ROLES, normalizeRole } from "../constants/roles.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { evaluateTestAttempt } from "../utils/calculate-score.js";
 
-const isPrivileged = (user) =>
-  Boolean(user && [ROLES.REVIEWER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(user.role));
+const isAdminRole = (user) =>
+  Boolean(
+    user &&
+      [ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(normalizeRole(user.role))
+  );
 
 export const listMyResults = async (userId, query = {}) => {
   const { page, limit, skip } = parsePagination(query);
@@ -32,14 +35,21 @@ export const listMyResults = async (userId, query = {}) => {
 
 export const getResultById = async (resultId, user) => {
   const result = await Result.findById(resultId)
-    .populate("testId", "title domain testKind language totalMarks durationSeconds")
+    .populate("testId", "title domain testKind language totalMarks durationSeconds createdBy")
     .lean();
 
   if (!result) {
     throw ApiError.notFound("Result not found");
   }
 
-  if (result.userId.toString() !== user.id && !isPrivileged(user)) {
+  const isOwner = result.userId.toString() === user.id;
+  const isTeacherOfTest =
+    normalizeRole(user?.role) === ROLES.TEACHER &&
+    result.testId?.createdBy &&
+    result.testId.createdBy.toString() === user.id;
+
+  // E3: Teachers may view results only for their own attempts or tests they created
+  if (!isOwner && !isAdminRole(user) && !isTeacherOfTest) {
     throw ApiError.forbidden("You do not have access to this result");
   }
 

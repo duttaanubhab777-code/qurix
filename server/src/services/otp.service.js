@@ -1,10 +1,12 @@
 import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
-import { env, isAdminEmail } from "../config/env.js";
+import { env, isSuperAdminBootstrapEmail } from "../config/env.js";
 import { User } from "../models/user.model.js";
 import { PendingAuth } from "../models/pending-auth.model.js";
+import { getAppSettings } from "../models/app-setting.model.js";
 import { ROLES, USER_STATUSES } from "../constants/roles.constants.js";
 import { ApiError } from "../utils/ApiError.js";
+import { revokeAllUserSessions } from "./auth.service.js";
 
 const ensureOtpKey = () => {
   if (!env.EMAIL_SENDER_OTP_KEY) {
@@ -31,14 +33,10 @@ const timingSafeHexEqual = (a = "", b = "") => {
   return crypto.timingSafeEqual(bufA, bufB);
 };
 
-/**
- * Mode 1: Email Sender Hosted Verify (Zero-Proxy Signed Redirect)
- * সার্ভার থেকে কোনো আউটবাউন্ড HTTP কল হয় না — লোকাল HMAC-SHA256 সাইন করে রিডাইরেক্ট URL বানায়।
- */
 export const buildZeroProxyStartUrl = ({ email, purpose, redirectUrl }) => {
   const key = ensureOtpKey();
   const normalizedEmail = String(email).trim().toLowerCase();
-  const exp = Math.floor(Date.now() / 1000) + 300; // ৫ মিনিট মেয়াদ
+  const exp = Math.floor(Date.now() / 1000) + 300;
 
   const message = `start:${normalizedEmail}:${purpose}:${redirectUrl}:${exp}`;
   const sig = signHmacHex(key, message);
@@ -59,9 +57,6 @@ export const buildZeroProxyStartUrl = ({ email, purpose, redirectUrl }) => {
   };
 };
 
-/**
- * Zero-Proxy Callback লোকাল ভেরিফিকেশন (exp চেক + crypto.timingSafeEqual HMAC যাচাই)
- */
 export const verifyZeroProxyCallback = ({ token, email, purpose, exp, sig }) => {
   const key = ensureOtpKey();
 
@@ -86,6 +81,11 @@ export const verifyZeroProxyCallback = ({ token, email, purpose, exp, sig }) => 
 };
 
 export const startHostedRegister = async (payload, callbackBaseUrl) => {
+  const settings = await getAppSettings();
+  if (!settings.registrationOpen) {
+    throw ApiError.forbidden("New account registrations are currently closed.");
+  }
+
   const email = payload.email.trim().toLowerCase();
   const username = payload.username.trim().toLowerCase();
 
@@ -130,28 +130,46 @@ export const startHostedRegister = async (payload, callbackBaseUrl) => {
   return { verifyUrl, exp };
 };
 
+/**
+ * A8: Anti-enumeration & anti-griefing forgot-password starter.
+ * - Never returns 404 when email does not exist (returns generic ok response).
+ * - Does not overwrite an unexpired pending reset request.
+ */
 export const startHostedForgotPassword = async ({ email, newPassword }, callbackBaseUrl) => {
   const normalizedEmail = email.trim().toLowerCase();
   const user = await User.findOne({ email: normalizedEmail }).select("_id").lean();
 
   if (!user) {
-    throw ApiError.notFound("No account found with this email address");
+    return {
+      accepted: true,
+      verifyUrl: null,
+      exp: null,
+      message: "If an account exists for this email, you can continue verification.",
+    };
   }
 
-  const passwordHash = await bcrypt.hash(newPassword, 12);
+  const now = new Date();
+  const existingPending = await PendingAuth.findOne({
+    email: normalizedEmail,
+    purpose: "forgot_password",
+    expiresAt: { $gt: now },
+  }).lean();
 
-  await PendingAuth.findOneAndUpdate(
-    { email: normalizedEmail, purpose: "forgot_password" },
-    {
-      $set: {
-        email: normalizedEmail,
-        purpose: "forgot_password",
-        passwordHash,
-        expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+  if (!existingPending) {
+    const passwordHash = await bcrypt.hash(newPassword, 12);
+    await PendingAuth.findOneAndUpdate(
+      { email: normalizedEmail, purpose: "forgot_password" },
+      {
+        $set: {
+          email: normalizedEmail,
+          purpose: "forgot_password",
+          passwordHash,
+          expiresAt: new Date(Date.now() + 15 * 60 * 1000),
+        },
       },
-    },
-    { upsert: true, returnDocument: "after" }
-  );
+      { upsert: true, returnDocument: "after" }
+    );
+  }
 
   const redirectUrl = `${callbackBaseUrl.replace(/\/+$/, "")}/api/v1/auth/otp/callback`;
   const { verifyUrl, exp } = buildZeroProxyStartUrl({
@@ -160,7 +178,12 @@ export const startHostedForgotPassword = async ({ email, newPassword }, callback
     redirectUrl,
   });
 
-  return { verifyUrl, exp };
+  return {
+    accepted: true,
+    verifyUrl,
+    exp,
+    message: "If an account exists for this email, you can continue verification.",
+  };
 };
 
 export const completeHostedCallback = async (query) => {
@@ -189,7 +212,7 @@ export const completeHostedCallback = async (query) => {
         phone: pending.phone || null,
         passwordHash: pending.passwordHash,
         isEmailVerified: true,
-        role: isAdminEmail(email) ? ROLES.ADMIN : ROLES.STUDENT,
+        role: isSuperAdminBootstrapEmail(email) ? ROLES.SUPER_ADMIN : ROLES.STUDENT,
         status: USER_STATUSES.ACTIVE,
       });
     }
@@ -206,6 +229,8 @@ export const completeHostedCallback = async (query) => {
     if (!updated) {
       throw ApiError.notFound("Account no longer exists");
     }
+    // A7: Revoke all active sessions and bump tokenVersion on password reset
+    await revokeAllUserSessions(updated._id);
     await PendingAuth.deleteOne({ _id: pending._id });
     return { purpose: "forgot_password", email };
   }

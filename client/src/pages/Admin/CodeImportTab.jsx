@@ -4,6 +4,7 @@ import { catalogueApi } from "../../services/catalogue.api.js";
 import { questionApi } from "../../services/question.api.js";
 import { uploadApi } from "../../services/upload.api.js";
 import { getErrorMessage } from "../../utils/format.js";
+import { svgToSafeDataUrl } from "../../utils/sanitizeSvg.js";
 import MathText from "../../components/common/MathText.jsx";
 import DiagramImage from "../../components/ui/DiagramImage.jsx";
 import ImageCropModal from "../../components/ui/ImageCropModal.jsx";
@@ -776,9 +777,10 @@ export default function CodeImportTab({
                       <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-600">
                         Inline SVG Graph (auto-uploads as crisp PNG)
                       </p>
-                      <div
-                        className="max-w-md [&>svg]:h-auto [&>svg]:w-full"
-                        dangerouslySetInnerHTML={{ __html: it.questionMedia.svg }}
+                      <img
+                        src={svgToSafeDataUrl(it.questionMedia.svg)}
+                        alt={it.questionMedia.alt || "Inline SVG diagram preview"}
+                        className="h-auto w-full max-w-md"
                       />
                     </div>
                   ) : it.questionMedia?.base64 || it.questionMedia?.url ? (

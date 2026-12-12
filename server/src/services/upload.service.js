@@ -1,5 +1,9 @@
 import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
 import { TestAttempt } from "../models/attempt.model.js";
+import { Question } from "../models/question.model.js";
+import { Passage } from "../models/passage.model.js";
+import { UploadAsset } from "../models/upload.model.js";
+import { ROLES, normalizeRole } from "../constants/roles.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { recordAuditLog } from "../utils/audit.js";
 import {
@@ -14,6 +18,49 @@ let lastOpportunisticCleanup = 0;
 /**
  * Cloudinary Zero-Waste: পুরনো বা ডিলিট হওয়া অ্যাসেট সঙ্গে সঙ্গে ডিলিট করে
  */
+const QUESTION_ASSET_PREFIX = "qurix/question-assets/";
+
+/**
+ * A5: Validates that a Cloudinary publicId is strictly under qurix/question-assets/,
+ * not referenced by any Question or Passage, and owned by the caller if TEACHER.
+ */
+export const assertCanDeleteQuestionAsset = async (publicId, actor = null) => {
+  const id = String(publicId || "").trim();
+  if (!id || !id.startsWith(QUESTION_ASSET_PREFIX) || id.includes("..")) {
+    throw ApiError.forbidden(
+      "Asset deletion is restricted to files under qurix/question-assets/"
+    );
+  }
+
+  const [inQuestion, inPassage] = await Promise.all([
+    Question.exists({
+      $or: [
+        { "content.assets.publicId": id },
+        { "options.content.assets.publicId": id },
+        { "solution.content.assets.publicId": id },
+      ],
+    }),
+    Passage.exists({ "content.assets.publicId": id }),
+  ]);
+
+  if (inQuestion || inPassage) {
+    throw ApiError.conflict(
+      "Cannot delete asset while it is still referenced by a question or passage"
+    );
+  }
+
+  const actorRole = actor ? normalizeRole(actor.role) : ROLES.STUDENT;
+  if (actorRole !== ROLES.ADMIN && actorRole !== ROLES.SUPER_ADMIN) {
+    const owned = await UploadAsset.exists({
+      publicId: id,
+      uploadedBy: actor?.id,
+    });
+    if (!owned) {
+      throw ApiError.forbidden("You can only delete question assets that you uploaded");
+    }
+  }
+};
+
 export const destroyCloudinaryAsset = async (publicId) => {
   if (!publicId || !isCloudinaryConfigured()) return { skipped: true };
   try {
@@ -32,6 +79,7 @@ export const uploadBufferToCloudinary = async ({
   folder = "qurix/misc",
   tags = [],
   replacePublicId = "",
+  uploadedBy = null,
 }) => {
   if (!isCloudinaryConfigured()) {
     throw ApiError.badRequest(
@@ -55,9 +103,20 @@ export const uploadBufferToCloudinary = async ({
     stream.end(buffer);
   });
 
-  // Zero-Waste: পুরনো অ্যাসেট থাকলে তাৎক্ষণিক ডিলিট
+  if (folder === "qurix/question-assets" && uploadedBy) {
+    await UploadAsset.create({
+      uploadedBy,
+      publicId: uploaded.public_id,
+      secureUrl: uploaded.secure_url,
+      resourceType: "IMAGE",
+      format: uploaded.format || "",
+      bytes: uploaded.bytes || 0,
+    }).catch(() => {});
+  }
+
   if (replacePublicId && replacePublicId !== uploaded.public_id) {
     await destroyCloudinaryAsset(replacePublicId);
+    await UploadAsset.deleteOne({ publicId: replacePublicId }).catch(() => {});
   }
 
   return {

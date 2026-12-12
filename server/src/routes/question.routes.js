@@ -2,8 +2,8 @@ import { Router } from "express";
 import * as questionController from "../controllers/question.controller.js";
 import { validate } from "../middleware/validate.middleware.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
-import { requireRole } from "../middleware/role.middleware.js";
-import { ROLES } from "../constants/roles.constants.js";
+import { requirePermission } from "../middleware/role.middleware.js";
+import { PERMISSIONS } from "../constants/permissions.constants.js";
 import {
   createQuestionSchema,
   updateQuestionSchema,
@@ -16,46 +16,73 @@ import {
 } from "../validators/question.validator.js";
 
 const router = Router();
-const editorRoles = [
+const canEdit = [requireAuth, requirePermission(PERMISSIONS.QUESTION_CREATE)];
+const canApprove = [requireAuth, requirePermission(PERMISSIONS.QUESTION_APPROVE)];
+const canDelete = [
   requireAuth,
-  requireRole(ROLES.REVIEWER, ROLES.ADMIN, ROLES.SUPER_ADMIN),
+  requirePermission(
+    PERMISSIONS.QUESTION_DELETE_OWN_DRAFT,
+    PERMISSIONS.QUESTION_DELETE_SOFT,
+    PERMISSIONS.QUESTION_DELETE_HARD
+  ),
 ];
-const adminOnly = [requireAuth, requireRole(ROLES.ADMIN, ROLES.SUPER_ADMIN)];
 
-// স্ট্যাটিক পাথগুলো /:id-এর আগে রাখতে হবে
+// Static paths must precede /:id
 router.post(
   "/check-duplicate",
-  ...editorRoles,
+  ...canEdit,
   validate(checkDuplicateQuestionSchema),
   questionController.checkDuplicateQuestion
 );
 router.post(
   "/bulk-check-duplicates",
-  ...editorRoles,
+  ...canEdit,
   questionController.bulkCheckDuplicateQuestions
 );
 router.patch(
   "/bulk-review",
-  ...editorRoles,
+  ...canApprove,
   validate(bulkReviewQuestionsSchema),
   questionController.bulkReviewQuestions
 );
 
-// Question Bank is restricted to Admin / Reviewer roles only (students take tests via /tests)
-router.get("/", ...editorRoles, validate(listQuestionsSchema), questionController.listQuestions);
-router.get("/:id", ...editorRoles, validate(getQuestionSchema), questionController.getQuestionById);
+router.get(
+  "/",
+  requireAuth,
+  requirePermission(PERMISSIONS.QUESTION_VIEW),
+  validate(listQuestionsSchema),
+  questionController.listQuestions
+);
+router.get(
+  "/:id",
+  requireAuth,
+  requirePermission(PERMISSIONS.QUESTION_VIEW),
+  validate(getQuestionSchema),
+  questionController.getQuestionById
+);
 
-router.post("/", ...editorRoles, validate(createQuestionSchema), questionController.createQuestion);
-router.patch("/:id", ...editorRoles, validate(updateQuestionSchema), questionController.updateQuestion);
+router.post(
+  "/",
+  ...canEdit,
+  validate(createQuestionSchema),
+  questionController.createQuestion
+);
+router.patch(
+  "/:id",
+  ...canEdit,
+  validate(updateQuestionSchema),
+  questionController.updateQuestion
+);
+// A4: Teachers may submit their own drafts via SUBMIT, while APPROVE/REJECT require QUESTION_APPROVE (enforced in service + route)
 router.patch(
   "/:id/review",
-  ...editorRoles,
+  ...canEdit,
   validate(reviewQuestionSchema),
   questionController.reviewQuestion
 );
 router.delete(
   "/:id",
-  ...adminOnly,
+  ...canDelete,
   validate(questionIdParamSchema),
   questionController.deleteQuestion
 );

@@ -23,12 +23,24 @@ export default function LoginPage() {
     }
   }, [isAuthenticated, navigate, redirectTo]);
 
+  const OTP_ERROR_MESSAGES = {
+    expired: "Your verification link has expired. Please request a new one.",
+    invalid_signature: "Verification signature was invalid. Please try again.",
+    already_registered: "An account with that email or username already exists.",
+    registration_closed: "New registrations are currently closed.",
+    not_found: "No pending verification request was found. Please try again.",
+    verification_failed: "Email verification failed. Please try again.",
+  };
+
   const verifiedFlag = searchParams.get("verified");
-  const otpError = searchParams.get("otp_error");
+  const rawOtpError = searchParams.get("otp_error");
+  const otpError = rawOtpError && Object.prototype.hasOwnProperty.call(OTP_ERROR_MESSAGES, rawOtpError)
+    ? OTP_ERROR_MESSAGES[rawOtpError]
+    : "";
 
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState(otpError || "");
+  const [error, setError] = useState(otpError);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e) => {

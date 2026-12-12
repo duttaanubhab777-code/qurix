@@ -1,6 +1,18 @@
 import { z } from "zod";
 import { objectIdSchema } from "./common.validator.js";
 
+const themeSchema = z
+  .string()
+  .trim()
+  .transform((v) => v.toLowerCase())
+  .pipe(z.enum(["light", "dark", "system"]));
+
+const motionSchema = z
+  .string()
+  .trim()
+  .transform((v) => v.toLowerCase())
+  .pipe(z.enum(["auto", "full", "reduced"]));
+
 export const updateProfileSchema = z.object({
   body: z
     .object({
@@ -8,10 +20,12 @@ export const updateProfileSchema = z.object({
       phone: z.string().trim().nullable().optional(),
       classLevels: z.array(z.string().trim().min(1).max(20)).max(5).optional(),
       targetExamIds: z.array(objectIdSchema).max(10).optional(),
+      leaderboardOptOut: z.boolean().optional(),
       preferences: z
         .object({
           language: z.enum(["EN", "BN"]).optional(),
-          theme: z.enum(["LIGHT", "DARK", "SYSTEM"]).optional(),
+          theme: themeSchema.optional(),
+          motion: motionSchema.optional(),
         })
         .optional(),
     })

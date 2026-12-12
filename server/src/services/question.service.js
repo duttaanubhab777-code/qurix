@@ -12,7 +12,8 @@ import {
   QUESTION_DOMAINS,
   QUESTION_STATUSES,
 } from "../constants/question.constants.js";
-import { ROLES } from "../constants/roles.constants.js";
+import { ROLES, normalizeRole } from "../constants/roles.constants.js";
+import { getAppSettings } from "../models/app-setting.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { escapeRegex } from "../utils/sanitize.js";
@@ -608,10 +609,18 @@ export const createQuestion = async (payload, auditCtx = {}, actorRole = ROLES.R
   return created.toObject();
 };
 
-export const updateQuestion = async (id, payload, auditCtx = {}) => {
+export const updateQuestion = async (id, payload, auditCtx = {}, actor = null) => {
   const question = await Question.findById(id).select("+answer +solution");
   if (!question) {
     throw ApiError.notFound("Question not found");
+  }
+
+  const actorRole = normalizeRole(actor?.role || auditCtx.actorRole);
+  const actorId = String(actor?.id || auditCtx.actorId || "");
+  if (actorRole === ROLES.TEACHER) {
+    if (!question.createdBy || question.createdBy.toString() !== actorId) {
+      throw ApiError.forbidden("Teachers can only edit their own questions");
+    }
   }
 
   const nextType = payload.type ?? question.type;
@@ -745,12 +754,15 @@ export const updateQuestion = async (id, payload, auditCtx = {}) => {
     if (payload.metadata) question.metadata = payload.metadata;
   }
 
-  // Approved প্রশ্নের মূল কন্টেন্ট/অপশন/উত্তর বদলালে version ১ বাড়বে
+  // Approved question edits: bump version; if edited by a teacher, return to PENDING_REVIEW (A4)
   if (
     question.status === QUESTION_STATUSES.APPROVED &&
     (payload.content || payload.options || payload.answer || payload.solution)
   ) {
     question.version = (question.version || 1) + 1;
+    if (actorRole === ROLES.TEACHER) {
+      question.status = QUESTION_STATUSES.PENDING_REVIEW;
+    }
   }
 
   await question.save();
@@ -780,7 +792,8 @@ export const updateQuestion = async (id, payload, auditCtx = {}) => {
 export const reviewQuestion = async (
   id,
   { action, reviewNotes = "" },
-  auditCtx = {}
+  auditCtx = {},
+  actor = null
 ) => {
   const config = REVIEW_ACTION_CONFIG[action];
   if (!config) {
@@ -790,6 +803,31 @@ export const reviewQuestion = async (
   const question = await Question.findById(id);
   if (!question) {
     throw ApiError.notFound("Question not found");
+  }
+
+  const actorRole = normalizeRole(actor?.role || auditCtx.actorRole);
+  const actorId = String(actor?.id || auditCtx.actorId || "");
+  const isOwner = Boolean(question.createdBy && question.createdBy.toString() === actorId);
+
+  if (actorRole === ROLES.TEACHER) {
+    if (action === "SUBMIT") {
+      if (!isOwner) {
+        throw ApiError.forbidden("Teachers can only submit their own questions for review");
+      }
+    } else if (action === "ARCHIVE") {
+      if (!isOwner || question.status !== QUESTION_STATUSES.DRAFT) {
+        throw ApiError.forbidden("Teachers can only archive their own draft questions");
+      }
+    } else {
+      throw ApiError.forbidden("Teachers cannot approve, reject, or restore questions");
+    }
+  }
+
+  if (action === "APPROVE" && actorRole === ROLES.ADMIN && isOwner) {
+    const settings = await getAppSettings();
+    if (!settings.allowSelfApprove) {
+      throw ApiError.forbidden("Admins cannot approve their own questions unless self-approval is enabled");
+    }
   }
 
   if (!config.allowedFrom.includes(question.status)) {
@@ -835,17 +873,32 @@ export const reviewQuestion = async (
 
 export const bulkReviewQuestions = async (
   { questionIds, action, reviewNotes = "" },
-  auditCtx = {}
+  auditCtx = {},
+  actor = null
 ) => {
   const config = REVIEW_ACTION_CONFIG[action];
   if (!config) {
     throw ApiError.badRequest(`Unsupported bulk review action: ${action}`);
   }
 
-  const questions = await Question.find({
+  const actorRole = normalizeRole(actor?.role || auditCtx.actorRole);
+  const actorId = String(actor?.id || auditCtx.actorId || "");
+  if (actorRole !== ROLES.ADMIN && actorRole !== ROLES.SUPER_ADMIN) {
+    throw ApiError.forbidden("Only administrators can bulk review questions");
+  }
+
+  const findFilter = {
     _id: { $in: questionIds },
     status: { $in: config.allowedFrom },
-  })
+  };
+  if (action === "APPROVE" && actorRole === ROLES.ADMIN) {
+    const settings = await getAppSettings();
+    if (!settings.allowSelfApprove && actorId) {
+      findFilter.createdBy = { $ne: actorId };
+    }
+  }
+
+  const questions = await Question.find(findFilter)
     .select("_id passageId status")
     .lean();
 
@@ -892,10 +945,39 @@ export const bulkReviewQuestions = async (
   };
 };
 
-export const deleteQuestion = async (id, auditCtx = {}) => {
+export const deleteQuestion = async (id, auditCtx = {}, actor = null) => {
   const question = await Question.findById(id).select("+answer +solution").lean();
   if (!question) {
     throw ApiError.notFound("Question not found");
+  }
+
+  const actorRole = normalizeRole(actor?.role || auditCtx.actorRole || ROLES.SUPER_ADMIN);
+  const actorId = String(actor?.id || auditCtx.actorId || "");
+
+  if (actorRole === ROLES.TEACHER) {
+    if (
+      !question.createdBy ||
+      question.createdBy.toString() !== actorId ||
+      question.status !== QUESTION_STATUSES.DRAFT
+    ) {
+      throw ApiError.forbidden("Teachers can only delete their own draft questions");
+    }
+  }
+
+  // ADMIN performs soft-delete (ARCHIVED); SUPER_ADMIN & teacher-own-draft hard-delete
+  if (actorRole === ROLES.ADMIN) {
+    await Question.updateOne({ _id: id }, { $set: { status: QUESTION_STATUSES.ARCHIVED } });
+    if (question.passageId) {
+      await syncPassageQuestionCount(question.passageId);
+    }
+    await recordAuditLog({
+      ...auditCtx,
+      action: "QUESTION_SOFT_DELETED",
+      resourceType: "Question",
+      resourceId: id,
+      metadata: { domain: question.domain, type: question.type, previousStatus: question.status },
+    });
+    return { id, archived: true };
   }
 
   const publicIds = extractAssetPublicIds(question);

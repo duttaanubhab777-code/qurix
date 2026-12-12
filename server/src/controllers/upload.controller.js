@@ -8,7 +8,6 @@ export const uploadAnswerSheet = async (req, res) => {
     throw ApiError.badRequest("Please capture a live answer sheet photo");
   }
 
-  // Opportunistic 7-day cleanup without requiring an external cronjob
   uploadService.maybeTriggerOpportunisticCleanup();
 
   const uploaded = await uploadService.uploadBufferToCloudinary({
@@ -29,11 +28,16 @@ export const uploadQuestionAsset = async (req, res) => {
   }
 
   const replacePublicId = req.body?.replacePublicId || "";
+  if (replacePublicId) {
+    await uploadService.assertCanDeleteQuestionAsset(String(replacePublicId), req.user);
+  }
+
   const uploaded = await uploadService.uploadBufferToCloudinary({
     buffer: req.file.buffer,
     folder: "qurix/question-assets",
-    tags: ["qurix_question_asset"],
+    tags: ["qurix_question_asset", `user_${req.user.id}`],
     replacePublicId,
+    uploadedBy: req.user.id,
   });
 
   return ApiResponse.send(res, 201, "Question asset uploaded successfully", {
@@ -47,6 +51,7 @@ export const deleteUploadedAsset = async (req, res) => {
     throw ApiError.badRequest("publicId is required");
   }
 
+  await uploadService.assertCanDeleteQuestionAsset(String(publicId), req.user);
   const result = await uploadService.destroyCloudinaryAsset(String(publicId));
   return ApiResponse.send(res, 200, "Asset cleanup processed", result);
 };

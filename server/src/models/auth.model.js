@@ -22,7 +22,7 @@ const authSessionSchema = new mongoose.Schema(
     },
     fcmToken: {
       type: String,
-      default: null, // ভবিষ্যতে Android Push Notification-এর জন্য
+      default: null,
     },
     userAgent: {
       type: String,
@@ -35,6 +35,20 @@ const authSessionSchema = new mongoose.Schema(
     isRevoked: {
       type: Boolean,
       default: false,
+      index: true,
+    },
+    replacedBySessionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "AuthSession",
+      default: null,
+    },
+    graceUntil: {
+      type: Date,
+      default: null,
+    },
+    lastUsedAt: {
+      type: Date,
+      default: Date.now,
     },
     expiresAt: {
       type: Date,
@@ -45,6 +59,7 @@ const authSessionSchema = new mongoose.Schema(
 );
 
 authSessionSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+authSessionSchema.index({ userId: 1, isRevoked: 1, createdAt: 1 });
 
 export const AuthSession =
   mongoose.models.AuthSession ||

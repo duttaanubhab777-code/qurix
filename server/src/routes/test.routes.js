@@ -2,8 +2,9 @@ import { Router } from "express";
 import * as testController from "../controllers/test.controller.js";
 import { validate } from "../middleware/validate.middleware.js";
 import { requireAuth, optionalAuth } from "../middleware/auth.middleware.js";
-import { requireRole } from "../middleware/role.middleware.js";
-import { ROLES } from "../constants/roles.constants.js";
+import { requirePermission } from "../middleware/role.middleware.js";
+import { testGenerateRateLimiter } from "../middleware/rate-limit.middleware.js";
+import { PERMISSIONS } from "../constants/permissions.constants.js";
 import {
   generateAutoTestSchema,
   createManualTestSchema,
@@ -12,17 +13,21 @@ import {
 } from "../validators/test.validator.js";
 
 const router = Router();
-const adminOnly = [requireAuth, requireRole(ROLES.ADMIN, ROLES.SUPER_ADMIN)];
+const canCreateManual = [
+  requireAuth,
+  requirePermission(PERMISSIONS.TEST_CREATE_DRAFT, PERMISSIONS.TEST_MANAGE_ANY),
+];
 
 router.post(
   "/generate",
   requireAuth,
+  testGenerateRateLimiter,
   validate(generateAutoTestSchema),
   testController.generateAutoTest
 );
 router.post(
   "/manual",
-  ...adminOnly,
+  ...canCreateManual,
   validate(createManualTestSchema),
   testController.createManualTest
 );

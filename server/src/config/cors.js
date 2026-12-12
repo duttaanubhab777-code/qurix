@@ -1,5 +1,6 @@
 import cors from "cors";
 import { env } from "./env.js";
+import { ApiError } from "../utils/ApiError.js";
 
 const CAPACITOR_ORIGINS = [
   "capacitor://localhost",
@@ -7,23 +8,37 @@ const CAPACITOR_ORIGINS = [
   "http://localhost",
 ];
 
-const normalizeOrigin = (o) => String(o || "").trim().replace(/\/+$/, "").toLowerCase();
+export const normalizeOrigin = (o) =>
+  String(o || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .toLowerCase();
 
 const allowedOrigins = new Set(
   [
-    ...env.CLIENT_URL.split(",").map((origin) => origin.trim()).filter(Boolean),
-    ...CAPACITOR_ORIGINS,
+    ...env.CLIENT_URL.split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
+    ...(env.ENABLE_CAPACITOR_ORIGINS ? CAPACITOR_ORIGINS : []),
   ].map(normalizeOrigin)
 );
 
-const isSameHostOrigin = (origin, req) => {
+export const isSameHostOrigin = (origin, req) => {
   const host = req?.headers?.["x-forwarded-host"] || req?.get?.("host");
   if (!origin || !host) return false;
   try {
-    return new URL(origin).host.toLowerCase() === String(host).split(",")[0].trim().toLowerCase();
+    return (
+      new URL(origin).host.toLowerCase() ===
+      String(host).split(",")[0].trim().toLowerCase()
+    );
   } catch {
     return false;
   }
+};
+
+export const isAllowedOrigin = (origin, req) => {
+  if (!origin) return true;
+  return isSameHostOrigin(origin, req) || allowedOrigins.has(normalizeOrigin(origin));
 };
 
 export const corsMiddleware = cors((req, callback) => {
@@ -31,13 +46,12 @@ export const corsMiddleware = cors((req, callback) => {
   const baseOpts = {
     credentials: true,
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id", "Idempotency-Key"],
   };
 
-  // Allow non-browser clients (curl, health checks, native requests) and same-origin requests
-  if (!origin || isSameHostOrigin(origin, req) || allowedOrigins.has(normalizeOrigin(origin))) {
+  if (isAllowedOrigin(origin, req)) {
     return callback(null, { ...baseOpts, origin: true });
   }
 
-  return callback(new Error(`CORS blocked for origin: ${origin}`));
+  return callback(ApiError.forbidden(`CORS blocked for origin: ${origin}`));
 });

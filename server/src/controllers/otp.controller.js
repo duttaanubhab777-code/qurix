@@ -40,6 +40,16 @@ const resolveFrontendOrigin = (req) => {
   return firstClient || resolveBaseUrl(req);
 };
 
+const mapOtpErrorCode = (err) => {
+  const msg = String(err?.message || "").toLowerCase();
+  if (msg.includes("expired")) return "expired";
+  if (msg.includes("signature") || msg.includes("tampered")) return "invalid_signature";
+  if (msg.includes("already")) return "already_registered";
+  if (msg.includes("closed") || msg.includes("disabled")) return "registration_closed";
+  if (msg.includes("not found") || msg.includes("no pending")) return "not_found";
+  return "verification_failed";
+};
+
 export const startRegister = async (req, res) => {
   const data = await otpService.startHostedRegister(
     req.validated.body,
@@ -53,7 +63,12 @@ export const startForgotPassword = async (req, res) => {
     req.validated.body,
     resolveBaseUrl(req)
   );
-  return ApiResponse.send(res, 200, "Hosted OTP reset link generated", data);
+  return ApiResponse.send(
+    res,
+    200,
+    "If an account exists for that email, a password reset verification flow has been initiated.",
+    data
+  );
 };
 
 export const handleCallback = async (req, res) => {
@@ -63,7 +78,7 @@ export const handleCallback = async (req, res) => {
     const flag = result.purpose === "forgot_password" ? "reset" : "register";
     return res.redirect(302, `${frontend}/login?verified=${flag}`);
   } catch (err) {
-    const msg = encodeURIComponent(err?.message || "OTP verification failed");
-    return res.redirect(302, `${frontend}/login?otp_error=${msg}`);
+    const code = mapOtpErrorCode(err);
+    return res.redirect(302, `${frontend}/login?otp_error=${code}`);
   }
 };

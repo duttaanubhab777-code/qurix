@@ -45,7 +45,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     await clearTestDb();
   });
 
-  it.fails("A1 [P0]: DB ADMIN not in ADMIN_EMAILS should NOT be downgraded to STUDENT on login", async () => {
+  it("A1 [P0]: DB ADMIN not in ADMIN_EMAILS should NOT be downgraded to STUDENT on login", async () => {
     await User.create({
       fullName: "Promoted Admin",
       username: "promoted_admin",
@@ -66,7 +66,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     expect(fresh.role).toBe(ROLES.ADMIN);
   });
 
-  it.fails("A1 [P0]: DB SUPER_ADMIN whose email is in ADMIN_EMAILS should remain SUPER_ADMIN", async () => {
+  it("A1 [P0]: DB SUPER_ADMIN whose email is in ADMIN_EMAILS should remain SUPER_ADMIN", async () => {
     const { cookieHeader } = await createAuthenticatedUser({
       role: ROLES.SUPER_ADMIN,
       email: "admin@qurix.test",
@@ -80,7 +80,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     expect(res.body.data.user.role).toBe(ROLES.SUPER_ADMIN);
   });
 
-  it.fails("A2 [P0]: Direct POST /auth/register must NOT mint an unverified ADMIN for ADMIN_EMAILS", async () => {
+  it("A2 [P0]: Direct POST /auth/register must NOT mint an unverified ADMIN for ADMIN_EMAILS", async () => {
     const res = await apiRequest()
       .post("/api/v1/auth/register")
       .send({
@@ -95,7 +95,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     expect(res.body?.data?.user?.role).not.toBe(ROLES.ADMIN);
   });
 
-  it.fails("A3 [P1]: ADMIN must NOT be able to change their own role or suspend a SUPER_ADMIN", async () => {
+  it("A3 [P1]: ADMIN must NOT be able to change their own role or suspend a SUPER_ADMIN", async () => {
     const admin = await createAuthenticatedUser({
       role: ROLES.ADMIN,
       email: "admin@qurix.test",
@@ -119,7 +119,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     expect(suspendSaRes.status).toBe(403);
   });
 
-  it.fails("A4 [P1]: REVIEWER must NOT be able to self-approve their own question", async () => {
+  it("A4 [P1]: REVIEWER must NOT be able to self-approve their own question", async () => {
     const reviewer = await createAuthenticatedUser({ role: ROLES.REVIEWER });
 
     const q = await Question.create({
@@ -146,7 +146,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     expect(res.status).toBe(403);
   });
 
-  it.fails("A5 [P1]: DELETE /uploads/asset must reject publicIds outside qurix/question-assets/", async () => {
+  it("A5 [P1]: DELETE /uploads/asset must reject publicIds outside qurix/question-assets/", async () => {
     const cloudinaryMock = mockCloudinary();
     try {
       const reviewer = await createAuthenticatedUser({ role: ROLES.REVIEWER });
@@ -163,7 +163,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     }
   });
 
-  it.fails("A6 [P1]: REVIEWER/TEACHER should be allowed to add a chapter in the Studio", async () => {
+  it("A6 [P1]: REVIEWER/TEACHER should be allowed to add a chapter in the Studio", async () => {
     const reviewer = await createAuthenticatedUser({ role: ROLES.REVIEWER });
     const subject = await Subject.create({
       name: "Physics",
@@ -371,7 +371,7 @@ describe("Phase 0 — P0/P1 Bug Reproductions (Baseline)", () => {
     expect(resultCount).toBe(1);
   });
 
-  it.fails("D2 [P1]: PATCH /users/profile must persist preferences.theme and preferences.language", async () => {
+  it("D2 [P1]: PATCH /users/profile must persist preferences.theme and preferences.language", async () => {
     const student = await createAuthenticatedUser({ role: ROLES.STUDENT });
 
     const res = await apiRequest()

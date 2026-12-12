@@ -2,15 +2,19 @@ import { AuditLog } from "../models/audit-log.model.js";
 import { logger } from "../config/logger.js";
 
 /**
- * অ্যাডমিন বা সিস্টেম অ্যাকশনের অডিট লগ MongoDB-তে সেভ করে।
- * অডিট রাইট ফেইল করলেও মূল API রেসপন্স ক্র্যাশ করবে না।
+ * Writes an Audit Log v2 entry to MongoDB without crashing the main request on failure.
  */
 export const recordAuditLog = async ({
   actorId,
+  actorRole = null,
+  targetUserId = null,
   action,
   resourceType,
   resourceId = null,
+  requestId = "",
   ipAddress = "",
+  before = null,
+  after = null,
   metadata = {},
 }) => {
   if (!actorId || !action || !resourceType) return null;
@@ -18,10 +22,15 @@ export const recordAuditLog = async ({
   try {
     return await AuditLog.create({
       actorId,
+      actorRole: actorRole || null,
+      targetUserId: targetUserId ?? null,
       action: String(action).trim().toUpperCase(),
       resourceType: String(resourceType).trim(),
       resourceId: resourceId ?? null,
+      requestId: requestId || "",
       ipAddress: ipAddress || "",
+      before: before ?? null,
+      after: after ?? null,
       metadata: metadata || {},
     });
   } catch (err) {
@@ -33,10 +42,9 @@ export const recordAuditLog = async ({
   }
 };
 
-/**
- * Express req অবজেক্ট থেকে actorId ও client IP নিয়ে অডিট কনটেক্সট বানায়।
- */
 export const extractAuditContext = (req) => ({
   actorId: req.user?.id || req.user?._id || null,
+  actorRole: req.user?.role || null,
+  requestId: req.id || "",
   ipAddress: req.ip || req.socket?.remoteAddress || "",
 });
