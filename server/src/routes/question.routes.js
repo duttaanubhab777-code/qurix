@@ -29,6 +29,11 @@ router.post(
   validate(checkDuplicateQuestionSchema),
   questionController.checkDuplicateQuestion
 );
+router.post(
+  "/bulk-check-duplicates",
+  ...editorRoles,
+  questionController.bulkCheckDuplicateQuestions
+);
 router.patch(
   "/bulk-review",
   ...editorRoles,

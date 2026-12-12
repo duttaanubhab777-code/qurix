@@ -18,6 +18,9 @@ import { escapeRegex } from "../utils/sanitize.js";
 import { recordAuditLog } from "../utils/audit.js";
 import {
   computeQuestionContentHash,
+  computeOptionsSignature,
+  computeTokenSimilarity,
+  normalizeMathAndText,
   normalizeNumericConfig,
   validateQuestionLogic,
 } from "../utils/question-rules.js";
@@ -124,6 +127,172 @@ export const checkDuplicateQuestion = async (payload) => {
     isDuplicate: Boolean(existing),
     contentHash,
     existingQuestion: existing || null,
+  };
+};
+
+/**
+ * Bulk Code Import-এর আগে একসাথে ৫০-২০০টা প্রশ্নের ডুপ্লিকেট চেক করে:
+ * 1) EXACT_DB (হুবহু LaTeX-নরমালাইজড হ্যাশ মিলে গেলে)
+ * 2) EXACT_BATCH (একই ফাইলের ভেতরে ডুপ্লিকেট থাকলে)
+ * 3) PYQ_OPTION_MATCH (একই PYQ exam+year + একই অপশন সেট — ছবি-বনাম-টেক্সট ডুপ্লিকেট ধরে!)
+ * 4) NEAR_DB / NEAR_BATCH (একই সাবজেক্ট/চ্যাপ্টার বা ফাইলের ভেতরে >= 80% টোকেন সাদৃশ্য)
+ */
+export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items = [] } = {}) => {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { results: [], summary: { total: 0, unique: 0, exact: 0, near: 0 } };
+  }
+
+  const capped = items.slice(0, 200);
+  const prepared = capped.map((item, idx) => {
+    const contentHash = computeQuestionContentHash({
+      domain: item.domain || "ACADEMIC",
+      type: item.type || "SINGLE_CORRECT",
+      language: item.language || "EN",
+      content: item.content || {},
+      options: item.options || [],
+    });
+    const optionSig = computeOptionsSignature(item.options || []);
+    const pyqKey =
+      item.source?.isPyq && item.source?.year
+        ? `${String(item.source.examCode || "").toUpperCase()}|${item.source.year}`
+        : "";
+    return {
+      index: item.index ?? idx,
+      contentHash,
+      optionSig,
+      pyqKey,
+      text: item.content?.text || "",
+      normText: normalizeMathAndText(item.content?.text || ""),
+      hasImage: Boolean(item.content?.assets?.length > 0 || item.hasDiagram),
+    };
+  });
+
+  // 1) Exact hash lookup in DB
+  const hashes = [...new Set(prepared.map((p) => p.contentHash))];
+  const exactDbDocs = await Question.find({ contentHash: { $in: hashes } })
+    .select("_id contentHash content.text status source")
+    .lean();
+  const exactDbMap = new Map(exactDbDocs.map((d) => [d.contentHash, d]));
+
+  // 2) Candidate pool in same subject/chapter (or recent 400) for fuzzy + image-vs-text PYQ match
+  const poolFilter = {};
+  if (subjectId && mongoose.Types.ObjectId.isValid(subjectId)) poolFilter.subjectId = subjectId;
+  if (chapterId && mongoose.Types.ObjectId.isValid(chapterId)) poolFilter.chapterId = chapterId;
+
+  const dbPool = await Question.find(poolFilter)
+    .sort({ createdAt: -1 })
+    .limit(400)
+    .select("_id content.text options source status")
+    .lean();
+
+  const dbPoolPrepared = dbPool.map((doc) => ({
+    id: doc._id.toString(),
+    text: doc.content?.text || "",
+    optionSig: computeOptionsSignature(doc.options || []),
+    pyqKey:
+      doc.source?.isPyq && doc.source?.year
+        ? `${String(doc.source.examCode || "").toUpperCase()}|${doc.source.year}`
+        : "",
+  }));
+
+  const seenHashes = new Map();
+  const seenItems = [];
+  const results = [];
+
+  for (const item of prepared) {
+    let status = "UNIQUE";
+    let similarity = 0;
+    let matchedQuestionId = null;
+    let matchedPreview = "";
+    let reason = "";
+
+    const dbExact = exactDbMap.get(item.contentHash);
+    if (dbExact) {
+      status = "EXACT_DB";
+      similarity = 100;
+      matchedQuestionId = dbExact._id.toString();
+      matchedPreview = String(dbExact.content?.text || "").slice(0, 110);
+      reason = "Identical question already exists in database";
+    } else if (seenHashes.has(item.contentHash)) {
+      status = "EXACT_BATCH";
+      similarity = 100;
+      reason = `Duplicate of item #${seenHashes.get(item.contentHash) + 1} in this file`;
+    } else {
+      // Check DB pool for PYQ + options match (catches image-only vs text-only duplicate!) or >=80% fuzzy match
+      let bestMatch = null;
+      for (const dbDoc of dbPoolPrepared) {
+        if (item.pyqKey && dbDoc.pyqKey === item.pyqKey && item.optionSig && dbDoc.optionSig === item.optionSig) {
+          bestMatch = {
+            status: "PYQ_MATCH",
+            similarity: 95,
+            id: dbDoc.id,
+            preview: dbDoc.text.slice(0, 110) || "(Image-based question)",
+            reason: `Same PYQ (${item.pyqKey.replace("|", " ")}) & identical options already in DB`,
+          };
+          break;
+        }
+        if (item.normText.length >= 16 && dbDoc.text) {
+          const sim = computeTokenSimilarity(item.text, dbDoc.text);
+          if (sim >= 0.8 && (!bestMatch || sim * 100 > bestMatch.similarity)) {
+            bestMatch = {
+              status: "NEAR_DB",
+              similarity: Math.round(sim * 100),
+              id: dbDoc.id,
+              preview: dbDoc.text.slice(0, 110),
+              reason: `${Math.round(sim * 100)}% similar to an existing question in DB`,
+            };
+          }
+        }
+      }
+
+      if (bestMatch) {
+        status = bestMatch.status;
+        similarity = bestMatch.similarity;
+        matchedQuestionId = bestMatch.id;
+        matchedPreview = bestMatch.preview;
+        reason = bestMatch.reason;
+      } else if (item.normText.length >= 16) {
+        // Check intra-batch near-duplicate
+        for (const prev of seenItems) {
+          const sim = computeTokenSimilarity(item.text, prev.text);
+          if (sim >= 0.84) {
+            status = "NEAR_BATCH";
+            similarity = Math.round(sim * 100);
+            reason = `${Math.round(sim * 100)}% similar to item #${prev.index + 1} in this file`;
+            break;
+          }
+        }
+      }
+    }
+
+    if (!seenHashes.has(item.contentHash)) {
+      seenHashes.set(item.contentHash, item.index);
+    }
+    seenItems.push(item);
+
+    results.push({
+      index: item.index,
+      status,
+      isDuplicate: status !== "UNIQUE",
+      similarity,
+      matchedQuestionId,
+      matchedPreview,
+      reason,
+      contentHash: item.contentHash,
+    });
+  }
+
+  const exact = results.filter((r) => r.status === "EXACT_DB" || r.status === "EXACT_BATCH" || r.status === "PYQ_MATCH").length;
+  const near = results.filter((r) => r.status === "NEAR_DB" || r.status === "NEAR_BATCH").length;
+
+  return {
+    results,
+    summary: {
+      total: results.length,
+      unique: results.length - exact - near,
+      exact,
+      near,
+    },
   };
 };
 

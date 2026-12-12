@@ -37,6 +37,7 @@ import SyllabusSection from "./SyllabusSection.jsx";
 import AnswerSection from "./AnswerSection.jsx";
 import CreateQuestionExtras from "./CreateQuestionExtras.jsx";
 import BulkImportTab from "./BulkImportTab.jsx";
+import CodeImportTab from "./CodeImportTab.jsx";
 import ReviewQueueTab from "./ReviewQueueTab.jsx";
 import GradingTab from "./GradingTab.jsx";
 import CatalogueModals from "./CatalogueModals.jsx";
@@ -90,6 +91,7 @@ const LOCK_STORAGE_KEY = "qurix_studio_syllabus_lock_v1";
 const BASE_TABS = [
   { key: "create", label: "Create", icon: PlusIcon },
   { key: "ocr", label: "Bulk Import", icon: LayersIcon },
+  { key: "code", label: "Code Upload", icon: SparklesIcon },
   { key: "review", label: "Review", icon: CheckCircleIcon },
   { key: "grading", label: "Grading", icon: ClipboardCheckIcon },
 ];
@@ -1945,6 +1947,17 @@ export default function AdminPage() {
           onRemoveCandidate={removeOcrCandidate}
           bulk={bulk}
           saveSelectedCandidates={saveSelectedCandidates}
+        />
+      )}
+
+      {/* ============================ TAB 2B: CODE UPLOAD ============================ */}
+      {tab === "code" && (
+        <CodeImportTab
+          subjects={subjects}
+          exams={exams}
+          onNotice={(type, text) => setNotice({ type, text })}
+          onCatalogueChanged={() => loadCatalogue()}
+          onImported={() => {}}
         />
       )}
 

@@ -85,9 +85,8 @@ const buildSnapshotsForQuestions = async ({
       key: o.key,
       content: o.content,
     }));
-    const optionsSnapshot = item.shuffleOptions
-      ? shuffleArray(rawOptions)
-      : rawOptions;
+    // Option shuffling is disabled globally so A/B/C/D order always matches the question & solution
+    const optionsSnapshot = rawOptions;
 
     const marksSnapshot = item.markingOverride || q.marks || {
       positive: 4,
@@ -241,7 +240,7 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
           questionDoc: q,
           sectionKey: sec.key,
           markingOverride: sec.marking,
-          shuffleOptions: Boolean(instructions.shuffleOptions),
+          shuffleOptions: false,
         });
       }
 
@@ -329,7 +328,7 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
     questionDoc: q,
     sectionKey: "PRACTICE_MAIN",
     markingOverride: null,
-    shuffleOptions: true,
+    shuffleOptions: false,
   }));
 
   const { questionSnapshots, passageSnapshots } = await buildSnapshotsForQuestions({

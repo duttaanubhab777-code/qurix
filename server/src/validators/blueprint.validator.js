@@ -150,7 +150,7 @@ export const createBlueprintSchema = z.object({
         supportedLanguages: z.array(z.enum(LANGUAGE_VALUES)).min(1).optional().default(["EN"]),
         preserveSubjectOrder: z.boolean().optional().default(true),
         shuffleQuestions: z.boolean().optional().default(true),
-        shuffleOptions: z.boolean().optional().default(true),
+        shuffleOptions: z.boolean().optional().default(false),
         allowCalculator: z.boolean().optional().default(false),
         generalNotes: z.array(z.string().trim().max(300)).optional().default([]),
       })

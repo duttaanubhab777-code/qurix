@@ -252,7 +252,7 @@ const buildBlueprintSeeds = ({ examMap, subjectMap, actorId }) => {
         supportedLanguages: [LANGUAGES.EN, LANGUAGES.BN],
         preserveSubjectOrder: true,
         shuffleQuestions: true,
-        shuffleOptions: true,
+        shuffleOptions: false,
         allowCalculator: false,
         generalNotes: [
           "All 75 questions are compulsory (+4 for correct, -1 for incorrect).",
@@ -348,7 +348,7 @@ const buildBlueprintSeeds = ({ examMap, subjectMap, actorId }) => {
         supportedLanguages: [LANGUAGES.EN, LANGUAGES.BN],
         preserveSubjectOrder: true,
         shuffleQuestions: true,
-        shuffleOptions: true,
+        shuffleOptions: false,
         allowCalculator: false,
         generalNotes: [
           "Category III allows one or more correct options with proportional partial marking and no negative marks.",
@@ -503,7 +503,7 @@ const buildBlueprintSeeds = ({ examMap, subjectMap, actorId }) => {
         supportedLanguages: [LANGUAGES.EN, LANGUAGES.BN],
         preserveSubjectOrder: true,
         shuffleQuestions: true,
-        shuffleOptions: true,
+        shuffleOptions: false,
         allowCalculator: false,
         generalNotes: [
           "Physics appears first followed by Chemistry.",
@@ -562,7 +562,7 @@ const buildBlueprintSeeds = ({ examMap, subjectMap, actorId }) => {
         supportedLanguages: [LANGUAGES.EN, LANGUAGES.BN],
         preserveSubjectOrder: true,
         shuffleQuestions: true,
-        shuffleOptions: true,
+        shuffleOptions: false,
         allowCalculator: false,
         generalNotes: [
           "WBCHSE Semester III OMR/MCQ pattern: 35 questions, 1 mark each, no negative marking.",
@@ -617,7 +617,7 @@ const buildBlueprintSeeds = ({ examMap, subjectMap, actorId }) => {
         supportedLanguages: [LANGUAGES.EN, LANGUAGES.BN],
         preserveSubjectOrder: true,
         shuffleQuestions: true,
-        shuffleOptions: true,
+        shuffleOptions: false,
         allowCalculator: false,
         generalNotes: ["10 quick trivia questions. No negative marking!"],
       },

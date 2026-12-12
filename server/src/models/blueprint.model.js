@@ -214,7 +214,7 @@ const blueprintSchema = new mongoose.Schema(
             },
             preserveSubjectOrder: { type: Boolean, default: true }, // Physics → Chemistry → Math
             shuffleQuestions: { type: Boolean, default: true }, // শুধু প্রতি সেকশনের ভেতরে শাফেল
-            shuffleOptions: { type: Boolean, default: true },
+            shuffleOptions: { type: Boolean, default: false },
             allowCalculator: { type: Boolean, default: false },
             generalNotes: { type: [String], default: [] }
         },

@@ -1,0 +1,553 @@
+import { PROFILE_BY_ID, matchExamIds } from "./questionProfiles.js";
+import {
+  OPTION_BASED_TYPES,
+  SINGLE_CHOICE_TYPES,
+  NUMERIC_TYPES,
+  SUBJECTIVE_TYPES,
+  normalizeSlug,
+  makeSubjectCode,
+} from "./questionForm.js";
+
+export const QURIX_PACK_SCHEMA = "qurix.pack.v1";
+
+const LEADING_Q_NUM_RE =
+  /^(?:q(?:uestion)?\.?\s*|প্রশ্ন\s*)?\(?[0-9০-৯]{1,3}\)?[\.\):।\-]\s*/i;
+
+export const stripLeadingQuestionNumber = (text = "") =>
+  String(text || "").replace(LEADING_Q_NUM_RE, "").trim();
+
+const normalizeKey = (s = "") =>
+  String(s || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0980-\u09ff]+/g, "")
+    .trim();
+
+const EXAM_ALIASES = {
+  jeemain: "JEE_MAIN",
+  jeemains: "JEE_MAIN",
+  jeeadvanced: "JEE_ADV",
+  jeeadv: "JEE_ADV",
+  neet: "NEET_UG",
+  neetug: "NEET_UG",
+  wbjee: "WBJEE",
+  wbchse11: "WBCHSE_11",
+  wbchse12: "WBCHSE_12",
+  sem1: "WBCHSE_11",
+  sem2: "WBCHSE_11",
+  sem3: "WBCHSE_12",
+  sem4: "WBCHSE_12",
+  cbse: "CBSE",
+  fun: "FUN",
+  nonacademic: "FUN",
+};
+
+export const resolveProfileId = (rawExam = "") => {
+  const cleaned = String(rawExam || "").trim().toUpperCase();
+  if (PROFILE_BY_ID[cleaned]) return cleaned;
+  const alias = EXAM_ALIASES[normalizeKey(rawExam)];
+  if (alias && PROFILE_BY_ID[alias]) return alias;
+  return "JEE_MAIN";
+};
+
+const STRATEGY_FOR_TYPE = (type) => {
+  if (NUMERIC_TYPES.has(type)) return "NUMERICAL_TOLERANCE";
+  if (SUBJECTIVE_TYPES.has(type)) return "MANUAL";
+  if (type === "MULTIPLE_CORRECT") return "PARTIAL_PER_OPTION";
+  return "EXACT_MATCH";
+};
+
+/**
+ * Strips ```json ... ``` markdown fences if pasted directly from AI chat.
+ */
+export const extractJsonString = (raw = "") => {
+  const trimmed = String(raw || "").trim();
+  const fenceMatch = trimmed.match(/^```(?:json|qurix)?\s*([\s\S]*?)\s*```$/i);
+  return fenceMatch ? fenceMatch[1].trim() : trimmed;
+};
+
+/**
+ * Converts an inline <svg>...</svg> string into a crisp 2x PNG File for Cloudinary upload.
+ */
+export const svgStringToPngFile = (svgString, filename = "qurix-graph.png") =>
+  new Promise((resolve, reject) => {
+    try {
+      let cleanSvg = String(svgString || "").trim();
+      if (!cleanSvg.includes("xmlns=")) {
+        cleanSvg = cleanSvg.replace("<svg", '<svg xmlns="http://www.w3.org/2000/svg"');
+      }
+      const svgBlob = new Blob([cleanSvg], { type: "image/svg+xml;charset=utf-8" });
+      const url = URL.createObjectURL(svgBlob);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const w = Math.max(img.naturalWidth || 640, 320);
+          const h = Math.max(img.naturalHeight || 400, 220);
+          const scale = 2;
+          const canvas = document.createElement("canvas");
+          canvas.width = w * scale;
+          canvas.height = h * scale;
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.scale(scale, scale);
+          ctx.drawImage(img, 0, 0, w, h);
+          URL.revokeObjectURL(url);
+          canvas.toBlob(
+            (blob) => {
+              if (!blob) return reject(new Error("Could not rasterize SVG graph"));
+              resolve(new File([blob], filename, { type: "image/png" }));
+            },
+            "image/png",
+            0.95
+          );
+        } catch (err) {
+          URL.revokeObjectURL(url);
+          reject(err);
+        }
+      };
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        reject(new Error("Invalid SVG markup — could not render graph"));
+      };
+      img.src = url;
+    } catch (err) {
+      reject(err);
+    }
+  });
+
+/**
+ * Converts a data:image/...;base64,... string into a File for Cloudinary upload.
+ */
+export const dataUrlToFile = (dataUrl, filename = "qurix-diagram.png") => {
+  const [header, b64] = String(dataUrl).split(",");
+  const mimeMatch = header.match(/data:([^;]+);/);
+  const mime = mimeMatch ? mimeMatch[1] : "image/png";
+  const bin = atob(b64 || "");
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], filename, { type: mime });
+};
+
+/**
+ * Normalizes a single question item from a Qurix Code Pack into a previewable & uploadable record.
+ */
+const normalizeMediaSpec = (item = {}, prefix = "") => {
+  const svg = item[`${prefix}Svg`] || item[`${prefix}diagramSvg`] || (prefix === "" ? item.diagramSvg : "") || "";
+  const base64 = item[`${prefix}Base64`] || item[`${prefix}diagramBase64`] || (prefix === "" ? item.diagramBase64 : "") || "";
+  const url = item[`${prefix}Url`] || item[`${prefix}diagramUrl`] || (prefix === "" ? item.diagramUrl : "") || "";
+  const alt = item[`${prefix}Alt`] || item.diagramAlt || "Diagram";
+  return {
+    svg: String(svg || "").trim(),
+    base64: String(base64 || "").trim(),
+    url: String(url || "").trim(),
+    alt: String(alt || "Diagram").trim(),
+  };
+};
+
+export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {}) => {
+  const jsonText = extractJsonString(rawInput);
+  if (!jsonText) {
+    throw new Error("Paste a Qurix JSON pack or upload a .qurix.json file first.");
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonText);
+  } catch (err) {
+    throw new Error(`Invalid JSON syntax: ${err.message}`);
+  }
+
+  const defaults = Array.isArray(parsed) ? {} : parsed.defaults || parsed.meta || {};
+  const rawList = Array.isArray(parsed) ? parsed : parsed.questions || parsed.items || [];
+
+  if (!Array.isArray(rawList) || rawList.length === 0) {
+    throw new Error('JSON must contain a non-empty "questions" array.');
+  }
+
+  const findSubject = (rawSub) => {
+    if (!rawSub) return null;
+    const key = normalizeKey(rawSub);
+    return (
+      subjects.find(
+        (s) =>
+          s._id === rawSub ||
+          normalizeKey(s.name) === key ||
+          normalizeKey(s.code) === key ||
+          normalizeKey(s.slug) === key
+      ) || null
+    );
+  };
+
+  const items = rawList.map((raw, idx) => {
+    const profileId = resolveProfileId(raw.exam || defaults.exam || "JEE_MAIN");
+    const profile = PROFILE_BY_ID[profileId] || PROFILE_BY_ID.JEE_MAIN;
+    const domain = raw.domain || defaults.domain || profile.domain || "ACADEMIC";
+
+    const rawType = String(raw.type || defaults.type || "SINGLE_CORRECT")
+      .trim()
+      .toUpperCase();
+    const type =
+      OPTION_BASED_TYPES.has(rawType) || NUMERIC_TYPES.has(rawType) || SUBJECTIVE_TYPES.has(rawType)
+        ? rawType
+        : "SINGLE_CORRECT";
+
+    const language = String(raw.language || defaults.language || "EN").trim().toUpperCase();
+    const difficulty = String(raw.difficulty || defaults.difficulty || "MEDIUM").trim().toUpperCase();
+    const nature = String(raw.nature || defaults.nature || "").trim().toUpperCase();
+    const status = String(raw.status || defaults.status || "APPROVED").trim().toUpperCase();
+
+    // Preview-only numbering (never saved to DB text!)
+    const ref = raw.ref || raw.qNo || raw.number || `Q${idx + 1}`;
+    const text = stripLeadingQuestionNumber(raw.text || raw.question || raw.stem || "");
+
+    const subjectName = String(raw.subject || defaults.subject || "").trim();
+    const matchedSubject = findSubject(subjectName);
+    const chapterTitle = String(raw.chapter || defaults.chapter || "").trim();
+    const topicTitle = String(raw.topic || defaults.topic || "").trim();
+    const classLevel = raw.classLevel ?? defaults.classLevel ?? profile.classLevel ?? null;
+    const term = raw.term || defaults.term || profile.term || "";
+    const funCategory = raw.funCategory || defaults.funCategory || "GENERAL_KNOWLEDGE";
+
+    // Options (always preserved in exact A, B, C, D order — never shuffled!)
+    const rawOpts = Array.isArray(raw.options) ? raw.options : [];
+    const options = OPTION_BASED_TYPES.has(type)
+      ? rawOpts.map((o, oIdx) => {
+          const fallbackKey = String.fromCharCode(65 + oIdx);
+          if (typeof o === "string") {
+            return {
+              key: fallbackKey,
+              text: o.trim(),
+              media: { svg: "", base64: "", url: "", alt: `Option ${fallbackKey}` },
+              uploadedAsset: null,
+            };
+          }
+          const key = String(o.key || fallbackKey).trim().toUpperCase();
+          return {
+            key,
+            text: String(o.text || o.label || "").trim(),
+            media: normalizeMediaSpec(o),
+            uploadedAsset: null,
+          };
+        })
+      : [];
+
+    // Correct answer normalization
+    let correctOptions = [];
+    if (Array.isArray(raw.correct)) {
+      correctOptions = raw.correct.map((c) => String(c).trim().toUpperCase());
+    } else if (typeof raw.correct === "string" && raw.correct.trim()) {
+      correctOptions = raw.correct
+        .split(/[,\s]+/)
+        .map((c) => c.trim().toUpperCase())
+        .filter(Boolean);
+    } else if (Array.isArray(raw.answer?.correctOptions)) {
+      correctOptions = raw.answer.correctOptions.map((c) => String(c).trim().toUpperCase());
+    }
+
+    const numericValue =
+      raw.numericAnswer ?? raw.answer?.numericValue ?? (typeof raw.correct === "number" ? raw.correct : null);
+    const numericRange = raw.numericRange || raw.answer?.numericRange || null;
+    const tolerance = raw.tolerance ?? raw.answer?.tolerance ?? null;
+    const textAnswer = String(raw.modelAnswer || raw.answer?.textAnswer || "").trim();
+
+    // Solution & media
+    const solutionText = String(
+      typeof raw.solution === "string" ? raw.solution : raw.solution?.text || ""
+    ).trim();
+    const solutionHint = String(
+      raw.hint || (typeof raw.solution === "object" ? raw.solution?.hint : "") || ""
+    ).trim();
+
+    const questionMedia = normalizeMediaSpec(raw);
+    const solutionMedia =
+      typeof raw.solution === "object" && raw.solution
+        ? normalizeMediaSpec(raw.solution)
+        : normalizeMediaSpec(raw, "solution");
+
+    const needsDiagram = Boolean(
+      raw.needsDiagram ||
+        (raw.diagramHint && !questionMedia.svg && !questionMedia.base64 && !questionMedia.url)
+    );
+    const diagramHint = String(raw.diagramHint || "").trim();
+
+    // Marks & PYQ
+    const marks = {
+      positive: Number(raw.marks?.positive ?? defaults.marks?.positive ?? profile.marks?.positive ?? 4),
+      negative: Number(raw.marks?.negative ?? defaults.marks?.negative ?? profile.marks?.negative ?? 1),
+      partial: Number(raw.marks?.partial ?? defaults.marks?.partial ?? profile.marks?.partial ?? 0),
+    };
+
+    const rawPyq = raw.pyq || raw.source || defaults.pyq || null;
+    const pyq = rawPyq && (rawPyq.year || rawPyq.exam || rawPyq.examCode || rawPyq.isPyq)
+      ? {
+          isPyq: true,
+          examCode: String(rawPyq.exam || rawPyq.examCode || profileId).toUpperCase(),
+          year: rawPyq.year ? Number(rawPyq.year) : null,
+          shift: String(rawPyq.shift || "").trim(),
+        }
+      : { isPyq: false, examCode: "", year: null, shift: "" };
+
+    const tags = Array.isArray(raw.tags)
+      ? raw.tags.map((t) => String(t).trim()).filter(Boolean)
+      : [];
+
+    const matchedExamIds = matchExamIds(exams, profile.examCodes || []);
+
+    // Per-card validation
+    const errors = [];
+    if (!text && !questionMedia.svg && !questionMedia.base64 && !questionMedia.url) {
+      errors.push(needsDiagram ? "Needs diagram attached before saving" : "Question text or diagram required");
+    }
+    if (domain === "ACADEMIC" && !subjectName) {
+      errors.push("Missing subject name");
+    }
+    if (domain === "ACADEMIC" && !chapterTitle) {
+      errors.push("Missing chapter title");
+    }
+    if (OPTION_BASED_TYPES.has(type)) {
+      if (options.length < 2) errors.push("At least 2 options required");
+      if (SINGLE_CHOICE_TYPES.has(type) && correctOptions.length !== 1) {
+        errors.push("Select exactly 1 correct option (A/B/C/D)");
+      }
+      if (type === "MULTIPLE_CORRECT" && correctOptions.length < 1) {
+        errors.push("At least 1 correct option required");
+      }
+    } else if (NUMERIC_TYPES.has(type)) {
+      const hasVal = numericValue !== null && numericValue !== "" && Number.isFinite(Number(numericValue));
+      const hasRange = numericRange && numericRange.min !== undefined && numericRange.max !== undefined;
+      if (!hasVal && !hasRange) errors.push("Numerical answer required");
+    } else if (SUBJECTIVE_TYPES.has(type)) {
+      if (!textAnswer && !solutionText && !solutionMedia.svg && !solutionMedia.base64 && !solutionMedia.url) {
+        errors.push("Model answer or solution required for subjective question");
+      }
+    }
+
+    return {
+      index: idx,
+      ref: String(ref),
+      selected: errors.length === 0,
+      profileId,
+      domain,
+      type,
+      language: language === "BN" ? "BN" : "EN",
+      difficulty: ["EASY", "MEDIUM", "HARD"].includes(difficulty) ? difficulty : "MEDIUM",
+      nature,
+      status: ["APPROVED", "DRAFT", "PENDING_REVIEW"].includes(status) ? status : "APPROVED",
+      subjectName,
+      matchedSubjectId: matchedSubject?._id || "",
+      chapterTitle,
+      topicTitle,
+      classLevel,
+      term,
+      funCategory,
+      examIds: matchedExamIds,
+      text,
+      options,
+      correctOptions,
+      numericValue,
+      numericRange,
+      tolerance,
+      textAnswer,
+      solutionText,
+      solutionHint,
+      questionMedia,
+      solutionMedia,
+      uploadedQuestionAsset: null,
+      uploadedSolutionAsset: null,
+      needsDiagram,
+      diagramHint,
+      marks,
+      pyq,
+      tags,
+      errors,
+      duplicate: null, // populated by bulk-check-duplicates
+      uploadState: "idle", // idle | uploading | saved | skipped | error
+      uploadError: "",
+    };
+  });
+
+  return {
+    schema: parsed.schema || QURIX_PACK_SCHEMA,
+    title: parsed.title || defaults.chapter || "Qurix Code Pack",
+    autoCreateSyllabus: parsed.autoCreateSyllabus ?? true,
+    items,
+  };
+};
+
+/**
+ * Builds the exact backend payload for `questionApi.create`.
+ */
+export const buildCodeItemPayload = (item, { subjectId, chapterId, topicId, statusOverride }) => {
+  const questionAssets = [];
+  if (item.uploadedQuestionAsset) questionAssets.push(item.uploadedQuestionAsset);
+  else if (item.questionMedia?.url) {
+    questionAssets.push({
+      publicId: `ext_${Date.now()}_${item.index}`,
+      secureUrl: item.questionMedia.url,
+      altText: item.questionMedia.alt || "Question diagram",
+    });
+  }
+
+  const solutionAssets = [];
+  if (item.uploadedSolutionAsset) solutionAssets.push(item.uploadedSolutionAsset);
+  else if (item.solutionMedia?.url) {
+    solutionAssets.push({
+      publicId: `ext_sol_${Date.now()}_${item.index}`,
+      secureUrl: item.solutionMedia.url,
+      altText: item.solutionMedia.alt || "Solution diagram",
+    });
+  }
+
+  const payload = {
+    domain: item.domain,
+    type: item.type,
+    language: item.language,
+    difficulty: item.difficulty,
+    status: statusOverride || item.status || "APPROVED",
+    content: {
+      text: stripLeadingQuestionNumber(item.text),
+      assets: questionAssets,
+    },
+    solution: {
+      content: {
+        text: item.solutionText || "",
+        assets: solutionAssets,
+      },
+      hint: item.solutionHint || "",
+    },
+    marks: item.marks,
+    evaluationStrategy: STRATEGY_FOR_TYPE(item.type),
+    tags: item.tags || [],
+    source: item.pyq?.isPyq
+      ? {
+          isPyq: true,
+          examCode: item.pyq.examCode || "",
+          year: item.pyq.year || undefined,
+          shift: item.pyq.shift || "",
+        }
+      : { isPyq: false },
+  };
+
+  if (item.nature) payload.nature = item.nature;
+
+  if (item.domain === "ACADEMIC") {
+    payload.subjectId = subjectId;
+    payload.chapterId = chapterId;
+    if (topicId) payload.topicId = topicId;
+    if (item.classLevel) payload.classLevel = Number(item.classLevel);
+    if (item.term) payload.term = item.term;
+    if (item.examIds?.length) payload.examIds = item.examIds;
+  } else {
+    payload.funCategory = item.funCategory || "GENERAL_KNOWLEDGE";
+  }
+
+  if (OPTION_BASED_TYPES.has(item.type)) {
+    payload.options = item.options.map((o) => {
+      const optAssets = [];
+      if (o.uploadedAsset) optAssets.push(o.uploadedAsset);
+      else if (o.media?.url) {
+        optAssets.push({
+          publicId: `ext_opt_${Date.now()}_${item.index}_${o.key}`,
+          secureUrl: o.media.url,
+          altText: o.media.alt || `Option ${o.key}`,
+        });
+      }
+      return {
+        key: o.key,
+        content: { text: o.text || "", assets: optAssets },
+      };
+    });
+    payload.answer = { correctOptions: item.correctOptions };
+  } else if (NUMERIC_TYPES.has(item.type)) {
+    const val = Number(item.numericValue);
+    payload.numericConfig = {
+      allowDecimal: item.type !== "INTEGER" && !Number.isInteger(val),
+      decimalPlaces: item.type === "INTEGER" ? 0 : 2,
+      allowNegative: Number.isFinite(val) && val < 0,
+    };
+    payload.answer = {
+      numericValue: Number.isFinite(val) ? val : undefined,
+      numericRange: item.numericRange || undefined,
+      tolerance: item.tolerance ?? undefined,
+    };
+  } else {
+    payload.answer = {
+      textAnswer: item.textAnswer || item.solutionText || "",
+    };
+  }
+
+  return payload;
+};
+
+export const makeAutoChapterPayload = (title, subjectId, classLevel) => ({
+  subjectId,
+  title: title.trim(),
+  slug: normalizeSlug(title),
+  classLevel: Number(classLevel) || 11,
+  isActive: true,
+});
+
+export const makeAutoSubjectPayload = (name) => ({
+  name: name.trim(),
+  code: makeSubjectCode(name),
+  slug: normalizeSlug(name),
+  isActive: true,
+});
+
+export const SAMPLE_QURIX_PACK = {
+  schema: QURIX_PACK_SCHEMA,
+  title: "Basic Mathematics DPP — JEE Main PYQs",
+  autoCreateSyllabus: true,
+  defaults: {
+    exam: "JEE_MAIN",
+    subject: "Mathematics",
+    chapter: "Basic Mathematics",
+    topic: "Logarithms & Modulus",
+    language: "EN",
+    status: "APPROVED",
+    marks: { positive: 4, negative: 1 },
+  },
+  questions: [
+    {
+      ref: "Q2",
+      type: "SINGLE_CORRECT",
+      difficulty: "MEDIUM",
+      nature: "CONCEPTUAL",
+      pyq: { exam: "JEE_MAIN", year: 2025, shift: "24 Jan Shift 2" },
+      text: "The number of real solution(s) of the equation $x^2 + 3x + 2 = \\min\\{|x - 3|, |x + 2|\\}$ is:",
+      options: [
+        { key: "A", text: "2" },
+        { key: "B", text: "3" },
+        { key: "C", text: "1" },
+        { key: "D", text: "0" },
+      ],
+      correct: ["A"],
+      solution: {
+        text: "Compare $|x-3|$ and $|x+2|$: they meet at $x = \\frac{1}{2}$. For $x \\le -2$, $(x+1)(x+2) = -(x+2) \\Rightarrow x = -2$. For $-2 < x \\le \\frac{1}{2}$, $x + 1 = 1 \\Rightarrow x = 0$. For $x > \\frac{1}{2}$, no root lies in the interval. Hence **2 real solutions** ($x = -2, 0$).",
+        hint: "Split intervals at $x = -2$, $x = 1/2$, and $x = 3$.",
+      },
+      tags: ["modulus", "quadratic", "pyq"],
+    },
+    {
+      ref: "Q-Graph-Demo",
+      type: "SINGLE_CORRECT",
+      difficulty: "EASY",
+      nature: "CONCEPTUAL",
+      text: "From the velocity–time ($v$–$t$) graph shown below, what is the total displacement in $0$ to $4\\text{ s}$?",
+      diagramSvg:
+        '<svg viewBox="0 0 360 200" width="360" height="200"><rect width="360" height="200" fill="#ffffff"/><line x1="48" y1="165" x2="330" y2="165" stroke="#0f172a" stroke-width="2"/><line x1="48" y1="20" x2="48" y2="165" stroke="#0f172a" stroke-width="2"/><polygon points="48,165 180,55 312,165" fill="#dbeafe" stroke="#2563eb" stroke-width="2.5"/><text x="322" y="182" font-size="12" font-family="sans-serif" fill="#0f172a">t (s)</text><text x="12" y="28" font-size="12" font-family="sans-serif" fill="#0f172a">v (m/s)</text><text x="26" y="60" font-size="11" font-family="sans-serif" fill="#2563eb">10</text><text x="176" y="182" font-size="11" font-family="sans-serif" fill="#0f172a">2</text><text x="308" y="182" font-size="11" font-family="sans-serif" fill="#0f172a">4</text></svg>',
+      diagramAlt: "Velocity vs Time triangular graph",
+      options: [
+        { key: "A", text: "$10\\text{ m}$" },
+        { key: "B", text: "$20\\text{ m}$" },
+        { key: "C", text: "$40\\text{ m}$" },
+        { key: "D", text: "$5\\text{ m}$" },
+      ],
+      correct: ["B"],
+      solution: {
+        text: "Displacement = Area under $v$–$t$ graph = $\\frac{1}{2} \\times \\text{base} \\times \\text{height} = \\frac{1}{2} \\times 4 \\times 10 = 20\\text{ m}$.",
+      },
+      tags: ["kinematics", "graph"],
+    },
+  ],
+};

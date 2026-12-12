@@ -10,6 +10,8 @@ export const questionApi = {
     api.patch(`/questions/${id}/review`, payload).then((r) => r.data),
   checkDuplicate: (payload) =>
     api.post("/questions/check-duplicate", payload).then((r) => r.data),
+  bulkCheckDuplicates: (payload) =>
+    api.post("/questions/bulk-check-duplicates", payload).then((r) => r.data),
   remove: (id) => api.delete(`/questions/${id}`).then((r) => r.data),
   listPassages: (params = {}) => api.get("/passages", { params }).then((r) => r.data),
   createPassage: (payload) => api.post("/passages", payload).then((r) => r.data),

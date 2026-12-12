@@ -1,0 +1,810 @@
+import { useMemo, useRef, useState } from "react";
+import { catalogueApi } from "../../services/catalogue.api.js";
+import { questionApi } from "../../services/question.api.js";
+import { uploadApi } from "../../services/upload.api.js";
+import { getErrorMessage } from "../../utils/format.js";
+import MathText from "../../components/common/MathText.jsx";
+import DiagramImage from "../../components/ui/DiagramImage.jsx";
+import ImageCropModal from "../../components/ui/ImageCropModal.jsx";
+import PopupSelect from "../../components/ui/PopupSelect.jsx";
+import Button from "../../components/ui/Button.jsx";
+import Spinner from "../../components/ui/Spinner.jsx";
+import {
+  CheckCircleIcon,
+  AlertTriangleIcon,
+  ImageIcon,
+  DownloadIcon,
+  SparklesIcon,
+  LayersIcon,
+  CloseIcon,
+} from "../../components/ui/Icons.jsx";
+import {
+  SAMPLE_QURIX_PACK,
+  parseQurixCodePack,
+  buildCodeItemPayload,
+  svgStringToPngFile,
+  dataUrlToFile,
+  makeAutoChapterPayload,
+  makeAutoSubjectPayload,
+} from "./codeImportSpec.js";
+
+const STATUS_OPTIONS = [
+  { value: "", label: "Use JSON status (Default)" },
+  { value: "APPROVED", label: "Publish all now" },
+  { value: "DRAFT", label: "Save all as Draft" },
+  { value: "PENDING_REVIEW", label: "Send all to Review" },
+];
+
+const DUPLICATE_BADGE = {
+  EXACT_DB: { label: "Exact Duplicate (DB)", cls: "bg-red-50 text-red-700 border-red-200" },
+  EXACT_BATCH: { label: "Duplicate in File", cls: "bg-red-50 text-red-700 border-red-200" },
+  PYQ_MATCH: { label: "Same PYQ + Options (DB)", cls: "bg-orange-50 text-orange-800 border-orange-200" },
+  NEAR_DB: { label: "Near Duplicate (DB)", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  NEAR_BATCH: { label: "Near Duplicate in File", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+};
+
+const norm = (s = "") =>
+  String(s || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0980-\u09ff]+/g, "")
+    .trim();
+
+export default function CodeImportTab({
+  subjects = [],
+  exams = [],
+  onNotice,
+  onCatalogueChanged,
+  onImported,
+}) {
+  const fileInputRef = useRef(null);
+  const attachInputRef = useRef(null);
+
+  const [rawCode, setRawCode] = useState("");
+  const [packMeta, setPackMeta] = useState(null);
+  const [items, setItems] = useState([]);
+  const [parseError, setParseError] = useState("");
+  const [checkingDupes, setCheckingDupes] = useState(false);
+
+  const [autoCreateSyllabus, setAutoCreateSyllabus] = useState(true);
+  const [statusOverride, setStatusOverride] = useState("");
+  const [expandedSol, setExpandedSol] = useState({});
+
+  // Graph attachment / cropping state for individual preview cards
+  const [attachTargetIdx, setAttachTargetIdx] = useState(null);
+  const [cropFile, setCropFile] = useState(null);
+
+  // Batch upload state
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0, saved: 0, failed: 0 });
+
+  const stats = useMemo(() => {
+    const total = items.length;
+    const selected = items.filter((i) => i.selected).length;
+    const dupes = items.filter((i) => i.duplicate?.isDuplicate).length;
+    const graphsReady = items.filter(
+      (i) => i.questionMedia?.svg || i.questionMedia?.base64 || i.questionMedia?.url || i.uploadedQuestionAsset
+    ).length;
+    const needsGraph = items.filter((i) => i.needsDiagram && !i.uploadedQuestionAsset).length;
+    const invalid = items.filter((i) => i.errors.length > 0).length;
+    return { total, selected, dupes, graphsReady, needsGraph, invalid };
+  }, [items]);
+
+  const runParseAndCheck = async (codeText) => {
+    setParseError("");
+    try {
+      const parsed = parseQurixCodePack(codeText, { subjects, exams });
+      setPackMeta({ title: parsed.title, schema: parsed.schema });
+      setAutoCreateSyllabus(parsed.autoCreateSyllabus);
+      setItems(parsed.items);
+
+      // Run server-side Smart Duplicate Check immediately
+      setCheckingDupes(true);
+      try {
+        const firstMatchedSub = parsed.items.find((i) => i.matchedSubjectId)?.matchedSubjectId || "";
+        const res = await questionApi.bulkCheckDuplicates({
+          subjectId: firstMatchedSub || undefined,
+          items: parsed.items.map((it) => ({
+            index: it.index,
+            domain: it.domain,
+            type: it.type,
+            language: it.language,
+            content: { text: it.text },
+            options: it.options.map((o) => ({ key: o.key, content: { text: o.text } })),
+            source: it.pyq,
+            hasDiagram: Boolean(it.questionMedia?.svg || it.questionMedia?.base64 || it.questionMedia?.url),
+          })),
+        });
+        const dupMap = new Map((res?.data?.results || []).map((r) => [r.index, r]));
+        setItems((prev) =>
+          prev.map((it) => {
+            const dup = dupMap.get(it.index) || null;
+            const autoSkip =
+              dup &&
+              (dup.status === "EXACT_DB" || dup.status === "EXACT_BATCH" || dup.status === "PYQ_MATCH");
+            return {
+              ...it,
+              duplicate: dup,
+              selected: autoSkip ? false : it.selected,
+            };
+          })
+        );
+      } catch (err) {
+        onNotice?.("error", getErrorMessage(err, "Parsed OK, but duplicate check failed"));
+      } finally {
+        setCheckingDupes(false);
+      }
+    } catch (err) {
+      setParseError(err.message || "Could not parse JSON code");
+      setItems([]);
+      setPackMeta(null);
+    }
+  };
+
+  const handleFileUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      setRawCode(text);
+      await runParseAndCheck(text);
+    } catch {
+      setParseError("Could not read the selected file.");
+    }
+  };
+
+  const handleDownloadSample = () => {
+    const blob = new Blob([JSON.stringify(SAMPLE_QURIX_PACK, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "sample-pack.qurix.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleLoadSample = () => {
+    const str = JSON.stringify(SAMPLE_QURIX_PACK, null, 2);
+    setRawCode(str);
+    runParseAndCheck(str);
+  };
+
+  const handleAttachGraphFile = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setCropFile(file);
+  };
+
+  const handleCropConfirm = async (croppedFile) => {
+    if (attachTargetIdx === null) return;
+    try {
+      const res = await uploadApi.uploadQuestionAsset(croppedFile);
+      const asset = res?.data?.asset;
+      if (!asset) throw new Error("Upload did not return image asset");
+      setItems((prev) =>
+        prev.map((it) => {
+          if (it.index !== attachTargetIdx) return it;
+          const nextErrors = it.errors.filter((er) => !er.toLowerCase().includes("diagram"));
+          return {
+            ...it,
+            uploadedQuestionAsset: asset,
+            needsDiagram: false,
+            errors: nextErrors,
+            selected: nextErrors.length === 0 && !it.duplicate?.isDuplicate ? true : it.selected,
+          };
+        })
+      );
+      onNotice?.("success", "Graph cropped & attached to preview card.");
+    } catch (err) {
+      onNotice?.("error", getErrorMessage(err, "Failed to upload graph"));
+    } finally {
+      setCropFile(null);
+      setAttachTargetIdx(null);
+    }
+  };
+
+  const uploadMediaIfNeeded = async (media, label) => {
+    if (!media) return null;
+    if (media.svg) {
+      const file = await svgStringToPngFile(media.svg, `${label}.png`);
+      const res = await uploadApi.uploadQuestionAsset(file);
+      return res?.data?.asset || null;
+    }
+    if (media.base64) {
+      const file = dataUrlToFile(media.base64, `${label}.png`);
+      const res = await uploadApi.uploadQuestionAsset(file);
+      return res?.data?.asset || null;
+    }
+    return null;
+  };
+
+  const handleBatchUpload = async () => {
+    const queue = items.filter((it) => it.selected && it.errors.length === 0 && it.uploadState !== "saved");
+    if (queue.length === 0) {
+      onNotice?.("error", "No valid selected questions to upload.");
+      return;
+    }
+
+    setUploading(true);
+    setProgress({ done: 0, total: queue.length, saved: 0, failed: 0 });
+
+    // Local caches so we don't re-create the same subject/chapter/topic multiple times
+    const subjectCache = new Map(subjects.map((s) => [norm(s.name), s._id]));
+    subjects.forEach((s) => {
+      if (s.code) subjectCache.set(norm(s.code), s._id);
+    });
+    const chapterCache = new Map(); // `${subjectId}|${norm(title)}` -> chapterId
+    const topicCache = new Map(); // `${chapterId}|${norm(title)}` -> topicId
+    let syllabusModified = false;
+
+    const resolveSubjectId = async (subjectName) => {
+      const key = norm(subjectName);
+      if (subjectCache.has(key)) return subjectCache.get(key);
+      if (!autoCreateSyllabus) throw new Error(`Subject "${subjectName}" not found`);
+      const res = await catalogueApi.createSubject(makeAutoSubjectPayload(subjectName));
+      const created = res?.data?.subject;
+      if (!created?._id) throw new Error(`Could not create subject "${subjectName}"`);
+      subjectCache.set(key, created._id);
+      syllabusModified = true;
+      return created._id;
+    };
+
+    const resolveChapterId = async (subjectId, chapterTitle, classLevel) => {
+      const cacheKey = `${subjectId}|${norm(chapterTitle)}`;
+      if (chapterCache.has(cacheKey)) return chapterCache.get(cacheKey);
+      // Fetch existing chapters for this subject once
+      const listKey = `__loaded_${subjectId}`;
+      if (!chapterCache.has(listKey)) {
+        const res = await catalogueApi.listChapters({ subjectId, limit: 200 });
+        (res?.data?.chapters || []).forEach((ch) => {
+          chapterCache.set(`${subjectId}|${norm(ch.title)}`, ch._id);
+        });
+        chapterCache.set(listKey, true);
+      }
+      if (chapterCache.has(cacheKey)) return chapterCache.get(cacheKey);
+      if (!autoCreateSyllabus) throw new Error(`Chapter "${chapterTitle}" not found`);
+      const createdRes = await catalogueApi.createChapter(
+        makeAutoChapterPayload(chapterTitle, subjectId, classLevel)
+      );
+      const created = createdRes?.data?.chapter;
+      if (!created?._id) throw new Error(`Could not create chapter "${chapterTitle}"`);
+      chapterCache.set(cacheKey, created._id);
+      syllabusModified = true;
+      return created._id;
+    };
+
+    const resolveTopicId = async (chapterId, topicTitle) => {
+      if (!topicTitle) return "";
+      const cacheKey = `${chapterId}|${norm(topicTitle)}`;
+      if (topicCache.has(cacheKey)) return topicCache.get(cacheKey);
+      const listKey = `__loaded_${chapterId}`;
+      if (!topicCache.has(listKey)) {
+        try {
+          const res = await catalogueApi.listTopics({ chapterId, limit: 200 });
+          (res?.data?.topics || []).forEach((t) => {
+            topicCache.set(`${chapterId}|${norm(t.title || t.name)}`, t._id);
+          });
+        } catch {
+          // ignore if topic list endpoint unavailable
+        }
+        topicCache.set(listKey, true);
+      }
+      if (topicCache.has(cacheKey)) return topicCache.get(cacheKey);
+      if (!autoCreateSyllabus) return "";
+      try {
+        const createdRes = await catalogueApi.createTopic({ chapterId, title: topicTitle.trim() });
+        const created = createdRes?.data?.topic;
+        if (created?._id) {
+          topicCache.set(cacheKey, created._id);
+          return created._id;
+        }
+      } catch {
+        // non-blocking optional topic
+      }
+      return "";
+    };
+
+    let savedCount = 0;
+    let failedCount = 0;
+
+    for (let qIdx = 0; qIdx < queue.length; qIdx += 1) {
+      const item = queue[qIdx];
+      setItems((prev) =>
+        prev.map((it) => (it.index === item.index ? { ...it, uploadState: "uploading", uploadError: "" } : it))
+      );
+
+      try {
+        let subjectId = "";
+        let chapterId = "";
+        let topicId = "";
+
+        if (item.domain === "ACADEMIC") {
+          subjectId = item.matchedSubjectId || (await resolveSubjectId(item.subjectName));
+          chapterId = await resolveChapterId(subjectId, item.chapterTitle, item.classLevel);
+          topicId = await resolveTopicId(chapterId, item.topicTitle);
+        }
+
+        // Auto-upload any inline SVG or Base64 diagrams to Cloudinary
+        const uploadedQuestionAsset =
+          item.uploadedQuestionAsset ||
+          (await uploadMediaIfNeeded(item.questionMedia, `q-${item.index}-diagram`));
+        const uploadedSolutionAsset =
+          item.uploadedSolutionAsset ||
+          (await uploadMediaIfNeeded(item.solutionMedia, `q-${item.index}-solution`));
+
+        const updatedOptions = [];
+        for (const opt of item.options) {
+          const uploadedAsset =
+            opt.uploadedAsset ||
+            (await uploadMediaIfNeeded(opt.media, `q-${item.index}-opt-${opt.key}`));
+          updatedOptions.push({ ...opt, uploadedAsset });
+        }
+
+        const payload = buildCodeItemPayload(
+          {
+            ...item,
+            uploadedQuestionAsset,
+            uploadedSolutionAsset,
+            options: updatedOptions,
+          },
+          { subjectId, chapterId, topicId, statusOverride }
+        );
+
+        await questionApi.create(payload);
+        savedCount += 1;
+        setItems((prev) =>
+          prev.map((it) =>
+            it.index === item.index ? { ...it, uploadState: "saved", selected: false } : it
+          )
+        );
+      } catch (err) {
+        failedCount += 1;
+        const msg = getErrorMessage(err, "Upload failed");
+        setItems((prev) =>
+          prev.map((it) =>
+            it.index === item.index ? { ...it, uploadState: "error", uploadError: msg } : it
+          )
+        );
+      }
+
+      setProgress({ done: qIdx + 1, total: queue.length, saved: savedCount, failed: failedCount });
+    }
+
+    setUploading(false);
+    if (syllabusModified) onCatalogueChanged?.();
+    if (savedCount > 0) {
+      onNotice?.(
+        "success",
+        `Uploaded ${savedCount} question${savedCount > 1 ? "s" : ""}${
+          failedCount ? ` (${failedCount} failed)` : " successfully!"
+        }`
+      );
+      onImported?.(savedCount);
+    } else {
+      onNotice?.("error", `All ${failedCount} questions failed to upload. Check errors on cards.`);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".json,.qurix.json,application/json,text/plain"
+        onChange={handleFileUpload}
+        className="hidden"
+      />
+      <input
+        ref={attachInputRef}
+        type="file"
+        accept="image/*"
+        onChange={handleAttachGraphFile}
+        className="hidden"
+      />
+
+      {/* Step 1: Code Pack Input Card */}
+      <div className="rounded-3xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+                <SparklesIcon className="h-4 w-4" />
+              </span>
+              <h2 className="text-base font-extrabold text-[#0B1A4A] sm:text-lg">
+                Smart Code Pack Upload (.qurix.json)
+              </h2>
+            </div>
+            <p className="mt-1 text-xs text-slate-500 sm:text-sm">
+              Upload or paste AI-extracted JSON code — auto-fills metadata, renders graphs (SVG / Base64 / URL), detects duplicates, and strips preview numbering automatically.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="xs" variant="soft" icon={SparklesIcon} onClick={handleLoadSample}>
+              Load Sample
+            </Button>
+            <Button size="xs" variant="outline" icon={DownloadIcon} onClick={handleDownloadSample}>
+              Download Template
+            </Button>
+            <Button
+              size="xs"
+              variant="primary"
+              icon={LayersIcon}
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Upload .json File
+            </Button>
+          </div>
+        </div>
+
+        <textarea
+          rows={7}
+          value={rawCode}
+          onChange={(e) => setRawCode(e.target.value)}
+          placeholder='Paste your qurix.pack.v1 JSON here (or click "Upload .json File" / "Load Sample")...'
+          className="w-full rounded-2xl border border-slate-300 bg-slate-950 p-3.5 font-mono text-xs leading-relaxed text-emerald-300 placeholder:text-slate-500 outline-none focus:border-blue-500 focus:ring-3 focus:ring-blue-500/20"
+        />
+
+        {parseError && (
+          <div className="flex items-start gap-2 rounded-2xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-semibold text-red-700">
+            <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{parseError}</span>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={autoCreateSyllabus}
+                onChange={(e) => setAutoCreateSyllabus(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+              />
+              <span>Auto-create missing chapters &amp; topics</span>
+            </label>
+
+            <div className="w-48">
+              <PopupSelect
+                value={statusOverride}
+                onChange={setStatusOverride}
+                options={STATUS_OPTIONS}
+                placeholder="Publish status"
+              />
+            </div>
+          </div>
+
+          <Button
+            variant="primary"
+            size="md"
+            loading={checkingDupes}
+            loadingText="Checking Duplicates..."
+            onClick={() => runParseAndCheck(rawCode)}
+            disabled={!rawCode.trim()}
+          >
+            Parse &amp; Preview Pack
+          </Button>
+        </div>
+      </div>
+
+      {/* Step 2: Intelligent Live Preview */}
+      {items.length > 0 && (
+        <div className="space-y-4">
+          {/* Summary & Action Strip */}
+          <div className="rounded-3xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-5 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#0B1A4A] sm:text-base">
+                  {packMeta?.title || "Code Pack Preview"}
+                </h3>
+                <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] font-bold">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">
+                    {stats.total} Total
+                  </span>
+                  <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-700">
+                    {stats.selected} Selected
+                  </span>
+                  {stats.dupes > 0 && (
+                    <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-red-700">
+                      {stats.dupes} Duplicates Found
+                    </span>
+                  )}
+                  {stats.graphsReady > 0 && (
+                    <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-indigo-700">
+                      {stats.graphsReady} Graphs Ready
+                    </span>
+                  )}
+                  {stats.needsGraph > 0 && (
+                    <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-amber-800">
+                      {stats.needsGraph} Need Graph
+                    </span>
+                  )}
+                  {stats.invalid > 0 && (
+                    <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-red-800">
+                      {stats.invalid} Invalid
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() =>
+                    setItems((prev) =>
+                      prev.map((it) => ({
+                        ...it,
+                        selected: it.errors.length === 0 && !it.duplicate?.isDuplicate && it.uploadState !== "saved",
+                      }))
+                    )
+                  }
+                >
+                  Select Clean Only
+                </Button>
+                <Button
+                  size="sm"
+                  variant="success"
+                  icon={CheckCircleIcon}
+                  loading={uploading}
+                  loadingText={`Uploading ${progress.done}/${progress.total}...`}
+                  disabled={stats.selected === 0 || checkingDupes}
+                  onClick={handleBatchUpload}
+                >
+                  Upload {stats.selected} Questions
+                </Button>
+              </div>
+            </div>
+
+            {uploading && progress.total > 0 && (
+              <div className="space-y-1">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-emerald-600 transition-all duration-200"
+                    style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
+                  />
+                </div>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  Processed {progress.done} of {progress.total} • Saved: {progress.saved} • Failed:{" "}
+                  {progress.failed}
+                </p>
+              </div>
+            )}
+          </div>
+
+          {/* Question Cards */}
+          <div className="space-y-3.5">
+            {items.map((it) => {
+              const dupBadge = it.duplicate?.isDuplicate ? DUPLICATE_BADGE[it.duplicate.status] : null;
+              const isSaved = it.uploadState === "saved";
+
+              return (
+                <div
+                  key={it.index}
+                  className={`rounded-3xl border bg-white p-4 shadow-xs transition-all sm:p-5 space-y-3 ${
+                    isSaved
+                      ? "border-emerald-300 bg-emerald-50/30"
+                      : dupBadge
+                        ? "border-red-200/90"
+                        : it.errors.length > 0
+                          ? "border-amber-300"
+                          : "border-slate-200/90"
+                  }`}
+                >
+                  {/* Card Header */}
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                      <label className="inline-flex cursor-pointer items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={it.selected}
+                          disabled={isSaved || uploading}
+                          onChange={(e) =>
+                            setItems((prev) =>
+                              prev.map((x) =>
+                                x.index === it.index ? { ...x, selected: e.target.checked } : x
+                              )
+                            )
+                          }
+                          className="h-4 w-4 rounded border-slate-300 text-blue-600"
+                        />
+                        <span
+                          title="Preview reference only — stripped before saving to DB"
+                          className="rounded-lg bg-[#0B1A4A] px-2 py-0.5 text-white"
+                        >
+                          {it.ref}
+                        </span>
+                      </label>
+
+                      <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-blue-700">
+                        {it.profileId}
+                      </span>
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">
+                        {it.type}
+                      </span>
+                      {it.subjectName && (
+                        <span className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-indigo-700">
+                          {it.subjectName}
+                        </span>
+                      )}
+                      {it.chapterTitle && (
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600">
+                          {it.chapterTitle}
+                        </span>
+                      )}
+                      {it.pyq?.isPyq && (
+                        <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-purple-700">
+                          PYQ {it.pyq.examCode} {it.pyq.year || ""}
+                        </span>
+                      )}
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-emerald-700">
+                        +{it.marks.positive}/-{it.marks.negative}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      {isSaved && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-600 px-2.5 py-0.5 text-[11px] font-bold text-white">
+                          <CheckCircleIcon className="h-3.5 w-3.5" />
+                          Saved
+                        </span>
+                      )}
+                      {it.uploadState === "uploading" && <Spinner className="h-4 w-4 text-blue-600" />}
+                      <Button
+                        size="xs"
+                        variant={it.needsDiagram && !it.uploadedQuestionAsset ? "primary" : "outline"}
+                        icon={ImageIcon}
+                        disabled={isSaved || uploading}
+                        onClick={() => {
+                          setAttachTargetIdx(it.index);
+                          attachInputRef.current?.click();
+                        }}
+                      >
+                        {it.uploadedQuestionAsset ? "Replace Graph" : "Attach Graph"}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Duplicate or Validation Banners */}
+                  {dupBadge && (
+                    <div className={`rounded-xl border px-3 py-2 text-xs ${dupBadge.cls}`}>
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
+                        <span>
+                          {dupBadge.label} ({it.duplicate.similarity}%) — {it.duplicate.reason}
+                        </span>
+                      </div>
+                      {it.duplicate.matchedPreview && (
+                        <p className="mt-0.5 text-[11px] opacity-85">
+                          Existing: “{it.duplicate.matchedPreview}”
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {it.errors.length > 0 && (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
+                      {it.errors.join(" • ")}
+                    </div>
+                  )}
+
+                  {it.uploadError && (
+                    <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                      Upload error: {it.uploadError}
+                    </div>
+                  )}
+
+                  {/* Question Stem */}
+                  {it.text && (
+                    <div className="text-sm leading-relaxed text-slate-900 sm:text-[15px]">
+                      <MathText text={it.text} />
+                    </div>
+                  )}
+
+                  {/* Live Graph / Diagram Preview */}
+                  {it.uploadedQuestionAsset ? (
+                    <DiagramImage
+                      src={it.uploadedQuestionAsset.secureUrl || it.uploadedQuestionAsset.url}
+                      alt="Attached question diagram"
+                      variant="full"
+                    />
+                  ) : it.questionMedia?.svg ? (
+                    <div className="overflow-hidden rounded-2xl border border-indigo-200 bg-white p-3">
+                      <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-600">
+                        Inline SVG Graph (auto-uploads as crisp PNG)
+                      </p>
+                      <div
+                        className="max-w-md [&>svg]:h-auto [&>svg]:w-full"
+                        dangerouslySetInnerHTML={{ __html: it.questionMedia.svg }}
+                      />
+                    </div>
+                  ) : it.questionMedia?.base64 || it.questionMedia?.url ? (
+                    <DiagramImage
+                      src={it.questionMedia.base64 || it.questionMedia.url}
+                      alt={it.questionMedia.alt}
+                      variant="full"
+                    />
+                  ) : it.needsDiagram ? (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-dashed border-amber-300 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+                      <span>
+                        <strong>Graph needed:</strong> {it.diagramHint || "Tap Attach Graph to crop & add diagram"}
+                      </span>
+                    </div>
+                  ) : null}
+
+                  {/* Options Preview (Exact A/B/C/D order — never shuffled) */}
+                  {it.options.length > 0 && (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {it.options.map((opt) => {
+                        const isCorrect = it.correctOptions.includes(opt.key);
+                        return (
+                          <div
+                            key={opt.key}
+                            className={`rounded-xl border px-3 py-2 text-xs sm:text-sm ${
+                              isCorrect
+                                ? "border-emerald-300 bg-emerald-50/70 font-semibold text-emerald-950"
+                                : "border-slate-200 bg-slate-50/60 text-slate-800"
+                            }`}
+                          >
+                            <span className="mr-1.5 font-extrabold text-[#0B1A4A]">{opt.key}.</span>
+                            <MathText text={opt.text} />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Numerical Answer Preview */}
+                  {(it.type === "NUMERICAL" || it.type === "INTEGER") && (
+                    <div className="inline-flex rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+                      Answer: {it.numericValue ?? `${it.numericRange?.min} – ${it.numericRange?.max}`}
+                    </div>
+                  )}
+
+                  {/* Collapsible Step-by-Step Solution */}
+                  {(it.solutionText || it.solutionMedia?.svg || it.solutionMedia?.url) && (
+                    <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 px-3.5 py-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedSol((prev) => ({ ...prev, [it.index]: !prev[it.index] }))
+                        }
+                        className="flex w-full items-center justify-between text-left text-[11px] font-extrabold uppercase tracking-wider text-blue-800"
+                      >
+                        <span>Model Solution</span>
+                        <span>{expandedSol[it.index] ? "Hide" : "Preview"}</span>
+                      </button>
+                      {expandedSol[it.index] && (
+                        <div className="mt-2 space-y-2 text-xs leading-relaxed text-slate-700 sm:text-sm">
+                          {it.solutionText && <MathText text={it.solutionText} />}
+                          {it.solutionHint && (
+                            <p className="text-xs text-slate-600">
+                              <strong>Hint:</strong> <MathText text={it.solutionHint} />
+                            </p>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Crop Modal for Attaching Graphs to Any Preview Card */}
+      <ImageCropModal
+        file={cropFile}
+        title="Crop & Attach Graph"
+        onCancel={() => {
+          setCropFile(null);
+          setAttachTargetIdx(null);
+        }}
+        onConfirm={handleCropConfirm}
+      />
+    </div>
+  );
+}

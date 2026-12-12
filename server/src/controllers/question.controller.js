@@ -14,6 +14,11 @@ export const checkDuplicateQuestion = async (req, res) => {
   return ApiResponse.send(res, 200, "Duplicate check completed", result);
 };
 
+export const bulkCheckDuplicateQuestions = async (req, res) => {
+  const result = await questionService.bulkCheckDuplicateQuestions(req.body || {});
+  return ApiResponse.send(res, 200, "Bulk duplicate check completed", result);
+};
+
 export const listQuestions = async (req, res) => {
   const { items, meta } = await questionService.listQuestions(
     req.validated.query,

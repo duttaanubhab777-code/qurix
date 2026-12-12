@@ -31,24 +31,49 @@ export const SUBJECTIVE_TYPES = new Set([
   QUESTION_TYPES.LONG_ANSWER,
 ]);
 
-const normalizeText = (text = "") =>
-  String(text)
-    .trim()
-    .replace(/\s+/g, " ")
-    .toLowerCase();
-
-const normalizeContentForHash = (content = {}) => ({
-  text: normalizeText(content?.text || ""),
-  assets: Array.isArray(content?.assets)
-    ? content.assets
-        .map((a) => String(a?.publicId || a?.secureUrl || "").trim())
-        .filter(Boolean)
-        .sort()
-    : [],
-});
+const LEADING_Q_NUM_RE =
+  /^(?:q(?:uestion)?\.?\s*|প্রশ্ন\s*)?\(?[0-9০-৯]{1,3}\)?[\.\):।\-]\s*/i;
 
 /**
- * ডুপ্লিকেট প্রশ্ন ধরার জন্য ডোমেইন, টাইপ, ভাষা, কন্টেন্ট ও অপশন থেকে SHA-256 হ্যাশ তৈরি করে।
+ * LaTeX ডেলিমিটার, প্রশ্ন নম্বর, অতিরিক্ত স্পেস ও ইউনিকোড চিহ্ন নরমালাইজ করে
+ * যাতে `x^2 + 3x` আর `$x^2 + 3x$` বা `Q1. x^2 + 3x` একই হ্যাশ তৈরি করে।
+ */
+export const normalizeMathAndText = (text = "") =>
+  String(text || "")
+    .replace(LEADING_Q_NUM_RE, "")
+    .replace(/\$\$|\$|\\\(|\\\)|\\\[|\\\]/g, "")
+    .replace(/\\(?:left|right|displaystyle|textstyle|mathrm|text|mathbf)\b/g, "")
+    .replace(/\\[,;:! ]/g, " ")
+    .replace(/[−–—]/g, "-")
+    .replace(/×/g, "*")
+    .replace(/÷/g, "/")
+    .replace(/≤|\\le\b|\\leq\b/g, "<=")
+    .replace(/≥|\\ge\b|\\geq\b/g, ">=")
+    .replace(/≠|\\ne\b|\\neq\b/g, "!=")
+    .replace(/π|\\pi\b/g, "pi")
+    .replace(/θ|\\theta\b/g, "theta")
+    .replace(/\\[\{\}]|[\{\}]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+
+const normalizeContentForHash = (content = {}) => {
+  const text = normalizeMathAndText(content?.text || "");
+  const assets = Array.isArray(content?.assets)
+    ? content.assets
+        .map((a) => String(a?.sha256 || a?.publicId || a?.secureUrl || a?.url || "").trim())
+        .filter(Boolean)
+        .sort()
+    : [];
+  return {
+    text,
+    // টেক্সট থাকলে টেক্সটই মূল ফিঙ্গারপ্রিন্ট; ছবি-ভিত্তিক প্রশ্নে অ্যাসেট ফিঙ্গারপ্রিন্ট ব্যবহার হয়
+    assets: text.length >= 12 ? [] : assets,
+  };
+};
+
+/**
+ * ডুপ্লিকেট প্রশ্ন ধরার জন্য ডোমেইন, টাইপ, ভাষা, নরমালাইজড কন্টেন্ট ও অপশন থেকে SHA-256 হ্যাশ তৈরি করে।
  */
 export const computeQuestionContentHash = ({
   domain,
@@ -67,14 +92,47 @@ export const computeQuestionContentHash = ({
     : [];
 
   const canonicalPayload = JSON.stringify({
-    domain: String(domain || "").toUpperCase(),
-    type: String(type || "").toUpperCase(),
+    domain: String(domain || "ACADEMIC").toUpperCase(),
+    type: String(type || "SINGLE_CORRECT").toUpperCase(),
     language: String(language || "EN").toUpperCase(),
     content: normalizeContentForHash(content),
     options: canonicalOptions,
   });
 
   return crypto.createHash("sha256").update(canonicalPayload).digest("hex");
+};
+
+/**
+ * অপশন-ভিত্তিক ফিঙ্গারপ্রিন্ট (ছবি-ভিত্তিক বনাম টেক্সট-ভিত্তিক একই প্রশ্ন ধরার জন্য)।
+ */
+export const computeOptionsSignature = (options = []) => {
+  if (!Array.isArray(options) || options.length < 2) return "";
+  const vals = options
+    .map((o) => normalizeMathAndText(o?.content?.text || ""))
+    .filter(Boolean)
+    .sort();
+  if (vals.length < 2) return "";
+  return crypto.createHash("sha256").update(vals.join("|")).digest("hex").slice(0, 16);
+};
+
+/**
+ * ফাজি নিয়ার-ডুপ্লিকেট (Jaccard token similarity) গণনা করে।
+ */
+export const computeTokenSimilarity = (textA = "", textB = "") => {
+  const tokenize = (s) =>
+    new Set(
+      normalizeMathAndText(s)
+        .replace(/[^a-z0-9\u0980-\u09ff]+/g, " ")
+        .split(" ")
+        .filter((w) => w.length >= 2)
+    );
+  const a = tokenize(textA);
+  const b = tokenize(textB);
+  if (a.size < 4 || b.size < 4) return 0;
+  let inter = 0;
+  for (const t of a) if (b.has(t)) inter += 1;
+  const union = a.size + b.size - inter;
+  return union > 0 ? inter / union : 0;
 };
 
 /**
