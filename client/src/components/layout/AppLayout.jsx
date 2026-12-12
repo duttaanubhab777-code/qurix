@@ -62,6 +62,12 @@ export default function AppLayout() {
 
   return (
     <div className="min-h-screen flex flex-col bg-bg text-fg">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-primary-fg focus:shadow-lg"
+      >
+        Skip to main content
+      </a>
       {/* Offline banner (§6.5) */}
       {!online && (
         <div
@@ -172,6 +178,8 @@ export default function AppLayout() {
 
       {/* Main Content with direction-safe route transition */}
       <main
+        id="main-content"
+        tabIndex={-1}
         key={location.pathname}
         className={`animate-route-enter flex-1 mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 ${
           isAuthenticated ? "pb-28" : "pb-12"

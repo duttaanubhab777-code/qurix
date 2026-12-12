@@ -10,7 +10,8 @@
     "seed": "node src/database/seeds/run-seed.js",
     "seed:admin": "node src/database/seeds/admin.seed.js",
     "seed:subjects": "node src/database/seeds/subjects.seed.js",
-    "seed:blueprints": "node src/database/seeds/exam-blueprints.seed.js"
+    "seed:blueprints": "node src/database/seeds/exam-blueprints.seed.js",
+    "sync:indexes": "node scripts/sync-indexes.js"
   },
   "keywords": [],
   "author": "",

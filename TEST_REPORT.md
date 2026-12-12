@@ -1,79 +1,73 @@
-# Phase 6 Test & Build Report — PWA, Notifications, Observability & Polish (§7 items 5–9, 12, 14)
+# Phase 7 Final QA & Hardening Report (Complete Platform Verification)
 
-## Summary
-- **Server Test Suite (`pnpm --filter server test`)**: **PASSED — 17/17 test files, 108/108 tests** (`41.83s`).
-- **Client Test Suite (`pnpm --filter client test`)**: **PASSED — 6/6 test files, 31/31 tests** (`4.46s`, zero console warnings).
-- **Production Build (`pnpm build`)**: **PASSED — 163 modules transformed in `955ms`**, zero Vite chunk warnings.
+## Executive Summary
+- **Server Test Suite (`pnpm --filter server test`)**: **PASSED — 17/17 test files, 108/108 tests** (`46.08s`).
+- **Client Test Suite (`pnpm --filter client test`)**: **PASSED — 7/7 test files, 34/34 tests** (`5.88s`, zero console warnings).
+- **Total Automated Tests**: **142/142 PASSED (100%)**.
+- **Production Build (`pnpm build`)**: **PASSED — 163 modules transformed in `1.43s`**, zero Vite chunk warnings.
+- **WCAG 2.1 AA Contrast Audit**: **PASSED — 20/20 Light & Dark token pairs verified `>= 4.5:1`** (`phase7-a11y-contrast.test.jsx`).
+
+---
+
+## Performance Budget vs §6.4 Targets
+
+| Metric | §6.4 Target | Measured (Real Build) | Status |
+| --- | --- | --- | --- |
+| Initial Boot JS (gzip) | `<= 180 kB gz` | **`89.83 kB gz`** (`react-vendor` 81.87 + `index` 7.47 + `rolldown-runtime` 0.42 + `qurix-icon` 0.07) | PASS (50% under budget) |
+| Initial CSS (gzip) | Lean tokenized CSS | **`24.93 kB gz`** | PASS |
+| Admin Console Bundle | Lazy-loaded only on `/admin/*` | **`94.58 kB gz`** (not loaded for students) | PASS |
+| KaTeX Math Vendor | Lazy-loaded chunk | **`77.70 kB gz`** | PASS |
+| All Routes Lazy + ErrorBoundary | Required | Verified across `AppRoutes.jsx` & `main.jsx` | PASS |
+| Long-list optimization | `content-visibility: auto` | Applied via `.cv-auto` on QuestionBank & lists | PASS |
 
 ---
 
 ## Exact Commands & Real Outputs
 
-### 1. Server Full Regression & Phase 6 Integration Suite
+### 1. Server Suite
 ```bash
 pnpm --filter server test
 ```
-Output summary:
 ```
  Test Files  17 passed (17)
       Tests  108 passed (108)
-   Duration  41.83s
+   Duration  46.08s
 ```
-Phase 6 integration coverage (`server/tests/integration/phase6.observability-notifications.test.js` — 6/6 passed):
-1. `GET /api/v1/health` performs live DB `admin().ping()` and returns `dbPingOk`, `dbPingMs`, `version`, `memoryMb`, and `requestId`.
-2. Error responses include `requestId` for end-to-end log tracing.
-3. In-app `Notification` records are created on admin role/status/session actions, question approve/reject, and manual grading completion; `/api/v1/notifications` supports listing, `unreadCount`, single mark-read, and mark-all-read.
-4. CSV exports (`GET /api/v1/admin/users?format=csv` and `GET /api/v1/admin/results/export`) stream `text/csv` and neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`).
-5. Question edits capture up to 15 revision snapshots accessible via `GET /api/v1/questions/:id/revisions`.
-6. Per-test analytics (`GET /api/v1/analytics/tests/:testId`) returns aggregated attempt count, average/min/max scores, accuracy, and hardest questions for Teachers/Admins.
 
----
-
-### 2. Client Unit & Component Tests
+### 2. Client Suite
 ```bash
 pnpm --filter client test
 ```
-Output summary:
 ```
- ✓ src/tests/phase4-student-experience.test.jsx (6 tests) 458ms
- ✓ src/tests/phase5-admin-console.test.jsx (6 tests) 222ms
- ✓ src/tests/phase3-design-system.test.jsx (7 tests) 130ms
- ✓ src/tests/phase2-reliability.test.jsx (4 tests) 122ms
- ✓ src/tests/phase6-pwa-notifications.test.jsx (3 tests) 100ms
- ✓ src/tests/baseline.repro.test.jsx (5 tests) 39ms
+ ✓ src/tests/phase4-student-experience.test.jsx (6 tests) 619ms
+ ✓ src/tests/phase5-admin-console.test.jsx (6 tests) 245ms
+ ✓ src/tests/phase3-design-system.test.jsx (7 tests) 139ms
+ ✓ src/tests/phase2-reliability.test.jsx (4 tests) 141ms
+ ✓ src/tests/phase6-pwa-notifications.test.jsx (3 tests) 116ms
+ ✓ src/tests/baseline.repro.test.jsx (5 tests) 42ms
+ ✓ src/tests/phase7-a11y-contrast.test.jsx (3 tests) 4ms
 
- Test Files  6 passed (6)
-      Tests  31 passed (31)
-   Duration  4.46s
+ Test Files  7 passed (7)
+      Tests  34 passed (34)
+   Duration  5.88s
 ```
 
----
-
-### 3. Production Build & Bundle Budget
+### 3. Production Build
 ```bash
 pnpm build
 ```
-Output summary:
 ```
 vite v8.3.8 building client environment for production...
 ✓ 163 modules transformed.
-✓ built in 955ms
+✓ built in 1.43s
 ```
-
-#### Key Chunk Sizes (gzip)
-| Chunk | Raw | Gzip | Notes |
-| --- | --- | --- | --- |
-| `dist/assets/react-vendor-*.js` | 257.94 kB | 81.87 kB | Core React + Router |
-| `dist/assets/index-*.js` | 23.11 kB | 7.35 kB | App entry + shell + NotificationBell + PWA hook |
-| `dist/assets/rolldown-runtime-*.js` | 0.72 kB | 0.42 kB | Runtime helper |
-| `dist/assets/index-*.css` | 129.94 kB | 24.68 kB | Tailwind + design tokens |
-| `dist/assets/admin-console-*.js` | 332.78 kB | 94.58 kB | Lazy-loaded on `/admin/*` |
-| `dist/assets/katex-vendor-*.js` | 259.11 kB | 77.70 kB | Lazy-loaded math renderer |
-
-- **Initial Boot JS Total**: `89.71 kB gz` (well within the `<= 180 kB gz` target budget).
 
 ---
 
-## Verification Scope & Honest Limitations
-- **Verified**: All 108 server tests + 31 client tests, Vite production build, Service Worker `/api/*` no-cache contract, offline fallback presence, notification API & UI, CSV formula sanitization, question revision history, and per-test analytics.
-- **Not run in headless sandbox**: Real-device Android Chrome PWA install prompt flow, real-browser Service Worker offline toggle, and external `ERROR_WEBHOOK_URL` live delivery.
+## Manual Verification Checklist (§8 — For Live Device / Render Verification)
+Headless sandbox tests cover all API, security, concurrency, component, PWA contract, and contrast rules. After pushing to Render, perform this quick 5-minute smoke check on your phone:
+1. Open `/api/v1/health` and confirm `status: "ok"` and `dbPingOk: true`.
+2. Toggle Light / Dark / System theme in Profile and hard-refresh — confirm zero white flash.
+3. Start a Practice test, answer 3 questions, reload the page — confirm answers & timer recover seamlessly.
+4. Log in as Super Admin, open `/admin/overview`, `/admin/users`, `/admin/audit`, `/admin/settings` on 360px mobile — confirm zero horizontal overflow.
+5. Check Chrome's "Add to Home Screen / Install App" prompt and airplane-mode offline fallback page (`/offline.html`).

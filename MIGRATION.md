@@ -1,11 +1,28 @@
-# Phase 6 Migration Notes — PWA, Notifications, Observability & Polish
+# Final Migration Guide (Phases 0–7)
 
-- **New MongoDB Collection**: `notifications` (`Notification` model with `{ userId: 1, readAt: 1, createdAt: -1 }` and 90-day TTL index on `createdAt`).
-  - Run `pnpm --filter server run sync:indexes` once after deploying to sync the new `Notification` indexes (also included in `server/scripts/sync-indexes.js`).
-- **Schema Extension**: `Question.revisions` optional array added (default `[]`, backwards-compatible with all existing question documents).
-- **Optional Environment Variable**:
-  - `ERROR_WEBHOOK_URL` (optional, default `""`): if set in production, unhandled 5xx errors post a JSON alert payload (non-blocking, 3s timeout).
-- **Dependencies**: Zero new npm/pnpm packages added (`pnpm install` not required).
-- **PWA & Capacitor Compatibility**:
-  - `client/public/sw.js` and `client/public/offline.html` added; SW registration automatically skips Capacitor native runtime and DEV mode, and strictly excludes `/api/*` from caching.
-  - `server/src/app.js` serves `/sw.js` and `/manifest.webmanifest` with `Cache-Control: no-cache, no-store, must-revalidate`.
+## 1. Environment Variables (`server/.env` & Render Environment)
+Review `server/.env.example` for the complete list. Key updates from the original baseline:
+- **Recommended**: Set `SUPER_ADMIN_EMAILS=your-email@gmail.com` (`ADMIN_EMAILS` still works as a deprecated alias).
+- **Defaults built in** (override only if needed):
+  - `JWT_ACCESS_EXPIRES_IN=15m`
+  - `JWT_REFRESH_EXPIRES_IN=30d`
+  - `MAX_SESSIONS_PER_USER=10`
+  - `ENABLE_CAPACITOR_ORIGINS=false`
+  - `OCR_CONCURRENCY=1`
+  - `ERROR_WEBHOOK_URL=` (optional 5xx alert webhook)
+
+## 2. MongoDB Index Sync
+Run once against your target MongoDB database (syncs all 18 Mongoose models including `Notification`, `AuditLog`, `AppSetting`, `TestAttempt`, `Question`):
+```bash
+pnpm --filter server run sync:indexes
+```
+
+## 3. Initial Super Admin Bootstrap (if starting from an empty DB)
+```bash
+pnpm --filter server run seed:admin
+```
+
+## 4. Zero Breaking Changes
+- Existing API response envelope `{ success, message, data, meta }` and all existing URLs remain preserved.
+- Existing `REVIEWER` role records are normalized cleanly to `TEACHER`.
+- No new npm packages were added in Phases 5–7 (`pnpm install` is not required if Phase 4 dependencies are already installed).
