@@ -59,7 +59,13 @@ export default function CodeImportTab({
   const fileInputRef = useRef(null);
   const attachInputRef = useRef(null);
 
-  const [rawCode, setRawCode] = useState("");
+  const [rawCode, setRawCode] = useState(() => {
+    try {
+      return sessionStorage.getItem("qurix_code_pack_draft") || "";
+    } catch {
+      return "";
+    }
+  });
   const [packMeta, setPackMeta] = useState(null);
   const [items, setItems] = useState([]);
   const [parseError, setParseError] = useState("");
@@ -146,7 +152,7 @@ export default function CodeImportTab({
     if (!file) return;
     try {
       const text = await file.text();
-      setRawCode(text);
+      updateRawCode(text);
       await runParseAndCheck(text);
     } catch {
       setParseError("Could not read the selected file.");
@@ -165,9 +171,33 @@ export default function CodeImportTab({
     URL.revokeObjectURL(url);
   };
 
+  const updateRawCode = (val) => {
+    setRawCode(val);
+    try {
+      if (val) sessionStorage.setItem("qurix_code_pack_draft", val);
+      else sessionStorage.removeItem("qurix_code_pack_draft");
+    } catch {
+      // ignore storage quota errors
+    }
+  };
+
+  const handlePasteClipboard = async () => {
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text?.trim()) {
+        onNotice?.("error", "Clipboard is empty. Copy your JSON first.");
+        return;
+      }
+      updateRawCode(text);
+      await runParseAndCheck(text);
+    } catch {
+      onNotice?.("error", "Clipboard permission blocked — long-press and paste into the box below.");
+    }
+  };
+
   const handleLoadSample = () => {
     const str = JSON.stringify(SAMPLE_QURIX_PACK, null, 2);
-    setRawCode(str);
+    updateRawCode(str);
     runParseAndCheck(str);
   };
 
@@ -423,8 +453,11 @@ export default function CodeImportTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="xs" variant="soft" icon={SparklesIcon} onClick={handleLoadSample}>
-              Load Sample
+            <Button size="xs" variant="soft" icon={SparklesIcon} onClick={handlePasteClipboard}>
+              Paste JSON
+            </Button>
+            <Button size="xs" variant="outline" onClick={handleLoadSample}>
+              Sample
             </Button>
             <Button size="xs" variant="outline" icon={DownloadIcon} onClick={handleDownloadSample}>
               Download Template
@@ -443,7 +476,7 @@ export default function CodeImportTab({
         <textarea
           rows={7}
           value={rawCode}
-          onChange={(e) => setRawCode(e.target.value)}
+          onChange={(e) => updateRawCode(e.target.value)}
           placeholder='Paste your qurix.pack.v1 JSON here (or click "Upload .json File" / "Load Sample")...'
           className="w-full rounded-2xl border border-slate-300 bg-slate-950 p-3.5 font-mono text-xs leading-relaxed text-emerald-300 placeholder:text-slate-500 outline-none focus:border-blue-500 focus:ring-3 focus:ring-blue-500/20"
         />

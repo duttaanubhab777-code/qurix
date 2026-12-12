@@ -7,21 +7,37 @@ const CAPACITOR_ORIGINS = [
   "http://localhost",
 ];
 
-const allowedOrigins = new Set([
-  ...env.CLIENT_URL.split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean),
-  ...CAPACITOR_ORIGINS,
-]);
+const normalizeOrigin = (o) => String(o || "").trim().replace(/\/+$/, "").toLowerCase();
 
-export const corsMiddleware = cors({
-  origin(origin, callback) {
-    // Allow non-browser clients (curl, health checks, mobile native requests)
-    if (!origin) return callback(null, true);
-    if (allowedOrigins.has(origin)) return callback(null, true);
-    return callback(new Error(`CORS blocked for origin: ${origin}`));
-  },
-  credentials: true,
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+const allowedOrigins = new Set(
+  [
+    ...env.CLIENT_URL.split(",").map((origin) => origin.trim()).filter(Boolean),
+    ...CAPACITOR_ORIGINS,
+  ].map(normalizeOrigin)
+);
+
+const isSameHostOrigin = (origin, req) => {
+  const host = req?.headers?.["x-forwarded-host"] || req?.get?.("host");
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host.toLowerCase() === String(host).split(",")[0].trim().toLowerCase();
+  } catch {
+    return false;
+  }
+};
+
+export const corsMiddleware = cors((req, callback) => {
+  const origin = req.headers.origin;
+  const baseOpts = {
+    credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+  };
+
+  // Allow non-browser clients (curl, health checks, native requests) and same-origin requests
+  if (!origin || isSameHostOrigin(origin, req) || allowedOrigins.has(normalizeOrigin(origin))) {
+    return callback(null, { ...baseOpts, origin: true });
+  }
+
+  return callback(new Error(`CORS blocked for origin: ${origin}`));
 });

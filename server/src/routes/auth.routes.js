@@ -3,7 +3,7 @@ import * as authController from "../controllers/auth.controller.js";
 import * as otpController from "../controllers/otp.controller.js";
 import { validate } from "../middleware/validate.middleware.js";
 import { requireAuth } from "../middleware/auth.middleware.js";
-import { authRateLimiter } from "../middleware/rate-limit.middleware.js";
+import { authRateLimiter, refreshRateLimiter } from "../middleware/rate-limit.middleware.js";
 import {
   registerSchema,
   loginSchema,
@@ -15,7 +15,7 @@ const router = Router();
 // Direct auth (Login stays password-only without OTP)
 router.post("/register", authRateLimiter, validate(registerSchema), authController.register);
 router.post("/login", authRateLimiter, validate(loginSchema), authController.login);
-router.post("/refresh", authRateLimiter, validate(refreshTokenSchema), authController.refresh);
+router.post("/refresh", refreshRateLimiter, validate(refreshTokenSchema), authController.refresh);
 router.post("/logout", authController.logout);
 router.get("/me", requireAuth, authController.getMe);
 
