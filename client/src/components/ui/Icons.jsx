@@ -289,3 +289,49 @@ export const SlidersIcon = ({ className }) => (
     <circle cx="11" cy="18" r="2" fill="currentColor" />
   </svg>
 );
+
+export const InfoIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 16v-4" />
+    <path d="M12 8h.01" />
+  </svg>
+);
+
+export const SunIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <circle cx="12" cy="12" r="4" />
+    <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+  </svg>
+);
+
+export const MoonIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+  </svg>
+);
+
+export const MonitorIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <rect x="2" y="3" width="20" height="14" rx="2" />
+    <path d="M8 21h8M12 17v4" />
+  </svg>
+);
+
+export const WifiOffIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <path d="M2 2l20 20" />
+    <path d="M8.5 16.5a5 5 0 0 1 7 0" />
+    <path d="M5 12.55a10.94 10.94 0 0 1 5.17-2.39" />
+    <path d="M10.71 5.05A16 16 0 0 1 22.58 9" />
+    <path d="M1.42 9a15.91 15.91 0 0 1 4.7-2.88" />
+    <path d="M12 20h.01" />
+  </svg>
+);
+
+export const RefreshIcon = ({ className }) => (
+  <svg {...baseProps(className)}>
+    <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+    <path d="M21 3v6h-6" />
+  </svg>
+);

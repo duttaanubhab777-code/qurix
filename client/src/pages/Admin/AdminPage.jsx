@@ -1916,7 +1916,7 @@ export default function AdminPage() {
           />
 
           {/* Sticky Save Bar */}
-          <div className="sticky bottom-[76px] z-20 rounded-3xl border border-slate-200/90 bg-white/95 p-3.5 shadow-[0_-8px_28px_rgba(11,26,74,0.12)] backdrop-blur sm:p-4">
+          <div className="sticky bottom-[76px] z-20 rounded-3xl border border-slate-200/90 bg-white/95 p-3.5 shadow-[0_-8px_28px_rgba(11,26,74,0.12)] sm:p-4">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="w-full sm:w-48">

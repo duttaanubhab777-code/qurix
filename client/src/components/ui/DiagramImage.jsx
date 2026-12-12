@@ -56,7 +56,7 @@ export default function DiagramImage({
           loading="lazy"
           className="block h-auto w-full object-contain"
         />
-        <span className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-slate-900/70 px-2.5 py-0.5 text-[10px] font-bold text-white opacity-85 backdrop-blur-xs transition-opacity group-hover:opacity-100">
+        <span className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-slate-900/70 px-2.5 py-0.5 text-[10px] font-bold text-white opacity-85 transition-opacity group-hover:opacity-100">
           Tap to zoom
         </span>
       </button>
@@ -68,7 +68,7 @@ export default function DiagramImage({
             role="dialog"
             aria-modal="true"
             aria-label={alt}
-            className="fixed inset-0 z-[10000] flex flex-col bg-slate-950/92 backdrop-blur-sm"
+            className="fixed inset-0 z-[10000] flex flex-col bg-slate-950/92"
             onClick={() => setOpen(false)}
           >
             {/* Top Zoom Controls */}

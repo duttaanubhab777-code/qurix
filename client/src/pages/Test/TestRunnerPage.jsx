@@ -1262,7 +1262,7 @@ export default function TestRunnerPage() {
       {confirmOpen &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/70 p-4">
             <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl animate-modal-pop">
               <h2 className="text-lg font-extrabold text-[#0B1A4A]">Submit Test Now?</h2>
               <p className="mt-1.5 text-sm text-slate-600">

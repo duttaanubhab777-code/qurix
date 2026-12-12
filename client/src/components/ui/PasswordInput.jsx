@@ -26,13 +26,13 @@ export default function PasswordInput({
         value={value}
         onChange={onChange}
         placeholder={placeholder}
-        className={`w-full rounded-2xl border border-slate-300 bg-white pl-4 pr-12 py-3 text-[15px] text-slate-900 placeholder:text-slate-400 outline-none transition-all focus:border-blue-600 focus:ring-3 focus:ring-blue-100 ${className}`}
+        className={`w-full rounded-2xl border border-line-strong bg-surface pl-4 pr-12 py-3 text-[15px] text-fg placeholder:text-subtle outline-none transition-[border-color,box-shadow] focus:border-primary focus:ring-3 focus:ring-primary/25 ${className}`}
       />
       <button
         type="button"
         onClick={() => setVisible((v) => !v)}
         aria-label={visible ? "Hide password" : "Show password"}
-        className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-[#0B1A4A] transition-colors"
+        className="absolute right-2.5 top-1/2 -translate-y-1/2 flex h-9 w-9 items-center justify-center rounded-xl text-muted hover:bg-surface-2 hover:text-fg transition-colors"
       >
         {visible ? (
           <EyeOffIcon className="h-5 w-5" />

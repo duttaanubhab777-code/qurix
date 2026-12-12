@@ -4,11 +4,14 @@ import { authApi } from "../../services/auth.api.js";
 import { getErrorMessage } from "../../utils/format.js";
 import qurixIcon from "../../assets/images/qurix-icon.png";
 import PasswordInput from "../../components/ui/PasswordInput.jsx";
+import Button from "../../components/ui/Button.jsx";
 import {
-  AlertTriangleIcon,
-  ArrowRightIcon,
-  ShieldCheckIcon,
-} from "../../components/ui/Icons.jsx";
+  Card,
+  Field,
+  Input,
+  PasswordStrengthMeter,
+} from "../../components/ui/Primitives.jsx";
+import { AlertTriangleIcon, ShieldCheckIcon } from "../../components/ui/Icons.jsx";
 
 export default function RegisterPage() {
   const [form, setForm] = useState({
@@ -41,7 +44,6 @@ export default function RegisterPage() {
         throw new Error("Could not generate Hosted OTP verification link.");
       }
 
-      // Zero-Proxy Hosted Verify: redirect browser straight to Email Sender Verify Page
       window.location.href = verifyUrl;
     } catch (err) {
       setError(getErrorMessage(err, "Registration failed"));
@@ -51,43 +53,52 @@ export default function RegisterPage() {
 
   return (
     <div className="mx-auto max-w-md py-6 animate-fade-up">
-      <div className="rounded-3xl border border-slate-200/90 bg-white p-7 sm:p-8 shadow-sm">
+      <Card className="p-7 sm:p-8 shadow-sm">
         <div className="text-center">
-          <img src={qurixIcon} alt="Qurix" className="mx-auto h-16 w-16 object-contain" />
-          <h1 className="mt-3 text-3xl font-extrabold text-[#0B1A4A]">Create your account</h1>
-          <p className="mt-1.5 text-sm text-slate-500">
+          <img
+            src={qurixIcon}
+            alt="Qurix"
+            width="64"
+            height="64"
+            decoding="async"
+            className="mx-auto h-16 w-16 object-contain"
+          />
+          <h1 className="mt-3 text-3xl font-extrabold text-brand">Create your account</h1>
+          <p className="mt-1.5 text-sm text-muted">
             Verify once via Email Sender Hosted OTP (Sync DM or Gmail).
           </p>
         </div>
 
         {error && (
-          <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          <div
+            role="alert"
+            className="animate-shake mt-5 flex items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger/10 px-4 py-3 text-sm font-medium text-danger"
+          >
             <AlertTriangleIcon className="w-5 h-5 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-              Full Name
-            </label>
-            <input
+          <Field label="Full Name" htmlFor="reg-full-name">
+            <Input
+              id="reg-full-name"
               type="text"
               required
               minLength={2}
               value={form.fullName}
               onChange={update("fullName")}
               placeholder="Anubhab Dutta"
-              className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none transition-all focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
             />
-          </div>
+          </Field>
 
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-              Username
-            </label>
-            <input
+          <Field
+            label="Username"
+            htmlFor="reg-username"
+            hint="Lowercase letters, numbers, and underscore only"
+          >
+            <Input
+              id="reg-username"
               type="text"
               required
               minLength={3}
@@ -96,42 +107,33 @@ export default function RegisterPage() {
               value={form.username}
               onChange={update("username")}
               placeholder="anubhab_01"
-              className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none transition-all focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
             />
-          </div>
+          </Field>
 
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-              Email Address
-            </label>
-            <input
+          <Field label="Email Address" htmlFor="reg-email">
+            <Input
+              id="reg-email"
               type="email"
               required
               value={form.email}
               onChange={update("email")}
               placeholder="you@example.com"
-              className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none transition-all focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
             />
-          </div>
+          </Field>
 
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-              Phone (Optional, 10-digit Indian)
-            </label>
-            <input
+          <Field label="Phone (Optional, 10-digit Indian)" htmlFor="reg-phone">
+            <Input
+              id="reg-phone"
               type="tel"
               value={form.phone}
               onChange={update("phone")}
               placeholder="9876543210"
-              className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none transition-all focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
             />
-          </div>
+          </Field>
 
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-              Password (min 8 chars)
-            </label>
+          <Field label="Password (min 8 chars)" htmlFor="reg-password">
             <PasswordInput
+              id="reg-password"
               required
               minLength={8}
               autoComplete="new-password"
@@ -139,28 +141,29 @@ export default function RegisterPage() {
               onChange={update("password")}
               placeholder="Strong password"
             />
-          </div>
+            <PasswordStrengthMeter password={form.password} />
+          </Field>
 
-          <button
+          <Button
             type="submit"
-            disabled={submitting}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#0B1A4A] py-3.5 text-base font-bold text-white shadow-sm hover:bg-blue-900 disabled:opacity-60 transition-colors"
+            variant="primary"
+            size="lg"
+            loading={submitting}
+            loadingText="Redirecting to OTP Verify..."
+            icon={ShieldCheckIcon}
+            className="w-full"
           >
-            <ShieldCheckIcon className="w-5 h-5" />
-            <span>
-              {submitting ? "Redirecting to OTP Verify..." : "Continue to Verify OTP"}
-            </span>
-            <ArrowRightIcon className="w-5 h-5" />
-          </button>
+            Continue to Verify OTP
+          </Button>
         </form>
 
-        <p className="mt-6 text-center text-sm text-slate-600">
+        <p className="mt-6 text-center text-sm text-muted">
           Already have an account?{" "}
-          <Link to="/login" className="font-bold text-blue-600 hover:underline">
+          <Link to="/login" className="font-bold text-primary hover:underline">
             Sign in
           </Link>
         </p>
-      </div>
+      </Card>
     </div>
   );
 }

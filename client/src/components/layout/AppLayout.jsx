@@ -1,6 +1,9 @@
-import { Link, NavLink, Outlet, useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { useMotionMode, useOnlineStatus } from "../../hooks/useMotion.js";
 import qurixLogo from "../../assets/images/qurix-logo.png";
+import { ThemeToggle, Badge } from "../ui/Primitives.jsx";
 import {
   HomeIcon,
   PlayIcon,
@@ -10,11 +13,27 @@ import {
   ShieldCheckIcon,
   LogOutIcon,
   UserIcon,
+  WifiOffIcon,
 } from "../ui/Icons.jsx";
 
 export default function AppLayout() {
-  const { user, isAuthenticated, isReviewer, logout } = useAuth();
+  const { user, role, isAuthenticated, isReviewer, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const online = useOnlineStatus();
+  const [scrolled, setScrolled] = useState(false);
+
+  // Sync <html data-motion="full|lite|off"> globally
+  useMotionMode(user?.preferences?.motion);
+
+  // Compact header on scroll using passive listener (§6.3 / §6.4)
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const onScroll = () => setScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
 
   const navItems = [
     { to: "/dashboard", label: "Home", icon: HomeIcon },
@@ -22,7 +41,15 @@ export default function AppLayout() {
     ...(isReviewer ? [{ to: "/question-bank", label: "Bank", icon: BookOpenIcon }] : []),
     { to: "/results", label: "Results", icon: ClipboardCheckIcon },
     { to: "/leaderboards", label: "Ranks", icon: TrophyIcon },
-    ...(isReviewer ? [{ to: "/admin", label: "Admin", icon: ShieldCheckIcon }] : []),
+    ...(isReviewer
+      ? [
+          {
+            to: "/admin",
+            label: role === "TEACHER" ? "Studio" : "Admin",
+            icon: ShieldCheckIcon,
+          },
+        ]
+      : []),
   ];
 
   const handleLogout = async () => {
@@ -31,43 +58,70 @@ export default function AppLayout() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f4f7fb] text-slate-900">
-      {/* Clean Glassmorphism Top Header */}
-      <header className="no-print sticky top-0 z-30 border-b border-slate-200/80 bg-white/92 backdrop-blur-lg">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
+    <div className="min-h-screen flex flex-col bg-bg text-fg">
+      {/* Offline banner (§6.5) */}
+      {!online && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="no-print flex items-center justify-center gap-2 bg-warning/15 px-4 py-2 text-xs font-bold text-warning border-b border-warning/25"
+        >
+          <WifiOffIcon className="h-4 w-4 shrink-0" />
+          <span>You are offline. Saved answers will sync once connection returns.</span>
+        </div>
+      )}
+
+      {/* Tokenized Glass Header with safe-area top & compact-on-scroll */}
+      <header
+        className={`no-print qurix-glass-bar safe-top sticky top-0 z-30 border-b border-line transition-shadow duration-200 ${
+          scrolled ? "shadow-sm" : ""
+        }`}
+      >
+        <div
+          className={`mx-auto flex max-w-7xl items-center justify-between px-4 sm:px-6 transition-[height] duration-150 ${
+            scrolled ? "h-14" : "h-16"
+          }`}
+        >
           <Link
             to={isAuthenticated ? "/dashboard" : "/"}
-            className="flex items-center gap-2"
+            className="flex items-center gap-2 rounded-xl focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/35"
           >
-            <img
-              src={qurixLogo}
-              alt="Qurix"
-              className="h-9 w-auto object-contain"
-            />
+            <span className="inline-flex items-center rounded-xl bg-white/95 px-2 py-1 shadow-2xs ring-1 ring-black/5">
+              <img
+                src={qurixLogo}
+                alt="Qurix"
+                width="108"
+                height="32"
+                decoding="async"
+                className="h-7 sm:h-8 w-auto object-contain"
+              />
+            </span>
           </Link>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <ThemeToggle />
+
             {isAuthenticated ? (
               <>
                 <Link
                   to="/profile"
-                  className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3.5 py-1.5 text-sm font-semibold text-slate-800 hover:border-blue-300 hover:bg-blue-50/60 transition-colors"
+                  className="flex min-h-[40px] items-center gap-2 rounded-full border border-line bg-surface-2 px-3 py-1.5 text-sm font-semibold text-fg hover:border-primary/50 hover:bg-surface-3 transition-colors"
                 >
-                  <UserIcon className="h-4 w-4 text-blue-600 shrink-0" />
-                  <span className="max-w-[115px] truncate sm:max-w-none">
+                  <UserIcon className="h-4 w-4 text-primary shrink-0" />
+                  <span className="max-w-[96px] truncate sm:max-w-none">
                     {user.fullName}
                   </span>
                   {isReviewer && (
-                    <span className="hidden sm:inline rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold uppercase text-amber-800">
-                      {user.role}
-                    </span>
+                    <Badge tone="warning" className="hidden sm:inline-flex text-[10px] uppercase">
+                      {role}
+                    </Badge>
                   )}
                 </Link>
                 <button
                   type="button"
                   onClick={handleLogout}
                   aria-label="Logout"
-                  className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-red-50 hover:border-red-200 hover:text-red-700 transition-colors"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-2xl border border-line bg-surface px-3 py-2 text-sm font-semibold text-muted hover:bg-danger/10 hover:border-danger/30 hover:text-danger transition-colors active:scale-95"
                 >
                   <LogOutIcon className="h-4 w-4" />
                   <span className="hidden sm:inline">Logout</span>
@@ -77,13 +131,13 @@ export default function AppLayout() {
               <>
                 <Link
                   to="/login"
-                  className="rounded-2xl px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+                  className="rounded-2xl px-3.5 py-2 text-sm font-bold text-muted hover:bg-surface-2 hover:text-fg transition-colors"
                 >
                   Sign In
                 </Link>
                 <Link
                   to="/register"
-                  className="rounded-2xl bg-[#0B1A4A] px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-blue-900 transition-colors"
+                  className="rounded-2xl bg-primary px-4 py-2 text-sm font-bold text-primary-fg shadow-xs hover:opacity-92 transition-opacity"
                 >
                   Get Started
                 </Link>
@@ -93,22 +147,23 @@ export default function AppLayout() {
         </div>
       </header>
 
-      {/* Main Content */}
+      {/* Main Content with direction-safe route transition */}
       <main
-        className={`flex-1 mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 ${
+        key={location.pathname}
+        className={`animate-route-enter flex-1 mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 ${
           isAuthenticated ? "pb-28" : "pb-12"
         }`}
       >
         <Outlet />
       </main>
 
-      {/* Fixed Bottom Navbar — ONLY visible when logged in */}
+      {/* Fixed Bottom Navbar — ONLY visible when logged in, safe-area aware */}
       {isAuthenticated && (
         <nav
           aria-label="Primary Bottom Navigation"
-          className="no-print fixed bottom-0 inset-x-0 z-40 border-t border-slate-200/90 bg-white/95 backdrop-blur-lg shadow-[0_-6px_24px_rgba(11,26,74,0.08)]"
+          className="no-print qurix-glass-bar safe-bottom fixed bottom-0 inset-x-0 z-40 border-t border-line shadow-[0_-6px_24px_rgba(11,26,74,0.08)]"
         >
-          <div className="mx-auto flex h-[68px] max-w-2xl items-center justify-around px-2">
+          <div className="mx-auto flex h-[66px] max-w-2xl items-center justify-around px-2">
             {navItems.map(({ to, label, icon: Icon }) => (
               <NavLink
                 key={to}
@@ -116,16 +171,18 @@ export default function AppLayout() {
                 className={({ isActive }) =>
                   `flex flex-1 flex-col items-center justify-center gap-1 rounded-2xl py-1.5 text-xs font-bold transition-colors ${
                     isActive
-                      ? "text-blue-600"
-                      : "text-slate-500 hover:text-slate-900"
+                      ? "text-primary"
+                      : "text-muted hover:text-fg"
                   }`
                 }
               >
                 {({ isActive }) => (
                   <>
                     <span
-                      className={`flex h-8 w-12 items-center justify-center rounded-full transition-colors ${
-                        isActive ? "bg-blue-50 text-blue-600" : "bg-transparent"
+                      className={`flex h-8 w-12 items-center justify-center rounded-full transition-[background-color,transform] duration-150 ${
+                        isActive
+                          ? "bg-primary/14 text-primary animate-nav-pop"
+                          : "bg-transparent"
                       }`}
                     >
                       <Icon className="h-5 w-5" />

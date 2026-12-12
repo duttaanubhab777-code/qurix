@@ -540,7 +540,7 @@ export default function BulkImportTab({
             })}
           </div>
 
-          <div className="sticky bottom-[76px] z-20 -mx-1 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-[0_-8px_24px_rgba(11,26,74,0.1)] backdrop-blur">
+          <div className="sticky bottom-[76px] z-20 -mx-1 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-[0_-8px_24px_rgba(11,26,74,0.1)]">
             {bulk.running && (
               <div className="mb-2.5 h-2 overflow-hidden rounded-full bg-slate-100">
                 <div

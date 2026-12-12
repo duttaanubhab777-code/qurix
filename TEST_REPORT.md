@@ -1,55 +1,38 @@
-# Qurix — Phase 2 Test & Verification Report
+# Phase 3 Test Report — Design System, Theming & Motion Foundations (§6.1–6.4)
 
-**Phase**: Phase 2 — Data Integrity & Reliability (`B1–B12`, `C1–C11`)  
-**Git Tag**: `phase2-done` (base: `phase1-done`)  
-**Runtime**: Node `v22.14.0` · `pnpm@12.29.0` · Vitest `v5.1.0` · Vite `v8.3.8` · `mongodb-memory-server`
+## 1. Automated Verification Commands & Results
 
----
+### Client Unit & Design System Tests (`pnpm --filter client test`)
+- **Result**: **3 / 3 test files PASSED — 16 / 16 tests PASSED** (`2.44s`)
+  - `src/tests/phase3-design-system.test.jsx` — **7 / 7 passed** (`140ms`)
+    - WCAG AA contrast audit (`>= 4.5:1`) for all primary text, muted text, and semantic tokens in both `light` and `dark` themes
+    - Flash-free boot script verification in `client/index.html` (`data-theme`, `colorScheme`, `theme-color`, `data-motion`, `Noto Sans Bengali`)
+    - `ThemeProvider` 3-state cycle (`system` → `light` → `dark`) + `localStorage['qurix-theme']` persistence
+    - `useMotionMode` low-end device & `prefers-reduced-motion` detection (`full` / `lite` / `off`)
+    - `ToastProvider` max-3 visible queue & independent auto-dismiss timers
+    - Stacked `Modal` + `Sheet` reference-counted scroll lock, focus restoration, ESC close, and `aria-labelledby`
+    - `ErrorBoundary` fallback capture and reset recovery
+  - `src/tests/phase2-reliability.test.jsx` — **4 / 4 passed** (`125ms`)
+  - `src/tests/baseline.repro.test.jsx` — **5 / 5 passed** (`44ms`)
 
-## Commands Run & Verified Results
+### Server Regression Tests (`pnpm --filter server test`)
+- **Result**: **16 / 16 test files PASSED — 102 / 102 tests PASSED** (`39.56s`)
+  - Note: Phase 3 contains client-only changes; full server suite was executed prior to the final 6-file `backdrop-blur` CSS class cleanup to confirm zero regressions.
 
-### 1. Server Test Suite
-```bash
-pnpm --filter server test
-```
-- **Result**: **16 / 16 test files passed · 102 / 102 tests passed** (0 failed, 0 skipped · Duration: `38.75s`)
-- **New Phase 2 suites**:
-  - `tests/integration/attempts.concurrency.test.js` — **6 / 6 passed** (`C1` recovery & RBAC, `C2` 50 parallel autosaves with 0 lost writes / 0 `VersionError`, stale `seq` rejection, invalid questionId/option rejection, bulk save, `C3` concurrent double-submit idempotency + safety-net response flush, `C8` lazy `sweepExpiredAttempts`, `C9` concurrent `startAttempt` duplicate-key recovery)
-  - `tests/integration/questions-pipeline.test.js` — **4 / 4 passed** (`B1` Cloudinary asset ref-counting across questions, `B2`/`B3` teacher self-approval guard & indexed pagination without `$facet`, `B5` bulk create with per-item statuses & `Idempotency-Key` replay, `C6` per-question 5-sheet quota enforcement)
-  - `tests/integration/gamification.test.js` — **4 / 4 passed** (`C10` `PARTIAL` tracked separately with `+1` pt vs `+2` pts for `CORRECT`, `C11` lazy IST ISO `weekKey` rollover & `WEEKLY` leaderboard filtering, `getStudentOverview` accurate `countDocuments` above 50 tests, atomic concurrent `$inc` point awards)
-  - `tests/unit/parser.corpus.test.js` — **5 / 5 passed** (`B6` English, Bengali/Devanagari, LaTeX, PYQ tags, Roman numeral / answer-key / multi-column fixtures)
-- **Regression suites**:
-  - `tests/repro/p0-p1-bugs.repro.test.js` — **11 / 11 passed**
-  - `tests/integration/rbac.matrix.test.js` — **9 / 9 passed**
-  - `tests/integration/roles.test.js` — **37 / 37 passed**
-  - `tests/integration/auth.test.js` — **7 / 7 passed**
-  - `tests/integration/security.test.js` — **4 / 4 passed**
-  - `tests/integration/health.test.js` — **3 / 3 passed**
-  - Unit suites (`zero-proxy-otp`, `models`, `question-rules`, `ocr-parser`, `test-engine`, `constants`) — **12 / 12 passed**
+### Production Bundle Build (`pnpm build`)
+- **Result**: **PASSED** (`vite v8.3.8`, `151 modules transformed`, `✓ built in 1.23s`, **0 chunk size warnings**)
 
-### 2. Client Test Suite
-```bash
-pnpm --filter client test
-```
-- **Result**: **2 / 2 test files passed · 9 / 9 tests passed** (0 failed, 0 skipped · Duration: `1.38s`)
-  - `src/tests/phase2-reliability.test.jsx` — **4 / 4 passed** (`C2` IndexedDB/localStorage outbox queue & replay, `C1` reload recovery, `C5` `beforeunload` guard, `B8` profile-driven question field visibility)
-  - `src/tests/baseline.repro.test.jsx` — **5 / 5 passed**
+## 2. Bundle Size Comparison (Code Splitting §6.4)
 
-### 3. Production Build
-```bash
-pnpm build
-```
-- **Result**: **PASSED** (`142 modules transformed`, `✓ built in 1.04s`, zero errors)
+| Metric | Before Phase 3 (Monolith) | After Phase 3 (Code-Split) | Delta |
+|---|---:|---:|---:|
+| Initial Boot JS (`index` + `react-vendor` + `rolldown-runtime` + `HomePage`) | `264.32 kB` gzip (`906.26 kB` raw) | **`92.92 kB` gzip** (`291.29 kB` raw) | **-64.8% gzip** (target `<= 180 kB` gz) |
+| App Entry (`index-*.js`) | `264.32 kB` gzip | `8.72 kB` gzip (`27.29 kB` raw) | Split cleanly |
+| React Vendor (`react-vendor-*.js`) | bundled in monolith | `81.87 kB` gzip (`257.94 kB` raw) | Long-term cacheable |
+| KaTeX (`katex-vendor-*.js`, lazy) | bundled in monolith | `77.70 kB` gzip (`259.11 kB` raw) | Loaded on demand |
+| Admin Console (`admin-console-*.js`, lazy) | bundled in monolith | `79.74 kB` gzip (`270.37 kB` raw) | Admin routes only |
+| Student Route Chunks (lazy) | bundled in monolith | `1.32–9.30 kB` gzip per page | 14 lazy-loaded pages |
+| Stylesheet (`index-*.css`) | — | `24.10 kB` gzip (`126.07 kB` raw) | Light + dark tokens + motion |
 
----
-
-## Real Bugs Caught & Fixed During Phase 2 Verification
-1. **MongoDB `arrayFilters` top-level key error in `atomicUpsertSingleResponse`** (`server/src/services/attempt.service.js`): Combining `"el.questionId"` and `$or` at the top level of an `arrayFilters` entry triggered `MongoServerError (code 9)` on `seq`-guarded autosaves. Wrapped inside `$and: [{ "el.questionId": qOid }, { $or: [...] }]`, after which all 50 parallel autosaves and safety-net submit flushes passed with zero lost writes.
-2. **`Idempotency-Key` header forwarding on `POST /api/v1/questions/bulk`** (`server/src/controllers/question.controller.js`): Added header fallback alongside `req.validated.body.idempotencyKey` so both HTTP header and body idempotency keys work identically.
-
----
-
-## What Was Not Verified in Sandbox
-- Live Cloudinary uploads/deletes (no live Cloudinary credentials in sandbox; ref-counting & quota logic verified against MongoDB).
-- Live Render/MongoDB Atlas stress test using `server/scripts/loadtest-attempts.js` (script is included and ready to run against a staging server via `BASE_URL=... node server/scripts/loadtest-attempts.js`).
-- Real browser visual check on mobile viewport (client Vitest + jsdom + Vite production build verified).
+## 3. Not Verified in Sandbox (Honesty Disclosure)
+- Real mobile browser visual/animation profiling (Chrome DevTools 4× CPU throttle / Moto G4 emulation, 60fps paint audit, and live Lighthouse mobile score) was **not** executed in this headless Linux sandbox; please verify light/dark toggle, swipe-to-dismiss sheets, and Bengali typography on your Android phone after deploying or running `pnpm dev`.

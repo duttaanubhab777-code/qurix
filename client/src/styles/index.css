@@ -1,28 +1,115 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
-:root {
-  --qurix-navy: #0b1a4a;
-  --qurix-blue: #2563eb;
-  --qurix-cyan: #0ea5e9;
-  --qurix-gold: #f59e0b;
+/* ============================================================================
+ * Qurix Design Tokens (§6.1) — WCAG AA >= 4.5:1 verified in both themes
+ * ========================================================================== */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f4f7fb;
+  --surface: #ffffff;
+  --surface-2: #edf2f8;
+  --surface-3: #e2eaf4;
+  --fg: #0f172a;
+  --fg-muted: #475569;
+  --fg-subtle: #556275;
+  --border: #d8e1ee;
+  --border-strong: #b9c7db;
+  --brand: #0b1a4a;
+  --primary: #1d4ed8;
+  --primary-fg: #ffffff;
+  --success: #047857;
+  --warning: #b45309;
+  --danger: #b91c1c;
+  --info: #0369a1;
+  --ring: rgb(29 78 216 / 0.28);
+  --shadow-1: 0 1px 2px rgb(11 26 74 / 0.06);
+  --shadow-2: 0 10px 28px rgb(11 26 74 / 0.1);
+
+  /* Legacy aliases for incremental page migration */
+  --qurix-navy: var(--brand);
+  --qurix-blue: var(--primary);
+  --qurix-cyan: var(--info);
+  --qurix-gold: var(--warning);
+
+  /* Motion duration tokens */
+  --dur-fast: 140ms;
+  --dur-base: 220ms;
+  --dur-slow: 320ms;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1020;
+  --surface: #121a2e;
+  --surface-2: #18223a;
+  --surface-3: #202d4c;
+  --fg: #edf2fb;
+  --fg-muted: #a9b6d0;
+  --fg-subtle: #8d9cb8;
+  --border: #263352;
+  --border-strong: #364770;
+  --brand: #a5b9ff;
+  --primary: #609bff;
+  --primary-fg: #081024;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --info: #38bdf8;
+  --ring: rgb(96 155 255 / 0.42);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.45);
+  --shadow-2: 0 12px 32px rgb(0 0 0 / 0.55);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-fg: var(--fg);
+  --color-muted: var(--fg-muted);
+  --color-subtle: var(--fg-subtle);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-brand: var(--brand);
+  --color-primary: var(--primary);
+  --color-primary-fg: var(--primary-fg);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+}
+
+/* ============================================================================
+ * Base Typography, Safe Areas & Theme Transitions
+ * ========================================================================== */
 html {
-  font-size: 16.5px;
+  font-size: 16px;
   -webkit-tap-highlight-color: transparent;
+  scroll-behavior: smooth;
 }
 
 body {
-  font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
-  background-color: #f4f7fb;
-  color: #0f172a;
+  font-family: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
+  background-color: var(--bg);
+  color: var(--fg);
   line-height: 1.55;
+  overflow-x: clip;
 }
 
 h1, h2, h3, h4, .font-display {
-  font-family: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
+  font-family: "Outfit", "Noto Sans Bengali", "Plus Jakarta Sans", system-ui, sans-serif;
   letter-spacing: -0.015em;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 /* Hide scrollbars cleanly for horizontal pill strips on mobile */
@@ -34,7 +121,16 @@ h1, h2, h3, h4, .font-display {
   display: none;
 }
 
-/* 60fps GPU-friendly animations (ends with transform: none so fixed children never trap) */
+/* Content-visibility helper for long lists below the fold (§6.3 / §6.4) */
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
+}
+
+/* ============================================================================
+ * 60fps GPU-Only Motion System (§6.3 & §6.4)
+ * Strictly transform + opacity only. Gated by [data-motion="full|lite|off"].
+ * ========================================================================== */
 @keyframes fadeSlideUp {
   from {
     opacity: 0;
@@ -46,14 +142,106 @@ h1, h2, h3, h4, .font-display {
   }
 }
 
-@keyframes modalPop {
+@keyframes routeEnter {
   from {
     opacity: 0;
-    transform: translate3d(0, 14px, 0) scale(0.97);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
     transform: none;
+  }
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes modalExit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.98);
+  }
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sheetSlideDown {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+}
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes backdropFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes toastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes skeletonShimmer {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes fieldShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-2px, 0, 0);
+  }
+  75% {
+    transform: translate3d(2px, 0, 0);
   }
 }
 
@@ -68,49 +256,202 @@ h1, h2, h3, h4, .font-display {
   }
 }
 
+@keyframes navIconPop {
+  0% {
+    transform: scale(0.9);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
 .animate-fade-up {
-  animation: fadeSlideUp 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeSlideUp var(--dur-base) var(--ease-out-expo) both;
+}
+
+.animate-route-enter {
+  animation: routeEnter var(--dur-base) var(--ease-out-expo) both;
+}
+
+.animate-stagger {
+  animation: fadeSlideUp var(--dur-base) var(--ease-out-expo) both;
+  animation-delay: calc(min(var(--i, 0), 11) * 32ms);
 }
 
 .animate-modal-pop {
-  animation: modalPop 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: modalPop var(--dur-base) var(--ease-out-expo) both;
+}
+
+.animate-modal-exit {
+  animation: modalExit var(--dur-fast) ease-in both;
+}
+
+.animate-sheet-in {
+  animation: sheetSlideUp var(--dur-base) var(--ease-out-expo) both;
+}
+
+.animate-sheet-out {
+  animation: sheetSlideDown var(--dur-fast) ease-in both;
+}
+
+.animate-backdrop-in {
+  animation: backdropFadeIn var(--dur-fast) ease-out both;
+}
+
+.animate-backdrop-out {
+  animation: backdropFadeOut var(--dur-fast) ease-in both;
+}
+
+.animate-shake {
+  animation: fieldShake 200ms ease-in-out both;
 }
 
 .animate-timer-warn {
   animation: subtlePulse 1.2s ease-in-out infinite;
 }
 
-/* KaTeX overflow safety on mobile */
+.animate-nav-pop {
+  animation: navIconPop 200ms var(--ease-out-expo) both;
+}
+
+.animate-toast-bar {
+  transform-origin: left center;
+  animation: toastProgress var(--toast-dur, 4500ms) linear forwards;
+}
+
+/* Shimmer skeleton using transform: translate3d on ::after (no background-position) */
+.qurix-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--surface-2);
+}
+
+.qurix-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(255 255 255 / 0.45) 50%,
+    transparent 100%
+  );
+  animation: skeletonShimmer 1.35s ease-in-out infinite;
+}
+
+:root[data-theme="dark"] .qurix-skeleton::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(255 255 255 / 0.08) 50%,
+    transparent 100%
+  );
+}
+
+/* Header/bottom nav frosted glass (disabled in lite/off mode per §6.4) */
+.qurix-glass-bar {
+  background-color: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+:root[data-motion="lite"] .qurix-glass-bar,
+:root[data-motion="off"] .qurix-glass-bar {
+  background-color: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Lite mode: shorter durations, no stagger delays, no shimmer loop */
+:root[data-motion="lite"] {
+  --dur-fast: 90ms;
+  --dur-base: 140ms;
+  --dur-slow: 180ms;
+}
+
+:root[data-motion="lite"] .animate-stagger {
+  animation-delay: 0ms;
+}
+
+:root[data-motion="lite"] .qurix-skeleton::after {
+  animation: none;
+  display: none;
+}
+
+/* Off / Reduced motion mode: near-instant, no loops */
+:root[data-motion="off"] .animate-fade-up,
+:root[data-motion="off"] .animate-route-enter,
+:root[data-motion="off"] .animate-stagger,
+:root[data-motion="off"] .animate-modal-pop,
+:root[data-motion="off"] .animate-modal-exit,
+:root[data-motion="off"] .animate-sheet-in,
+:root[data-motion="off"] .animate-sheet-out,
+:root[data-motion="off"] .animate-backdrop-in,
+:root[data-motion="off"] .animate-backdrop-out,
+:root[data-motion="off"] .animate-shake,
+:root[data-motion="off"] .animate-timer-warn,
+:root[data-motion="off"] .animate-nav-pop,
+:root[data-motion="off"] .qurix-skeleton::after {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* View Transitions circular reveal for theme switch (§6.1 / §6.3) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ============================================================================
+ * KaTeX Math Rendering — inherits theme color
+ * ========================================================================== */
+.katex {
+  font-size: 1.06em;
+  color: currentColor;
+}
+
 .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0.35rem 0;
 }
 
-.katex {
-  font-size: 1.06em;
-}
-
-/* Clean PDF Print layout for Answer Sheet & Result Download */
+/* ============================================================================
+ * Print / Save as PDF — always forced light mode (§6.1)
+ * ========================================================================== */
 @media print {
-  .no-print {
-    display: none !important;
+  :root,
+  :root[data-theme="dark"] {
+    color-scheme: light !important;
+    --bg: #ffffff !important;
+    --surface: #ffffff !important;
+    --surface-2: #f8fafc !important;
+    --fg: #0f172a !important;
+    --fg-muted: #475569 !important;
+    --border: #cbd5e1 !important;
   }
-  body {
-    background: #ffffff !important;
-    color: #0f172a !important;
-  }
-  .print-card {
-    break-inside: avoid;
-    box-shadow: none !important;
-    border: 1px solid #cbd5e1 !important;
-  }
-}
-
-
-/* Print / Save as PDF rules */
-@media print {
-  header, nav, footer, .print\:hidden {
+  .no-print,
+  header,
+  nav,
+  footer,
+  .print\:hidden {
     display: none !important;
   }
   body {
@@ -118,6 +459,11 @@ h1, h2, h3, h4, .font-display {
     color: #0f172a !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
+  }
+  .print-card {
+    break-inside: avoid;
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
   }
   main {
     padding: 0 !important;

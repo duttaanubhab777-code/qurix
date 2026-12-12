@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light" data-motion="full">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0B1A4A" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4f7fb" />
     <meta
       name="description"
       content="Qurix — Practice Smarter, Score Better. Intelligent test engine for JEE, WBJEE, NEET, WBCHSE Board & Fun Quizzes."
@@ -16,12 +16,48 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script>
+      (function () {
+        try {
+          var root = document.documentElement;
+          var stored = localStorage.getItem("qurix-theme") || "system";
+          var prefersDark =
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var resolved =
+            stored === "dark" || (stored === "system" && prefersDark)
+              ? "dark"
+              : "light";
+          root.dataset.theme = resolved;
+          root.style.colorScheme = resolved;
+          var meta = document.querySelector('meta[name="theme-color"]');
+          if (meta) meta.setAttribute("content", resolved === "dark" ? "#0b1020" : "#f4f7fb");
+
+          var motionPref = localStorage.getItem("qurix-motion") || "auto";
+          var reduced =
+            window.matchMedia &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+          if (motionPref === "reduced" || reduced) {
+            root.dataset.motion = "off";
+          } else if (motionPref === "full") {
+            root.dataset.motion = "full";
+          } else {
+            var lowMem = typeof navigator.deviceMemory === "number" && navigator.deviceMemory <= 4;
+            var lowCpu =
+              typeof navigator.hardwareConcurrency === "number" &&
+              navigator.hardwareConcurrency <= 4;
+            var saveData = Boolean(navigator.connection && navigator.connection.saveData);
+            root.dataset.motion = lowMem || lowCpu || saveData ? "lite" : "full";
+          }
+        } catch (e) {}
+      })();
+    </script>
     <title>Qurix — Practice Smarter, Score Better</title>
   </head>
-  <body class="bg-slate-50 text-slate-900 antialiased">
+  <body class="bg-bg text-fg antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>

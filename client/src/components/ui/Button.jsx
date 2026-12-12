@@ -2,32 +2,32 @@ import Spinner from "./Spinner.jsx";
 
 const VARIANTS = {
   navy:
-    "bg-gradient-to-b from-[#16296b] to-[#0B1A4A] text-white shadow-sm hover:from-[#1d3585] hover:to-[#10245f] focus-visible:ring-blue-300",
+    "bg-brand text-white dark:text-[#081024] shadow-xs hover:opacity-92 focus-visible:ring-primary/40",
   primary:
-    "bg-gradient-to-b from-blue-600 to-blue-700 text-white shadow-sm hover:from-blue-500 hover:to-blue-700 focus-visible:ring-blue-300",
+    "bg-primary text-primary-fg shadow-xs hover:opacity-92 focus-visible:ring-primary/40",
   success:
-    "bg-gradient-to-b from-emerald-500 to-emerald-600 text-white shadow-sm hover:from-emerald-500 hover:to-emerald-700 focus-visible:ring-emerald-300",
+    "bg-success text-white dark:text-[#081024] shadow-xs hover:opacity-92 focus-visible:ring-success/40",
   warn:
-    "border border-amber-300/90 bg-gradient-to-b from-amber-50 to-amber-100/80 text-amber-950 shadow-2xs hover:border-amber-400 hover:from-amber-100 hover:to-amber-200/70 focus-visible:ring-amber-200",
+    "border border-warning/35 bg-warning/12 text-warning shadow-2xs hover:bg-warning/18 focus-visible:ring-warning/35",
   danger:
-    "border border-red-200 bg-red-50 text-red-700 hover:border-red-300 hover:bg-red-100 focus-visible:ring-red-200",
+    "border border-danger/35 bg-danger/10 text-danger hover:bg-danger/16 focus-visible:ring-danger/35",
   outline:
-    "border border-slate-300 bg-white text-slate-700 shadow-2xs hover:border-slate-400 hover:bg-slate-50 focus-visible:ring-slate-200",
+    "border border-line-strong bg-surface text-fg shadow-2xs hover:bg-surface-2 focus-visible:ring-primary/30",
   soft:
-    "border border-blue-200/80 bg-blue-50/80 text-blue-700 hover:border-blue-300 hover:bg-blue-100/80 focus-visible:ring-blue-200",
+    "border border-primary/25 bg-primary/10 text-primary hover:bg-primary/16 focus-visible:ring-primary/30",
   ghost:
-    "bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-slate-200",
+    "bg-transparent text-muted hover:bg-surface-2 hover:text-fg focus-visible:ring-primary/30",
 };
 
 const SIZES = {
-  xs: "rounded-xl px-2.5 py-1.5 text-xs gap-1.5",
-  sm: "rounded-xl px-3.5 py-2 text-xs gap-1.5",
-  md: "rounded-2xl px-4 py-2.5 text-sm gap-2",
-  lg: "rounded-2xl px-5 py-3 text-sm sm:text-[15px] gap-2",
+  xs: "rounded-xl px-2.5 py-1.5 text-xs gap-1.5 min-h-[34px]",
+  sm: "rounded-xl px-3.5 py-2 text-xs gap-1.5 min-h-[38px]",
+  md: "rounded-2xl px-4 py-2.5 text-sm gap-2 min-h-[44px]",
+  lg: "rounded-2xl px-5 py-3 text-sm sm:text-[15px] gap-2 min-h-[48px]",
 };
 
 /**
- * Tactile, accessible button with built-in circular spinner state.
+ * Token-based tactile button with built-in round spinner crossfade (§6.2).
  */
 export default function Button({
   type = "button",
@@ -48,7 +48,8 @@ export default function Button({
     <button
       type={type}
       disabled={isDisabled}
-      className={`inline-flex items-center justify-center font-bold tracking-[-0.01em] transition-all duration-150 select-none active:scale-[0.97] focus-visible:outline-none focus-visible:ring-3 disabled:pointer-events-none disabled:opacity-55 ${
+      aria-busy={loading || undefined}
+      className={`inline-flex items-center justify-center font-bold tracking-[-0.01em] transition-[transform,opacity,background-color,border-color,color] duration-150 select-none active:scale-[0.97] focus-visible:outline-none focus-visible:ring-3 disabled:pointer-events-none disabled:opacity-55 ${
         VARIANTS[variant] || VARIANTS.primary
       } ${SIZES[size] || SIZES.md} ${className}`}
       {...rest}
@@ -64,6 +65,36 @@ export default function Button({
           <span>{children}</span>
         </>
       )}
+    </button>
+  );
+}
+
+const ICON_SIZES = {
+  sm: "h-9 w-9 rounded-xl",
+  md: "h-10 w-10 rounded-xl",
+  lg: "h-11 w-11 rounded-2xl",
+};
+
+export function IconButton({
+  type = "button",
+  variant = "ghost",
+  size = "md",
+  label,
+  className = "",
+  children,
+  ...rest
+}) {
+  return (
+    <button
+      type={type}
+      aria-label={label}
+      title={label}
+      className={`inline-flex shrink-0 items-center justify-center transition-[transform,opacity,background-color,color] duration-150 select-none active:scale-95 focus-visible:outline-none focus-visible:ring-3 disabled:pointer-events-none disabled:opacity-50 ${
+        VARIANTS[variant] || VARIANTS.ghost
+      } ${ICON_SIZES[size] || ICON_SIZES.md} ${className}`}
+      {...rest}
+    >
+      {children}
     </button>
   );
 }
