@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { resultApi } from "../../services/result.api.js";
 import { formatDateIST, formatDuration, getErrorMessage } from "../../utils/format.js";
 import MathText from "../../components/common/MathText.jsx";
+import DiagramImage from "../../components/ui/DiagramImage.jsx";
 import {
   DownloadIcon,
   CheckCircleIcon,
@@ -242,13 +243,13 @@ export default function ResultDetailPage() {
                 <MathText text={item.content?.text || ""} />
               </div>
               {item.content?.assets?.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-3">
+                <div className="mt-3 space-y-3">
                   {item.content.assets.map((asset, i) => (
-                    <img
+                    <DiagramImage
                       key={asset.publicId || i}
                       src={asset.secureUrl || asset.url}
                       alt={asset.altText || asset.alt || `Question diagram ${i + 1}`}
-                      className="max-h-64 rounded-xl border border-slate-200 bg-slate-50 object-contain"
+                      variant="full"
                     />
                   ))}
                 </div>
@@ -273,13 +274,13 @@ export default function ResultDetailPage() {
                         <div className="flex-1 space-y-2 text-slate-800">
                           {opt.content?.text && <MathText text={opt.content.text} />}
                           {opt.content?.assets?.length > 0 && (
-                            <div className="flex flex-wrap gap-2">
+                            <div className="space-y-2">
                               {opt.content.assets.map((asset, aIdx) => (
-                                <img
+                                <DiagramImage
                                   key={asset.publicId || aIdx}
                                   src={asset.secureUrl || asset.url}
                                   alt={asset.altText || `Option ${opt.key}`}
-                                  className="max-h-32 rounded-xl border border-slate-200 bg-white object-contain"
+                                  variant="option"
                                 />
                               ))}
                             </div>
@@ -323,13 +324,13 @@ export default function ResultDetailPage() {
                     {resp.textAnswer || "No typed response."}
                   </p>
                   {resp.answerSheetUrls?.length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-2">
+                    <div className="space-y-3 pt-2">
                       {resp.answerSheetUrls.map((url, i) => (
-                        <img
+                        <DiagramImage
                           key={i}
                           src={url}
                           alt={`Answer sheet ${i + 1}`}
-                          className="h-32 rounded-lg border border-slate-200 object-cover"
+                          variant="full"
                         />
                       ))}
                     </div>
@@ -354,13 +355,14 @@ export default function ResultDetailPage() {
                     </div>
                   )}
                   {solution.content?.assets?.length > 0 && (
-                    <div className="mt-3 flex flex-wrap gap-3">
+                    <div className="mt-3 space-y-3">
                       {solution.content.assets.map((asset, i) => (
-                        <img
+                        <DiagramImage
                           key={asset.publicId || i}
                           src={asset.secureUrl || asset.url}
                           alt={asset.altText || asset.alt || `Solution diagram ${i + 1}`}
-                          className="max-h-64 rounded-xl border border-blue-200 bg-white object-contain"
+                          variant="full"
+                          className="border-blue-200/90"
                         />
                       ))}
                     </div>

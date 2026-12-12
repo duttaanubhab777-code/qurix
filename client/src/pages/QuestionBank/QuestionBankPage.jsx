@@ -11,6 +11,7 @@ import Button from "../../components/ui/Button.jsx";
 import Modal from "../../components/ui/Modal.jsx";
 import Toast from "../../components/ui/Toast.jsx";
 import Spinner from "../../components/ui/Spinner.jsx";
+import DiagramImage from "../../components/ui/DiagramImage.jsx";
 import {
   SearchIcon,
   FilterIcon,
@@ -307,13 +308,13 @@ export default function QuestionBankPage() {
                 )}
 
                 {q.content?.assets?.length > 0 && (
-                  <div className="flex flex-wrap gap-3">
+                  <div className="space-y-3">
                     {q.content.assets.map((asset, i) => (
-                      <img
+                      <DiagramImage
                         key={asset.publicId || i}
                         src={asset.secureUrl || asset.url}
                         alt={asset.altText || `Question diagram ${i + 1}`}
-                        className="max-h-56 rounded-2xl border border-slate-200 object-contain bg-slate-50"
+                        variant="full"
                       />
                     ))}
                   </div>
@@ -342,13 +343,13 @@ export default function QuestionBankPage() {
                             )}
                           </div>
                           {opt.content?.assets?.length > 0 && (
-                            <div className="flex flex-wrap gap-2 pl-5">
+                            <div className="space-y-2 pl-5">
                               {opt.content.assets.map((asset, idx) => (
-                                <img
+                                <DiagramImage
                                   key={asset.publicId || idx}
                                   src={asset.secureUrl || asset.url}
                                   alt={asset.altText || `Option ${opt.key}`}
-                                  className="max-h-32 rounded-xl border border-slate-200 object-contain bg-white"
+                                  variant="option"
                                 />
                               ))}
                             </div>
@@ -385,13 +386,14 @@ export default function QuestionBankPage() {
                       </div>
                     )}
                     {q.solution?.content?.assets?.length > 0 && (
-                      <div className="flex flex-wrap gap-2.5 pt-1">
+                      <div className="space-y-3 pt-1">
                         {q.solution.content.assets.map((asset, i) => (
-                          <img
+                          <DiagramImage
                             key={asset.publicId || i}
                             src={asset.secureUrl || asset.url}
                             alt={asset.altText || `Solution diagram ${i + 1}`}
-                            className="max-h-48 rounded-xl border border-blue-200 bg-white object-contain"
+                            variant="full"
+                            className="border-blue-200/90"
                           />
                         ))}
                       </div>

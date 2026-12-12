@@ -3,6 +3,7 @@ import MathText from "../../components/common/MathText.jsx";
 import Button from "../../components/ui/Button.jsx";
 import Modal from "../../components/ui/Modal.jsx";
 import Spinner from "../../components/ui/Spinner.jsx";
+import DiagramImage from "../../components/ui/DiagramImage.jsx";
 import {
   CheckCircleIcon,
   EditIcon,
@@ -157,13 +158,13 @@ export default function ReviewQueueTab({
                 </div>
 
                 {q.content?.assets?.length > 0 && (
-                  <div className="flex flex-wrap gap-2.5">
+                  <div className="space-y-3">
                     {q.content.assets.map((asset, i) => (
-                      <img
+                      <DiagramImage
                         key={asset.publicId || i}
                         src={asset.secureUrl || asset.url}
                         alt={asset.altText || `Question diagram ${i + 1}`}
-                        className="max-h-48 rounded-xl border border-slate-200 bg-slate-50 object-contain"
+                        variant="full"
                       />
                     ))}
                   </div>
@@ -187,13 +188,13 @@ export default function ReviewQueueTab({
                             {opt.content?.text && <MathText text={opt.content.text} />}
                           </div>
                           {opt.content?.assets?.length > 0 && (
-                            <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            <div className="mt-2 space-y-2">
                               {opt.content.assets.map((asset, aIdx) => (
-                                <img
+                                <DiagramImage
                                   key={asset.publicId || aIdx}
                                   src={asset.secureUrl || asset.url}
                                   alt={asset.altText || `Option ${opt.key}`}
-                                  className="max-h-24 rounded-lg border border-slate-200 bg-white object-contain"
+                                  variant="option"
                                 />
                               ))}
                             </div>
@@ -205,13 +206,14 @@ export default function ReviewQueueTab({
                 )}
 
                 {q.solution?.content?.assets?.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
+                  <div className="space-y-3">
                     {q.solution.content.assets.map((asset, i) => (
-                      <img
+                      <DiagramImage
                         key={asset.publicId || i}
                         src={asset.secureUrl || asset.url}
                         alt={asset.altText || `Solution diagram ${i + 1}`}
-                        className="max-h-36 rounded-xl border border-blue-200 bg-blue-50/30 object-contain"
+                        variant="full"
+                        className="border-blue-200/90"
                       />
                     ))}
                   </div>

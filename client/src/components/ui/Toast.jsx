@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { AlertTriangleIcon, CheckCircleIcon, CloseIcon } from "./Icons.jsx";
 
 /**
- * Floating auto-dismiss toast banner rendered via Portal above the mobile bottom navbar.
+ * Floating auto-dismiss toast banner rendered via Portal above all navbars and modals.
  */
 export default function Toast({ type = "success", text = "", onClose, duration = 4500 }) {
   useEffect(() => {
@@ -20,7 +20,7 @@ export default function Toast({ type = "success", text = "", onClose, duration =
     <div
       role="status"
       aria-live="polite"
-      className="pointer-events-none fixed inset-x-3 bottom-[84px] z-[110] flex justify-center sm:inset-x-auto sm:bottom-auto sm:right-6 sm:top-20"
+      className="pointer-events-none fixed inset-x-3 bottom-[84px] z-[10000] flex justify-center sm:inset-x-auto sm:bottom-auto sm:right-6 sm:top-20"
     >
       <div
         className={`animate-modal-pop pointer-events-auto flex w-full max-w-md items-start gap-2.5 rounded-2xl border px-4 py-3 text-sm font-semibold shadow-xl backdrop-blur-md ${

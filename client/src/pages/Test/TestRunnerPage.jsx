@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { testApi } from "../../services/test.api.js";
 import { uploadApi } from "../../services/upload.api.js";
 import { formatDuration, getErrorMessage } from "../../utils/format.js";
 import MathText from "../../components/common/MathText.jsx";
 import CameraCaptureModal from "../../components/common/CameraCaptureModal.jsx";
+import DiagramImage from "../../components/ui/DiagramImage.jsx";
 import qurixIcon from "../../assets/images/qurix-icon.png";
 import {
   ClockIcon,
@@ -497,13 +499,14 @@ export default function TestRunnerPage() {
                 <MathText text={currentPassage.contentSnapshot?.text || currentPassage.content?.text || ""} />
               </div>
               {(currentPassage.contentSnapshot?.assets || currentPassage.content?.assets)?.length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-3">
+                <div className="mt-3 space-y-3">
                   {(currentPassage.contentSnapshot?.assets || currentPassage.content?.assets).map((asset, i) => (
-                    <img
+                    <DiagramImage
                       key={asset.publicId || i}
                       src={asset.secureUrl || asset.url}
                       alt={asset.altText || asset.alt || "Passage diagram"}
-                      className="max-h-60 rounded-xl border border-sky-200 bg-white object-contain"
+                      variant="full"
+                      className="border-sky-200/90"
                     />
                   ))}
                 </div>
@@ -560,13 +563,13 @@ export default function TestRunnerPage() {
             </div>
 
             {currentQuestion.contentSnapshot?.assets?.length > 0 && (
-              <div className="mt-4 flex flex-wrap gap-3">
+              <div className="mt-4 space-y-3">
                 {currentQuestion.contentSnapshot.assets.map((asset, i) => (
-                  <img
+                  <DiagramImage
                     key={asset.publicId || i}
                     src={asset.secureUrl || asset.url}
                     alt={asset.altText || asset.alt || "Question diagram"}
-                    className="max-h-64 rounded-xl border border-slate-200 bg-white object-contain"
+                    variant="full"
                   />
                 ))}
               </div>
@@ -659,11 +662,18 @@ export default function TestRunnerPage() {
                   {(currentQuestion.optionsSnapshot || []).map((opt) => {
                     const selected = currentResp.selectedOptions.includes(opt.key);
                     return (
-                      <button
+                      <div
                         key={opt.key}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => handleOptionClick(opt.key)}
-                        className={`flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-all ${
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleOptionClick(opt.key);
+                          }
+                        }}
+                        className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border p-3.5 text-left transition-all ${
                           selected
                             ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600"
                             : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
@@ -678,22 +688,22 @@ export default function TestRunnerPage() {
                         >
                           {opt.key}
                         </span>
-                        <div className="flex-1 space-y-2 text-[15px] text-slate-800">
+                        <div className="flex-1 min-w-0 space-y-2 text-[15px] text-slate-800">
                           {opt.content?.text && <MathText text={opt.content.text} />}
                           {opt.content?.assets?.length > 0 && (
-                            <div className="flex flex-wrap gap-2">
+                            <div className="space-y-2">
                               {opt.content.assets.map((asset, aIdx) => (
-                                <img
+                                <DiagramImage
                                   key={asset.publicId || aIdx}
                                   src={asset.secureUrl || asset.url}
                                   alt={asset.altText || `Option ${opt.key}`}
-                                  className="max-h-36 rounded-xl border border-slate-200 bg-white object-contain"
+                                  variant="option"
                                 />
                               ))}
                             </div>
                           )}
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -818,36 +828,39 @@ export default function TestRunnerPage() {
       />
 
       {/* Submit Confirmation Modal */}
-      {confirmOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl animate-fade-up">
-            <h2 className="text-lg font-bold text-[#0B1A4A]">Submit Test Now?</h2>
-            <p className="mt-1 text-sm text-slate-600">
-              You have answered <strong>{stats.answered}</strong> of{" "}
-              <strong>{questions.length}</strong> questions ({stats.unanswered} unanswered).
-              Model answers and solutions will unlock immediately after submission.
-            </p>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => setConfirmOpen(false)}
-                className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-              >
-                Continue Test
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleSubmit}
-                className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-              >
-                {submitting ? "Submitting..." : "Confirm Submit"}
-              </button>
+      {confirmOpen &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl animate-modal-pop">
+              <h2 className="text-lg font-bold text-[#0B1A4A]">Submit Test Now?</h2>
+              <p className="mt-1 text-sm text-slate-600">
+                You have answered <strong>{stats.answered}</strong> of{" "}
+                <strong>{questions.length}</strong> questions ({stats.unanswered} unanswered).
+                Model answers and solutions will unlock immediately after submission.
+              </p>
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setConfirmOpen(false)}
+                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Continue Test
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={handleSubmit}
+                  className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                >
+                  {submitting ? "Submitting..." : "Confirm Submit"}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

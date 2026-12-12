@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { CameraIcon, CloseIcon, AlertTriangleIcon } from "../ui/Icons.jsx";
 
 /**
@@ -54,7 +55,19 @@ export default function CameraCaptureModal({ open, onClose, onCapture }) {
     };
   }, [open]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open) return undefined;
+    const prevBody = document.body.style.overflow;
+    const prevHtml = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevBody;
+      document.documentElement.style.overflow = prevHtml;
+    };
+  }, [open]);
+
+  if (!open || typeof document === "undefined") return null;
 
   const handleSnap = () => {
     const video = videoRef.current;
@@ -71,8 +84,8 @@ export default function CameraCaptureModal({ open, onClose, onCapture }) {
     onClose();
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs">
+  return createPortal(
+    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-xs">
       <div className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl animate-fade-up">
         <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
           <div className="flex items-center gap-2 font-semibold text-slate-900">
@@ -129,6 +142,7 @@ export default function CameraCaptureModal({ open, onClose, onCapture }) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

@@ -10,8 +10,9 @@ import {
 import Spinner from "./Spinner.jsx";
 
 /**
- * Custom Viewport-Anchored Popup / Bottom-Sheet Selector replacing all native <select> elements.
- * Uses React Portal into document.body so it always opens centered/anchored on mobile screens.
+ * Custom Viewport-Centered Popup Selector replacing all native <select> elements.
+ * Rendered via React Portal into document.body at z-[9999] so it ALWAYS covers the full screen
+ * above headers and bottom navbars on mobile without getting clipped or buried.
  */
 export default function PopupSelect({
   label,
@@ -52,11 +53,14 @@ export default function PopupSelect({
     const onKey = (e) => {
       if (e.key === "Escape") setOpen(false);
     };
-    const prevOverflow = document.body.style.overflow;
+    const prevBody = document.body.style.overflow;
+    const prevHtml = document.documentElement.style.overflow;
     document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      document.body.style.overflow = prevBody;
+      document.documentElement.style.overflow = prevHtml;
       window.removeEventListener("keydown", onKey);
     };
   }, [open]);
@@ -76,22 +80,17 @@ export default function PopupSelect({
             role="dialog"
             aria-modal="true"
             aria-label={label || placeholder}
-            className="fixed inset-0 z-[100] flex items-end justify-center bg-slate-950/55 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+            className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
             onClick={() => setOpen(false)}
           >
             <div
-              className="animate-modal-pop flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:max-w-md sm:rounded-3xl"
+              className="animate-modal-pop flex max-h-[82dvh] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* Mobile grab bar */}
-              <div className="flex justify-center pt-2.5 sm:hidden">
-                <span className="h-1 w-10 rounded-full bg-slate-200" />
-              </div>
-
               {/* Header */}
               <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
-                <div>
-                  <h3 className="text-base font-extrabold text-[#0B1A4A]">
+                <div className="min-w-0">
+                  <h3 className="truncate text-base font-extrabold text-[#0B1A4A]">
                     {label || placeholder}
                   </h3>
                   <p className="text-xs text-slate-500">Tap an option to select</p>
@@ -100,7 +99,7 @@ export default function PopupSelect({
                   type="button"
                   onClick={() => setOpen(false)}
                   aria-label="Close selector"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 active:scale-95"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 active:scale-95"
                 >
                   <CloseIcon className="h-5 w-5" />
                 </button>
@@ -163,7 +162,7 @@ export default function PopupSelect({
 
               {/* Optional Inline "+ Add New" Action */}
               {onAddNew && (
-                <div className="border-t border-slate-100 bg-slate-50/80 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+                <div className="border-t border-slate-100 bg-slate-50/80 p-3">
                   <button
                     type="button"
                     onClick={() => {
