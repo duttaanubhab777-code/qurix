@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect } from "react";
 import { Routes, Route, Navigate, useLocation } from "react-router-dom";
 import AppLayout from "../components/layout/AppLayout.jsx";
 import ProtectedRoute from "./ProtectedRoute.jsx";
-import AdminRoute from "./AdminRoute.jsx";
+import RequirePermission from "./RequirePermission.jsx";
+import { useAuth } from "../context/AuthContext.jsx";
 import ErrorBoundary from "../components/ui/ErrorBoundary.jsx";
 import RouteSkeleton from "../components/ui/RouteSkeleton.jsx";
 
@@ -23,7 +24,23 @@ const loadResultDetailPage = () =>
   import("../pages/Results/ResultDetailPage.jsx");
 const loadLeaderboardPage = () =>
   import("../pages/Analytics/LeaderboardPage.jsx");
+
+// Admin & Teacher Console lazy modules (§5)
+const loadAdminConsoleLayout = () =>
+  import("../pages/Admin/AdminConsoleLayout.jsx");
+const loadAdminOverviewPage = () =>
+  import("../pages/Admin/console/AdminOverviewPage.jsx");
 const loadAdminPage = () => import("../pages/Admin/AdminPage.jsx");
+const loadAdminUsersPage = () =>
+  import("../pages/Admin/console/AdminUsersPage.jsx");
+const loadAdminAuditPage = () =>
+  import("../pages/Admin/console/AdminAuditPage.jsx");
+const loadAdminSettingsPage = () =>
+  import("../pages/Admin/console/AdminSettingsPage.jsx");
+const loadAdminExamsBlueprintsPage = () =>
+  import("../pages/Admin/console/AdminExamsBlueprintsPage.jsx");
+const loadAdminPassagesPage = () =>
+  import("../pages/Admin/console/AdminPassagesPage.jsx");
 const loadCodeUploadDocsPage = () =>
   import("../pages/Admin/CodeUploadDocsPage.jsx");
 
@@ -39,7 +56,15 @@ const TestRunnerPage = lazy(loadTestRunnerPage);
 const ResultsListPage = lazy(loadResultsListPage);
 const ResultDetailPage = lazy(loadResultDetailPage);
 const LeaderboardPage = lazy(loadLeaderboardPage);
+
+const AdminConsoleLayout = lazy(loadAdminConsoleLayout);
+const AdminOverviewPage = lazy(loadAdminOverviewPage);
 const AdminPage = lazy(loadAdminPage);
+const AdminUsersPage = lazy(loadAdminUsersPage);
+const AdminAuditPage = lazy(loadAdminAuditPage);
+const AdminSettingsPage = lazy(loadAdminSettingsPage);
+const AdminExamsBlueprintsPage = lazy(loadAdminExamsBlueprintsPage);
+const AdminPassagesPage = lazy(loadAdminPassagesPage);
 const CodeUploadDocsPage = lazy(loadCodeUploadDocsPage);
 
 function RouteFrame({ children }) {
@@ -51,8 +76,20 @@ function RouteFrame({ children }) {
   );
 }
 
+/**
+ * Default /admin index: preserves `?edit=` query by forwarding to Studio,
+ * otherwise routes Admin/Super Admin to Overview and Teachers to Studio.
+ */
+function AdminIndexRedirect() {
+  const { isAdmin } = useAuth();
+  const location = useLocation();
+  if (location.search && location.search.includes("edit=")) {
+    return <Navigate to={`/admin/studio${location.search}`} replace />;
+  }
+  return <Navigate to={isAdmin ? "/admin/overview" : "/admin/studio"} replace />;
+}
+
 export default function AppRoutes() {
-  // Prefetch likely next routes on idle (skipped on Save-Data connections)
   useEffect(() => {
     if (
       typeof window === "undefined" ||
@@ -178,8 +215,8 @@ export default function AppRoutes() {
           />
         </Route>
 
-        {/* Admin & Teacher routes */}
-        <Route element={<AdminRoute />}>
+        {/* Staff Question Bank */}
+        <Route element={<RequirePermission />}>
           <Route
             path="/question-bank"
             element={
@@ -193,14 +230,6 @@ export default function AppRoutes() {
             element={<Navigate to="/question-bank" replace />}
           />
           <Route
-            path="/admin"
-            element={
-              <RouteFrame>
-                <AdminPage />
-              </RouteFrame>
-            }
-          />
-          <Route
             path="/admin/code-upload-docs"
             element={
               <RouteFrame>
@@ -208,6 +237,84 @@ export default function AppRoutes() {
               </RouteFrame>
             }
           />
+
+          {/* Modular Admin & Teacher Console (/admin/*) */}
+          <Route
+            path="/admin"
+            element={
+              <RouteFrame>
+                <AdminConsoleLayout />
+              </RouteFrame>
+            }
+          >
+            <Route index element={<AdminIndexRedirect />} />
+            <Route
+              path="overview"
+              element={
+                <RequirePermission perm="admin:overview">
+                  <RouteFrame>
+                    <AdminOverviewPage />
+                  </RouteFrame>
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="studio"
+              element={
+                <RouteFrame>
+                  <AdminPage />
+                </RouteFrame>
+              }
+            />
+            <Route
+              path="exams"
+              element={
+                <RequirePermission perm="test:manage">
+                  <RouteFrame>
+                    <AdminExamsBlueprintsPage />
+                  </RouteFrame>
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="passages"
+              element={
+                <RouteFrame>
+                  <AdminPassagesPage />
+                </RouteFrame>
+              }
+            />
+            <Route
+              path="users"
+              element={
+                <RequirePermission perm="user:list">
+                  <RouteFrame>
+                    <AdminUsersPage />
+                  </RouteFrame>
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="audit"
+              element={
+                <RequirePermission anyOf={["audit:view:own", "audit:view:all"]}>
+                  <RouteFrame>
+                    <AdminAuditPage />
+                  </RouteFrame>
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="settings"
+              element={
+                <RequirePermission perm="settings:manage">
+                  <RouteFrame>
+                    <AdminSettingsPage />
+                  </RouteFrame>
+                </RequirePermission>
+              }
+            />
+          </Route>
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

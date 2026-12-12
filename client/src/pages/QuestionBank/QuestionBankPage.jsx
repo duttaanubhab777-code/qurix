@@ -409,7 +409,7 @@ export default function QuestionBankPage() {
               return (
                 <div
                   key={q._id}
-                  className="rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-3.5"
+                  className="cv-auto rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xs space-y-3.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
@@ -451,6 +451,19 @@ export default function QuestionBankPage() {
                       {q.source?.isPyq && (
                         <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-purple-700">
                           PYQ {q.source.examCode || ""} {q.source.year || ""}
+                        </span>
+                      )}
+                      {Number(q.stats?.attemptCount) > 0 && (
+                        <span
+                          className="rounded-full bg-indigo-50 px-2.5 py-0.5 text-indigo-700 tabular-nums"
+                          title="Historical student attempts & accuracy"
+                        >
+                          {Math.round(
+                            ((Number(q.stats?.correctCount) || 0) /
+                              Number(q.stats.attemptCount)) *
+                              100
+                          )}
+                          % acc ({q.stats.attemptCount})
                         </span>
                       )}
                     </div>

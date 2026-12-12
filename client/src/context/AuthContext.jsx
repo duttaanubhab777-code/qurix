@@ -138,6 +138,7 @@ export function AuthProvider({ children }) {
         register,
         logout,
         refreshProfile: fetchProfile,
+        refreshUser: fetchProfile,
       }}
     >
       {children}
