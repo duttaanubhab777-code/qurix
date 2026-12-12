@@ -72,6 +72,7 @@ export default function CodeImportTab({
   const [checkingDupes, setCheckingDupes] = useState(false);
 
   const [autoCreateSyllabus, setAutoCreateSyllabus] = useState(true);
+  const [updateDuplicates, setUpdateDuplicates] = useState(false);
   const [statusOverride, setStatusOverride] = useState("");
   const [expandedSol, setExpandedSol] = useState({});
 
@@ -306,35 +307,25 @@ export default function CodeImportTab({
       return created._id;
     };
 
-    const resolveTopicId = async (chapterId, topicTitle) => {
+    const resolveTopicSlug = async (chapterId, topicTitle) => {
       if (!topicTitle) return "";
-      const cacheKey = `${chapterId}|${norm(topicTitle)}`;
+      const slug = String(topicTitle)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+        .slice(0, 120);
+      if (!slug) return "";
+      const cacheKey = `${chapterId}|${slug}`;
       if (topicCache.has(cacheKey)) return topicCache.get(cacheKey);
-      const listKey = `__loaded_${chapterId}`;
-      if (!topicCache.has(listKey)) {
+      if (autoCreateSyllabus) {
         try {
-          const res = await catalogueApi.listTopics({ chapterId, limit: 200 });
-          (res?.data?.topics || []).forEach((t) => {
-            topicCache.set(`${chapterId}|${norm(t.title || t.name)}`, t._id);
-          });
+          await catalogueApi.addChapterTopic(chapterId, { title: topicTitle.trim(), slug });
         } catch {
-          // ignore if topic list endpoint unavailable
+          // Topic may already exist on chapter — non-blocking
         }
-        topicCache.set(listKey, true);
       }
-      if (topicCache.has(cacheKey)) return topicCache.get(cacheKey);
-      if (!autoCreateSyllabus) return "";
-      try {
-        const createdRes = await catalogueApi.createTopic({ chapterId, title: topicTitle.trim() });
-        const created = createdRes?.data?.topic;
-        if (created?._id) {
-          topicCache.set(cacheKey, created._id);
-          return created._id;
-        }
-      } catch {
-        // non-blocking optional topic
-      }
-      return "";
+      topicCache.set(cacheKey, slug);
+      return slug;
     };
 
     let savedCount = 0;
@@ -349,12 +340,12 @@ export default function CodeImportTab({
       try {
         let subjectId = "";
         let chapterId = "";
-        let topicId = "";
+        let topicSlug = "";
 
         if (item.domain === "ACADEMIC") {
           subjectId = item.matchedSubjectId || (await resolveSubjectId(item.subjectName));
           chapterId = await resolveChapterId(subjectId, item.chapterTitle, item.classLevel);
-          topicId = await resolveTopicId(chapterId, item.topicTitle);
+          topicSlug = await resolveTopicSlug(chapterId, item.topicTitle);
         }
 
         // Auto-upload any inline SVG or Base64 diagrams to Cloudinary
@@ -373,6 +364,9 @@ export default function CodeImportTab({
           updatedOptions.push({ ...opt, uploadedAsset });
         }
 
+        const matchedId = item.duplicate?.matchedQuestionId;
+        const shouldUpdateExisting = Boolean(updateDuplicates && matchedId);
+
         const payload = buildCodeItemPayload(
           {
             ...item,
@@ -380,10 +374,14 @@ export default function CodeImportTab({
             uploadedSolutionAsset,
             options: updatedOptions,
           },
-          { subjectId, chapterId, topicId, statusOverride }
+          { subjectId, chapterId, topicSlug, statusOverride }
         );
 
-        await questionApi.create(payload);
+        if (shouldUpdateExisting) {
+          await questionApi.update(matchedId, payload);
+        } else {
+          await questionApi.create(payload);
+        }
         savedCount += 1;
         setItems((prev) =>
           prev.map((it) =>
@@ -498,6 +496,27 @@ export default function CodeImportTab({
                 className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
               />
               <span>Auto-create missing chapters &amp; topics</span>
+            </label>
+
+            <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-indigo-800">
+              <input
+                type="checkbox"
+                checked={updateDuplicates}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setUpdateDuplicates(checked);
+                  setItems((prev) =>
+                    prev.map((it) => {
+                      if (!it.duplicate?.matchedQuestionId || it.errors.length > 0 || it.uploadState === "saved") {
+                        return it;
+                      }
+                      return { ...it, selected: checked };
+                    })
+                  );
+                }}
+                className="h-4 w-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500"
+              />
+              <span>Update existing duplicates</span>
             </label>
 
             <div className="w-48">

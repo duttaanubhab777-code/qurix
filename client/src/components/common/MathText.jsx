@@ -9,6 +9,12 @@ const escapeHtml = (str = "") =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 
+const formatInlineMarkdown = (str = "") =>
+  escapeHtml(str)
+    .replace(/\*\*([^*\n]+?)\*\*/g, '<strong class="font-bold text-slate-900">$1</strong>')
+    .replace(/`([^`\n]+?)`/g, '<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.92em] text-slate-800">$1</code>')
+    .replace(/\n/g, "<br />");
+
 const katexRender = (formula, displayMode = false, fallback = "") => {
   try {
     return katex.renderToString(formula.trim(), {
@@ -32,14 +38,14 @@ const renderPlainWithBareLatex = (plain = "") => {
 
   while ((m = autoMathRe.exec(plain)) !== null) {
     if (m.index > last) {
-      out += escapeHtml(plain.slice(last, m.index)).replace(/\n/g, "<br />");
+      out += formatInlineMarkdown(plain.slice(last, m.index));
     }
     out += katexRender(m[0], false, m[0]);
     last = autoMathRe.lastIndex;
   }
 
   if (last < plain.length) {
-    out += escapeHtml(plain.slice(last)).replace(/\n/g, "<br />");
+    out += formatInlineMarkdown(plain.slice(last));
   }
   return out;
 };

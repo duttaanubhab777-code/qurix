@@ -303,19 +303,30 @@ export default function ResultDetailPage() {
               )}
 
               {/* Numerical / Subjective Answer Comparison */}
-              {item.type === "NUMERICAL" && (
-                <div className="mt-3 flex flex-wrap gap-4 rounded-xl bg-slate-50 p-3 text-xs">
-                  <span>
-                    <strong>Your Answer:</strong>{" "}
-                    {resp.numericalAnswer ?? "Unanswered"}
-                  </span>
-                  <span className="text-emerald-700">
-                    <strong>Model Answer:</strong>{" "}
-                    {modelAns.numericalValue ?? "-"}
-                    {modelAns.tolerance ? ` (±${modelAns.tolerance})` : ""}
-                  </span>
-                </div>
-              )}
+              {(item.type === "NUMERICAL" || item.type === "INTEGER") && (() => {
+                const mVal = modelAns.numericValue ?? modelAns.numericalValue;
+                const mMin = modelAns.numericRange?.min ?? modelAns.rangeMin;
+                const mMax = modelAns.numericRange?.max ?? modelAns.rangeMax;
+                const mDisplay =
+                  mVal !== null && mVal !== undefined
+                    ? String(mVal)
+                    : mMin !== null && mMin !== undefined && mMax !== null && mMax !== undefined
+                    ? `${mMin} – ${mMax}`
+                    : "—";
+                return (
+                  <div className="mt-3 flex flex-wrap gap-4 rounded-xl bg-slate-50 p-3 text-xs">
+                    <span>
+                      <strong>Your Answer:</strong>{" "}
+                      {resp.numericalAnswer ?? "Unanswered"}
+                    </span>
+                    <span className="text-emerald-700">
+                      <strong>Model Answer:</strong> {mDisplay}
+                      {modelAns.tolerance ? ` (±${modelAns.tolerance})` : ""}
+                      {modelAns.unit ? ` ${modelAns.unit}` : ""}
+                    </span>
+                  </div>
+                );
+              })()}
 
               {(item.type === "SHORT_ANSWER" || item.type === "LONG_ANSWER") && (
                 <div className="mt-3 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
@@ -339,14 +350,14 @@ export default function ResultDetailPage() {
               )}
 
               {/* Model Solution */}
-              {(solution.content?.text || solution.content?.assets?.length > 0 || solution.hint || modelAns.modelAnswerText) && (
+              {(solution.content?.text || solution.content?.assets?.length > 0 || solution.hint || modelAns.textAnswer || modelAns.modelAnswerText) && (
                 <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/50 p-4">
                   <p className="text-xs font-bold uppercase tracking-wider text-blue-800">
                     Model Solution
                   </p>
-                  {modelAns.modelAnswerText && (
+                  {(modelAns.textAnswer || modelAns.modelAnswerText) && (
                     <div className="mt-1.5 text-sm font-medium text-slate-800">
-                      <MathText text={modelAns.modelAnswerText} />
+                      <MathText text={modelAns.textAnswer || modelAns.modelAnswerText} />
                     </div>
                   )}
                   {solution.content?.text && (

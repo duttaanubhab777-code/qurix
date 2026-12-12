@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import MathText from "../../components/common/MathText.jsx";
 import Button from "../../components/ui/Button.jsx";
 import {
@@ -50,6 +51,14 @@ export default function AnswerSection({
   subjectiveAnswer,
   setSubjectiveAnswer,
 }) {
+  const [numericMode, setNumericMode] = useState("");
+  useEffect(() => {
+    const hasR = Boolean(String(rangeMin ?? "").trim() || String(rangeMax ?? "").trim());
+    const hasE = Boolean(String(numericValue ?? "").trim());
+    if (hasE && !hasR) setNumericMode("exact");
+    else if (hasR && !hasE) setNumericMode("range");
+  }, [numericValue, rangeMin, rangeMax]);
+
   if (OPTION_BASED_TYPES.has(type)) {
     return (
       <div className="space-y-3.5">
@@ -207,50 +216,113 @@ export default function AnswerSection({
   }
 
   if (NUMERIC_TYPES.has(type)) {
+    const hasRangeFilled = Boolean(String(rangeMin ?? "").trim() || String(rangeMax ?? "").trim());
+    const hasExactFilled = Boolean(String(numericValue ?? "").trim());
+    const activeMode = numericMode || (hasRangeFilled && !hasExactFilled ? "range" : "exact");
+
+    const switchMode = (mode) => {
+      setNumericMode(mode);
+      if (mode === "exact") {
+        setRangeMin("");
+        setRangeMax("");
+      } else {
+        setNumericValue("");
+        setTolerance("");
+      }
+    };
+
     return (
       <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
-        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
-          <Field label={type === "INTEGER" ? "Exact Integer" : "Exact Value"}>
-            <input
-              type="number"
-              step={type === "INTEGER" ? "1" : "any"}
-              value={numericValue}
-              onChange={(e) => setNumericValue(e.target.value)}
-              placeholder={type === "INTEGER" ? "e.g. 5" : "e.g. 13.6"}
-              className={inputCls}
-            />
-          </Field>
-          <Field label="Tolerance (±)">
-            <input
-              type="number"
-              step="any"
-              min={0}
-              value={tolerance}
-              onChange={(e) => setTolerance(e.target.value)}
-              placeholder="e.g. 0.05"
-              className={inputCls}
-            />
-          </Field>
-          <Field label="Range Min (Opt)">
-            <input
-              type="number"
-              step="any"
-              value={rangeMin}
-              onChange={(e) => setRangeMin(e.target.value)}
-              placeholder="Min"
-              className={inputCls}
-            />
-          </Field>
-          <Field label="Range Max (Opt)">
-            <input
-              type="number"
-              step="any"
-              value={rangeMax}
-              onChange={(e) => setRangeMax(e.target.value)}
-              placeholder="Max"
-              className={inputCls}
-            />
-          </Field>
+        {/* Exact vs Range Toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div
+            role="tablist"
+            aria-label="Numerical answer mode"
+            className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-2xs"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeMode === "exact"}
+              onClick={() => switchMode("exact")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-extrabold transition-all ${
+                activeMode === "exact"
+                  ? "bg-[#0B1A4A] text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {type === "INTEGER" ? "Exact Integer" : "Exact Value"}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeMode === "range"}
+              onClick={() => switchMode("range")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-extrabold transition-all ${
+                activeMode === "range"
+                  ? "bg-[#0B1A4A] text-white shadow-xs"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Range (Min – Max)
+            </button>
+          </div>
+          <span className="text-[11px] font-medium text-slate-500">
+            {activeMode === "exact"
+              ? "Single exact answer (optional ± tolerance)"
+              : "Any student answer between Min and Max is marked correct"}
+          </span>
+        </div>
+
+        <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
+          {activeMode === "exact" ? (
+            <>
+              <Field label={type === "INTEGER" ? "Exact Integer *" : "Exact Value *"}>
+                <input
+                  type="number"
+                  step={type === "INTEGER" ? "1" : "any"}
+                  value={numericValue}
+                  onChange={(e) => setNumericValue(e.target.value)}
+                  placeholder={type === "INTEGER" ? "e.g. 5" : "e.g. 13.6"}
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Tolerance (± Opt)">
+                <input
+                  type="number"
+                  step="any"
+                  min={0}
+                  value={tolerance}
+                  onChange={(e) => setTolerance(e.target.value)}
+                  placeholder="e.g. 0.05"
+                  className={inputCls}
+                />
+              </Field>
+            </>
+          ) : (
+            <>
+              <Field label="Range Min *">
+                <input
+                  type="number"
+                  step="any"
+                  value={rangeMin}
+                  onChange={(e) => setRangeMin(e.target.value)}
+                  placeholder="e.g. 4.9"
+                  className={inputCls}
+                />
+              </Field>
+              <Field label="Range Max *">
+                <input
+                  type="number"
+                  step="any"
+                  value={rangeMax}
+                  onChange={(e) => setRangeMax(e.target.value)}
+                  placeholder="e.g. 5.1"
+                  className={inputCls}
+                />
+              </Field>
+            </>
+          )}
           <Field label="Unit (Opt)">
             <input
               type="text"

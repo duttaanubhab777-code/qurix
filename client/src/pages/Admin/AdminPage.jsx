@@ -420,9 +420,12 @@ export default function AdminPage() {
         }
 
         setCorrectOptions(q.answer?.correctOptions || []);
+        const resolvedNumVal = q.answer?.numericValue ?? q.answer?.numericalValue;
+        const resolvedMin = q.answer?.numericRange?.min ?? q.answer?.rangeMin;
+        const resolvedMax = q.answer?.numericRange?.max ?? q.answer?.rangeMax;
         setNumericValue(
-          q.answer?.numericalValue !== null && q.answer?.numericalValue !== undefined
-            ? String(q.answer.numericalValue)
+          resolvedNumVal !== null && resolvedNumVal !== undefined
+            ? String(resolvedNumVal)
             : ""
         );
         setTolerance(
@@ -431,20 +434,20 @@ export default function AdminPage() {
             : ""
         );
         setRangeMin(
-          q.answer?.rangeMin !== null && q.answer?.rangeMin !== undefined
-            ? String(q.answer.rangeMin)
+          resolvedMin !== null && resolvedMin !== undefined
+            ? String(resolvedMin)
             : ""
         );
         setRangeMax(
-          q.answer?.rangeMax !== null && q.answer?.rangeMax !== undefined
-            ? String(q.answer.rangeMax)
+          resolvedMax !== null && resolvedMax !== undefined
+            ? String(resolvedMax)
             : ""
         );
         setUnit(q.answer?.unit || "");
         setAllowDecimal(Boolean(q.numericConfig?.allowDecimal));
         setDecimalPlaces(q.numericConfig?.decimalPlaces ?? 2);
         setAllowNegative(q.numericConfig?.allowNegative ?? true);
-        setSubjectiveAnswer(q.answer?.modelAnswerText || "");
+        setSubjectiveAnswer(q.answer?.textAnswer || q.answer?.modelAnswerText || "");
 
         setScoringStrategy(q.marks?.strategy || strategyFor(q.type));
         setPositiveMarks(q.marks?.positive ?? 4);

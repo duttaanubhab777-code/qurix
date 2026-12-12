@@ -377,7 +377,7 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
 /**
  * Builds the exact backend payload for `questionApi.create`.
  */
-export const buildCodeItemPayload = (item, { subjectId, chapterId, topicId, statusOverride }) => {
+export const buildCodeItemPayload = (item, { subjectId, chapterId, topicSlug, statusOverride, allowDuplicate = false }) => {
   const questionAssets = [];
   if (item.uploadedQuestionAsset) questionAssets.push(item.uploadedQuestionAsset);
   else if (item.questionMedia?.url) {
@@ -415,8 +415,13 @@ export const buildCodeItemPayload = (item, { subjectId, chapterId, topicId, stat
       },
       hint: item.solutionHint || "",
     },
-    marks: item.marks,
-    evaluationStrategy: STRATEGY_FOR_TYPE(item.type),
+    marks: {
+      positive: Number(item.marks?.positive ?? 4),
+      negative: Number(item.marks?.negative ?? 1),
+      partial: Number(item.marks?.partial ?? 0),
+      strategy: STRATEGY_FOR_TYPE(item.type),
+    },
+    allowDuplicate: Boolean(allowDuplicate),
     tags: item.tags || [],
     source: item.pyq?.isPyq
       ? {
@@ -433,12 +438,19 @@ export const buildCodeItemPayload = (item, { subjectId, chapterId, topicId, stat
   if (item.domain === "ACADEMIC") {
     payload.subjectId = subjectId;
     payload.chapterId = chapterId;
-    if (topicId) payload.topicId = topicId;
-    if (item.classLevel) payload.classLevel = Number(item.classLevel);
-    if (item.term) payload.term = item.term;
-    if (item.examIds?.length) payload.examIds = item.examIds;
+    if (topicSlug) payload.topicSlug = topicSlug;
+    payload.academic = {
+      classLevels: item.classLevel ? [String(item.classLevel)] : [],
+      boardIds: [],
+      examIds: Array.isArray(item.examIds) ? item.examIds : [],
+      term: item.term || null,
+    };
   } else {
-    payload.funCategory = item.funCategory || "GENERAL_KNOWLEDGE";
+    const rawCat = String(item.funCategory || "general-knowledge")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    payload.categorySlug = rawCat || "general-knowledge";
   }
 
   if (OPTION_BASED_TYPES.has(item.type)) {

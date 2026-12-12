@@ -232,6 +232,7 @@ export default function QuestionBankPage() {
               q.solution?.content?.text ||
               q.solution?.content?.assets?.length > 0 ||
               q.solution?.hint ||
+              q.answer?.textAnswer ||
               q.answer?.modelAnswerText;
 
             return (
@@ -360,24 +361,35 @@ export default function QuestionBankPage() {
                   </div>
                 )}
 
-                {(q.type === "NUMERICAL" || q.type === "INTEGER") && q.answer && (
-                  <div className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 border border-emerald-200">
-                    <span>
-                      Answer: {q.answer.numericalValue ?? `${q.answer.rangeMin} – ${q.answer.rangeMax}`}
-                      {q.answer.tolerance ? ` (±${q.answer.tolerance})` : ""}
-                      {q.answer.unit ? ` ${q.answer.unit}` : ""}
-                    </span>
-                  </div>
-                )}
+                {(q.type === "NUMERICAL" || q.type === "INTEGER") && q.answer && (() => {
+                  const numVal = q.answer.numericValue ?? q.answer.numericalValue;
+                  const rMin = q.answer.numericRange?.min ?? q.answer.rangeMin;
+                  const rMax = q.answer.numericRange?.max ?? q.answer.rangeMax;
+                  const displayVal =
+                    numVal !== null && numVal !== undefined
+                      ? String(numVal)
+                      : rMin !== null && rMin !== undefined && rMax !== null && rMax !== undefined
+                      ? `${rMin} – ${rMax}`
+                      : "—";
+                  return (
+                    <div className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 border border-emerald-200">
+                      <span>
+                        Answer: {displayVal}
+                        {q.answer.tolerance ? ` (±${q.answer.tolerance})` : ""}
+                        {q.answer.unit ? ` ${q.answer.unit}` : ""}
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 {hasSolution && (
                   <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-2 text-sm">
                     <p className="text-[11px] font-extrabold uppercase tracking-wider text-blue-800">
                       Model Solution
                     </p>
-                    {q.answer?.modelAnswerText && (
+                    {(q.answer?.textAnswer || q.answer?.modelAnswerText) && (
                       <div className="text-slate-800 font-medium">
-                        <MathText text={q.answer.modelAnswerText} />
+                        <MathText text={q.answer.textAnswer || q.answer.modelAnswerText} />
                       </div>
                     )}
                     {q.solution?.content?.text && (
