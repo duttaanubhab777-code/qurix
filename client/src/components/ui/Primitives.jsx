@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { isValidElement, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { useTheme } from "../../context/ThemeContext.jsx";
 import Button from "./Button.jsx";
 import Modal from "./Modal.jsx";
@@ -266,7 +266,7 @@ export function EmptyState({
     >
       {Icon && (
         <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-surface-2 text-muted">
-          <Icon className="h-6 w-6" />
+          {isValidElement(Icon) ? Icon : <Icon className="h-6 w-6" />}
         </div>
       )}
       <h3 className="text-base font-bold text-fg">{title}</h3>
@@ -278,10 +278,12 @@ export function EmptyState({
 
 export function ErrorState({
   title = "Something went wrong",
-  message = "Could not load this section. Please try again.",
+  message = "",
+  description = "",
   onRetry = null,
   className = "",
 }) {
+  const bodyText = description || message || "Could not load this section. Please try again.";
   return (
     <div
       role="alert"

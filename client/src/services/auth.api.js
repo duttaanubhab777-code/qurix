@@ -7,6 +7,8 @@ export const authApi = {
   login: (payload) => api.post("/auth/login", payload).then((r) => r.data),
   refresh: () => api.post("/auth/refresh", {}).then((r) => r.data),
   logout: () => api.post("/auth/logout", {}).then((r) => r.data),
+  logoutAll: () => api.post("/auth/logout-all", {}).then((r) => r.data),
+  listSessions: () => api.get("/auth/sessions").then((r) => r.data),
   me: fetchMe,
   getMe: fetchMe,
 

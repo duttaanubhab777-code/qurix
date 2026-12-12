@@ -1,14 +1,35 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { useTheme } from "../../context/ThemeContext.jsx";
+import { useToast } from "../../context/ToastContext.jsx";
+import { useMotionMode } from "../../hooks/useMotion.js";
 import { userApi } from "../../services/user.api.js";
-import { getErrorMessage } from "../../utils/format.js";
-import PopupSelect from "../../components/ui/PopupSelect.jsx";
-import PasswordInput from "../../components/ui/PasswordInput.jsx";
+import { authApi } from "../../services/auth.api.js";
+import { catalogueApi } from "../../services/catalogue.api.js";
+import { formatDateIST, getErrorMessage } from "../../utils/format.js";
 import {
-  UserIcon,
-  CheckCircleIcon,
-  AlertTriangleIcon,
+  Card,
+  Badge,
+  Button,
+  Field,
+  Input,
+  Switch,
+  Segmented,
+  Avatar,
+  Skeleton,
+  ConfirmDialog,
+  PopupSelect,
+  PasswordInput,
+  PasswordStrengthMeter,
+} from "../../components/ui/index.js";
+import {
   ShieldCheckIcon,
+  SunIcon,
+  MoonIcon,
+  MonitorIcon,
+  LogOutIcon,
+  SparklesIcon,
 } from "../../components/ui/Icons.jsx";
 
 const LANGUAGE_OPTIONS = [
@@ -16,16 +37,67 @@ const LANGUAGE_OPTIONS = [
   { value: "BN", label: "বাংলা (BN)", sublabel: "Bengali questions & boards" },
 ];
 
+const THEME_OPTIONS = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
+
+const MOTION_OPTIONS = [
+  { value: "auto", label: "Auto" },
+  { value: "full", label: "Full" },
+  { value: "reduced", label: "Reduced" },
+];
+
+const CLASS_LEVEL_OPTIONS = [
+  "Class 9",
+  "Class 10",
+  "Class 11",
+  "Class 12",
+  "Dropper",
+];
+
 export default function ProfilePage() {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshUser, logout } = useAuth();
+  const { theme, setTheme } = useTheme();
+  const { motionPref, motionMode, setMotionPref } = useMotionMode(
+    user?.preferences?.motion
+  );
+  const toast = useToast();
+  const navigate = useNavigate();
+
   const [fullName, setFullName] = useState(user?.fullName || "");
   const [phone, setPhone] = useState(user?.phone || "");
   const [language, setLanguage] = useState(user?.preferences?.language || "EN");
+  const [classLevels, setClassLevels] = useState(user?.classLevels || []);
+  const [targetExamIds, setTargetExamIds] = useState(
+    (user?.targetExamIds || []).map((id) => (typeof id === "object" ? id._id : id))
+  );
+  const [leaderboardOptOut, setLeaderboardOptOut] = useState(
+    Boolean(user?.leaderboardOptOut)
+  );
+  const [exams, setExams] = useState([]);
+
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [pwSaving, setPwSaving] = useState(false);
-  const [notice, setNotice] = useState({ type: "", text: "" });
+
+  const [sessions, setSessions] = useState([]);
+  const [sessionsLoading, setSessionsLoading] = useState(true);
+  const [logoutAllOpen, setLogoutAllOpen] = useState(false);
+  const [loggingOutAll, setLoggingOutAll] = useState(false);
+
+  const loadSessions = useCallback(() => {
+    setSessionsLoading(true);
+    authApi
+      .listSessions()
+      .then((res) => {
+        setSessions(res?.data?.sessions || []);
+      })
+      .catch(() => setSessions([]))
+      .finally(() => setSessionsLoading(false));
+  }, []);
 
   useEffect(() => {
     userApi
@@ -36,25 +108,64 @@ export default function ProfilePage() {
           setFullName(u.fullName || "");
           setPhone(u.phone || "");
           setLanguage(u.preferences?.language || "EN");
+          setClassLevels(u.classLevels || []);
+          setTargetExamIds(
+            (u.targetExamIds || []).map((id) => (typeof id === "object" ? id._id : id))
+          );
+          setLeaderboardOptOut(Boolean(u.leaderboardOptOut));
         }
       })
       .catch(() => {});
-  }, []);
+
+    catalogueApi
+      .listExams({ isActive: true, limit: 50 })
+      .then((res) => setExams(res?.data?.exams || []))
+      .catch(() => {});
+
+    loadSessions();
+  }, [loadSessions]);
+
+  const toggleClassLevel = (cls) => {
+    setClassLevels((prev) =>
+      prev.includes(cls) ? prev.filter((c) => c !== cls) : [...prev, cls].slice(0, 5)
+    );
+  };
+
+  const toggleExam = (id) => {
+    setTargetExamIds((prev) =>
+      prev.includes(id) ? prev.filter((e) => e !== id) : [...prev, id].slice(0, 10)
+    );
+  };
+
+  const handleThemeChange = (nextTheme) => {
+    setTheme(nextTheme);
+    userApi.updateProfile({ preferences: { theme: nextTheme } }).catch(() => {});
+  };
+
+  const handleMotionChange = (nextMotion) => {
+    setMotionPref(nextMotion);
+    userApi.updateProfile({ preferences: { motion: nextMotion } }).catch(() => {});
+  };
 
   const handleSaveProfile = async (e) => {
     e.preventDefault();
-    setNotice({ type: "", text: "" });
     setSaving(true);
     try {
       await userApi.updateProfile({
         fullName: fullName.trim(),
         phone: phone.trim() || null,
-        preferences: { language },
+        classLevels,
+        targetExamIds,
+        leaderboardOptOut,
+        preferences: { language, theme, motion: motionPref },
       });
+      if (typeof document !== "undefined") {
+        document.documentElement.lang = language === "BN" ? "bn" : "en";
+      }
       if (refreshUser) await refreshUser();
-      setNotice({ type: "success", text: "Profile updated successfully." });
+      toast.success("Profile & preferences saved.");
     } catch (err) {
-      setNotice({ type: "error", text: getErrorMessage(err, "Could not update profile") });
+      toast.error(getErrorMessage(err, "Could not update profile"));
     } finally {
       setSaving(false);
     }
@@ -62,153 +173,314 @@ export default function ProfilePage() {
 
   const handlePasswordChange = async (e) => {
     e.preventDefault();
-    setNotice({ type: "", text: "" });
     setPwSaving(true);
     try {
       await userApi.changePassword({ currentPassword, newPassword });
       setCurrentPassword("");
       setNewPassword("");
-      setNotice({ type: "success", text: "Password changed successfully." });
+      toast.success("Password updated. Other active sessions were signed out.");
+      loadSessions();
     } catch (err) {
-      setNotice({ type: "error", text: getErrorMessage(err, "Could not change password") });
+      toast.error(getErrorMessage(err, "Could not change password"));
     } finally {
       setPwSaving(false);
     }
   };
 
+  const handleLogoutAll = async () => {
+    setLoggingOutAll(true);
+    try {
+      await authApi.logoutAll();
+      toast.success("Signed out of all devices.");
+      if (logout) await logout();
+      navigate("/login");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not sign out everywhere"));
+    } finally {
+      setLoggingOutAll(false);
+      setLogoutAllOpen(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-2xl space-y-6 animate-fade-up">
+      {/* Header */}
       <div className="flex items-center gap-3.5">
-        <div className="flex h-13 w-13 items-center justify-center rounded-2xl bg-[#0B1A4A] text-white shadow-sm">
-          <UserIcon className="h-6 w-6" />
-        </div>
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1A4A]">
-            Account &amp; Profile
-          </h1>
-          <p className="text-sm text-slate-600">
+        <Avatar name={user?.fullName || "User"} size="lg" />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="truncate text-2xl font-extrabold text-fg sm:text-3xl">
+              Account &amp; Profile
+            </h1>
+            {user?.role && <Badge tone="primary">{user.role.replace("_", " ")}</Badge>}
+          </div>
+          <p className="truncate text-sm text-fg-muted">
             @{user?.username} • {user?.email}
           </p>
         </div>
       </div>
 
-      {notice.text && (
-        <div
-          className={`flex items-center gap-2.5 rounded-2xl border p-4 text-sm font-medium ${
-            notice.type === "error"
-              ? "border-red-200 bg-red-50 text-red-700"
-              : "border-emerald-200 bg-emerald-50 text-emerald-800"
-          }`}
-        >
-          {notice.type === "error" ? (
-            <AlertTriangleIcon className="h-5 w-5 shrink-0" />
-          ) : (
-            <CheckCircleIcon className="h-5 w-5 shrink-0" />
-          )}
-          <span>{notice.text}</span>
-        </div>
-      )}
-
-      <form
-        onSubmit={handleSaveProfile}
-        className="space-y-4 rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xs"
-      >
-        <h2 className="text-lg font-bold text-[#0B1A4A]">Personal Details</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
-              Full Name
-            </label>
-            <input
-              type="text"
-              required
-              minLength={2}
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
-            />
-          </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
-              Phone (Indian)
-            </label>
-            <input
-              type="tel"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              placeholder="+919876543210"
-              className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
-            />
-          </div>
-        </div>
-
-        <div className="max-w-xs">
-          <PopupSelect
-            label="Preferred Language"
-            value={language}
-            onChange={setLanguage}
-            options={LANGUAGE_OPTIONS}
-          />
-        </div>
-
-        <div className="flex justify-end pt-1">
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-2xl bg-[#0B1A4A] px-6 py-3 text-sm font-bold text-white shadow-xs hover:bg-blue-900 disabled:opacity-50 transition-colors"
-          >
-            {saving ? "Saving..." : "Save Changes"}
-          </button>
-        </div>
-      </form>
-
-      <form
-        onSubmit={handlePasswordChange}
-        className="space-y-4 rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xs"
-      >
+      {/* Appearance & Motion */}
+      <Card className="space-y-5">
         <div className="flex items-center gap-2">
-          <ShieldCheckIcon className="h-5 w-5 text-blue-600" />
-          <h2 className="text-lg font-bold text-[#0B1A4A]">Change Password</h2>
+          <SparklesIcon className="h-5 w-5 text-primary" />
+          <h2 className="text-lg font-bold text-fg">Appearance &amp; Motion</h2>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
-              Current Password
-            </label>
-            <PasswordInput
-              required
-              autoComplete="current-password"
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="Current password"
+        <div className="grid gap-5 sm:grid-cols-2">
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-fg-muted">
+              {theme === "dark" ? (
+                <MoonIcon className="h-3.5 w-3.5" />
+              ) : theme === "light" ? (
+                <SunIcon className="h-3.5 w-3.5" />
+              ) : (
+                <MonitorIcon className="h-3.5 w-3.5" />
+              )}
+              <span>Theme</span>
+            </div>
+            <Segmented
+              options={THEME_OPTIONS}
+              value={theme}
+              onChange={handleThemeChange}
+              className="w-full"
             />
           </div>
-          <div>
-            <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-slate-600">
-              New Password
-            </label>
-            <PasswordInput
-              required
-              minLength={8}
-              autoComplete="new-password"
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="Min 8 characters"
-            />
-          </div>
-        </div>
 
-        <div className="flex justify-end pt-1">
-          <button
-            type="submit"
-            disabled={pwSaving}
-            className="rounded-2xl bg-blue-600 px-6 py-3 text-sm font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50 transition-colors"
-          >
-            {pwSaving ? "Updating..." : "Update Password"}
-          </button>
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wide text-fg-muted">
+              <span>Animations</span>
+              <span className="font-mono text-[10px] lowercase text-fg-subtle">
+                active: {motionMode}
+              </span>
+            </div>
+            <Segmented
+              options={MOTION_OPTIONS}
+              value={motionPref}
+              onChange={handleMotionChange}
+              className="w-full"
+            />
+          </div>
         </div>
+      </Card>
+
+      {/* Personal Details + Target Exams */}
+      <form onSubmit={handleSaveProfile}>
+        <Card className="space-y-5">
+          <h2 className="text-lg font-bold text-fg">Personal Details &amp; Goals</h2>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Full Name" htmlFor="profile-fullname">
+              <Input
+                id="profile-fullname"
+                type="text"
+                required
+                minLength={2}
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+              />
+            </Field>
+
+            <Field label="Phone (Indian)" htmlFor="profile-phone">
+              <Input
+                id="profile-phone"
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+919876543210"
+              />
+            </Field>
+          </div>
+
+          <div className="max-w-xs">
+            <PopupSelect
+              label="Preferred Language"
+              value={language}
+              onChange={setLanguage}
+              options={LANGUAGE_OPTIONS}
+            />
+          </div>
+
+          {/* Class Levels */}
+          <div className="space-y-2">
+            <p className="text-xs font-bold uppercase tracking-wide text-fg-muted">
+              Class / Stage
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {CLASS_LEVEL_OPTIONS.map((cls) => {
+                const active = classLevels.includes(cls);
+                return (
+                  <button
+                    key={cls}
+                    type="button"
+                    onClick={() => toggleClassLevel(cls)}
+                    className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                      active
+                        ? "border-primary bg-primary-soft text-primary"
+                        : "border-border bg-surface text-fg-muted hover:bg-surface-2"
+                    }`}
+                  >
+                    {active ? "✓ " : "+ "}
+                    {cls}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Target Exams */}
+          {exams.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-fg-muted">
+                Target Exams
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {exams.map((ex) => {
+                  const active = targetExamIds.includes(ex._id);
+                  return (
+                    <button
+                      key={ex._id}
+                      type="button"
+                      onClick={() => toggleExam(ex._id)}
+                      className={`min-h-9 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                        active
+                          ? "border-primary bg-primary-soft text-primary"
+                          : "border-border bg-surface text-fg-muted hover:bg-surface-2"
+                      }`}
+                    >
+                      {active ? "✓ " : "+ "}
+                      {ex.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Leaderboard Privacy */}
+          <div className="border-t border-border pt-4">
+            <Switch
+              checked={leaderboardOptOut}
+              onChange={setLeaderboardOptOut}
+              label="Hide my name from public leaderboards"
+              description="Your points and streaks still track privately on your dashboard."
+            />
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <Button type="submit" variant="primary" loading={saving}>
+              Save Changes
+            </Button>
+          </div>
+        </Card>
       </form>
+
+      {/* Change Password */}
+      <form onSubmit={handlePasswordChange}>
+        <Card className="space-y-4">
+          <div className="flex items-center gap-2">
+            <ShieldCheckIcon className="h-5 w-5 text-primary" />
+            <div>
+              <h2 className="text-lg font-bold text-fg">Change Password</h2>
+              <p className="text-xs text-fg-muted">
+                Updating your password signs out all other active devices.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Current Password" htmlFor="pw-current">
+              <PasswordInput
+                id="pw-current"
+                required
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrentPassword(e.target.value)}
+                placeholder="Current password"
+              />
+            </Field>
+            <Field label="New Password" htmlFor="pw-new">
+              <PasswordInput
+                id="pw-new"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="Min 8 characters"
+              />
+              {newPassword && <PasswordStrengthMeter password={newPassword} />}
+            </Field>
+          </div>
+
+          <div className="flex justify-end pt-1">
+            <Button type="submit" variant="primary" loading={pwSaving}>
+              Update Password
+            </Button>
+          </div>
+        </Card>
+      </form>
+
+      {/* Active Sessions */}
+      <Card className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-bold text-fg">Active Sessions</h2>
+            <p className="text-xs text-fg-muted">
+              Devices currently signed in to your Qurix account.
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="danger"
+            size="sm"
+            leftIcon={<LogOutIcon className="h-4 w-4" />}
+            onClick={() => setLogoutAllOpen(true)}
+          >
+            Log out everywhere
+          </Button>
+        </div>
+
+        {sessionsLoading ? (
+          <div className="space-y-2">
+            <Skeleton className="h-12 w-full" />
+            <Skeleton className="h-12 w-full" />
+          </div>
+        ) : sessions.length === 0 ? (
+          <p className="text-xs text-fg-muted">No active session metadata available.</p>
+        ) : (
+          <div className="divide-y divide-border rounded-2xl border border-border">
+            {sessions.map((s, idx) => (
+              <div
+                key={s._id || s.id || idx}
+                className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-fg">
+                    {s.userAgent || "Web Browser Session"}
+                  </p>
+                  <p className="text-fg-muted">
+                    {s.ipAddress ? `IP: ${s.ipAddress} • ` : ""}
+                    Signed in {formatDateIST(s.createdAt)}
+                  </p>
+                </div>
+                {s.isCurrent && <Badge tone="success">Current</Badge>}
+              </div>
+            ))}
+          </div>
+        )}
+      </Card>
+
+      <ConfirmDialog
+        open={logoutAllOpen}
+        onClose={() => setLogoutAllOpen(false)}
+        onConfirm={handleLogoutAll}
+        loading={loggingOutAll}
+        tone="danger"
+        title="Log out of all devices?"
+        description="This immediately revokes every active session including this browser. You will need to sign in again."
+        confirmLabel="Log out everywhere"
+      />
     </div>
   );
 }

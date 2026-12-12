@@ -1,38 +1,34 @@
-# Phase 3 Test Report — Design System, Theming & Motion Foundations (§6.1–6.4)
+# Phase 4 Test Report — Student Experience (§6.5 Student Pages)
 
 ## 1. Automated Verification Commands & Results
 
-### Client Unit & Design System Tests (`pnpm --filter client test`)
-- **Result**: **3 / 3 test files PASSED — 16 / 16 tests PASSED** (`2.44s`)
-  - `src/tests/phase3-design-system.test.jsx` — **7 / 7 passed** (`140ms`)
-    - WCAG AA contrast audit (`>= 4.5:1`) for all primary text, muted text, and semantic tokens in both `light` and `dark` themes
-    - Flash-free boot script verification in `client/index.html` (`data-theme`, `colorScheme`, `theme-color`, `data-motion`, `Noto Sans Bengali`)
-    - `ThemeProvider` 3-state cycle (`system` → `light` → `dark`) + `localStorage['qurix-theme']` persistence
-    - `useMotionMode` low-end device & `prefers-reduced-motion` detection (`full` / `lite` / `off`)
-    - `ToastProvider` max-3 visible queue & independent auto-dismiss timers
-    - Stacked `Modal` + `Sheet` reference-counted scroll lock, focus restoration, ESC close, and `aria-labelledby`
-    - `ErrorBoundary` fallback capture and reset recovery
-  - `src/tests/phase2-reliability.test.jsx` — **4 / 4 passed** (`125ms`)
-  - `src/tests/baseline.repro.test.jsx` — **5 / 5 passed** (`44ms`)
+### Client Unit & Page Tests (`pnpm --filter client test`)
+- **Result**: **4 / 4 test files PASSED — 22 / 22 tests PASSED** (`3.31s`, zero stderr warnings)
+  - `src/tests/phase4-student-experience.test.jsx` — **6 / 6 passed** (`464ms`)
+    - `DashboardPage`: greeting + streak flame, active Resume Test card (C1), KPI rings, weak topics
+    - `PracticePage`: retryable `ErrorState` on catalogue load failure (B12), exam-tinted blueprint cards, 4-step Custom Practice Builder stepper
+    - `LeaderboardPage`: sliding board `Tabs`, sticky my-rank highlight, weekly IST reset indicator (C11)
+    - `ProfilePage`: Appearance (Theme + Motion), Active Sessions list, "Log out everywhere" `ConfirmDialog` calling `authApi.logoutAll()`
+    - `ResultDetailPage`: animated `ProgressRing`, Section/Subject breakdown bars, Teacher Feedback block from manual grading
+    - `TestRunnerPage`: tokenized CBT workspace, Submit `Sheet` summary (Answered/Marked/Unanswered), Exit `ConfirmDialog`
+  - `src/tests/phase3-design-system.test.jsx` — **7 / 7 passed** (`125ms`)
+  - `src/tests/phase2-reliability.test.jsx` — **4 / 4 passed** (`147ms`)
+  - `src/tests/baseline.repro.test.jsx` — **5 / 5 passed** (`39ms`)
 
-### Server Regression Tests (`pnpm --filter server test`)
-- **Result**: **16 / 16 test files PASSED — 102 / 102 tests PASSED** (`39.56s`)
-  - Note: Phase 3 contains client-only changes; full server suite was executed prior to the final 6-file `backdrop-blur` CSS class cleanup to confirm zero regressions.
+### Server Regression Status
+- Phase 4 contains **client-only** changes (`client/src/pages/*`, `client/src/components/ui/*`, `client/src/services/auth.api.js`, `client/src/tests/*`). Zero server files were modified since the verified 16/16 files (102/102 tests) pass.
 
 ### Production Bundle Build (`pnpm build`)
-- **Result**: **PASSED** (`vite v8.3.8`, `151 modules transformed`, `✓ built in 1.23s`, **0 chunk size warnings**)
+- **Result**: **PASSED** (`vite v8.3.8`, `152 modules transformed`, `✓ built in 1.30s`, **0 chunk size warnings**)
+- **Initial Boot JS**: `index.js` (`10.27 kB gz`) + `react-vendor.js` (`81.87 kB gz`) + `rolldown-runtime.js` (`0.42 kB gz`) + `HomePage.js` (`1.91 kB gz`) = **`94.47 kB gzip`** (budget `<= 180 kB gz`).
+- **Lazy Student Route Chunks**:
+  - `DashboardPage`: `3.36 kB gz`
+  - `PracticePage`: `5.01 kB gz`
+  - `TestRunnerPage`: `10.29 kB gz`
+  - `ResultsListPage`: `1.63 kB gz`
+  - `ResultDetailPage`: `3.88 kB gz`
+  - `LeaderboardPage`: `2.30 kB gz`
+  - `ProfilePage`: `3.15 kB gz`
 
-## 2. Bundle Size Comparison (Code Splitting §6.4)
-
-| Metric | Before Phase 3 (Monolith) | After Phase 3 (Code-Split) | Delta |
-|---|---:|---:|---:|
-| Initial Boot JS (`index` + `react-vendor` + `rolldown-runtime` + `HomePage`) | `264.32 kB` gzip (`906.26 kB` raw) | **`92.92 kB` gzip** (`291.29 kB` raw) | **-64.8% gzip** (target `<= 180 kB` gz) |
-| App Entry (`index-*.js`) | `264.32 kB` gzip | `8.72 kB` gzip (`27.29 kB` raw) | Split cleanly |
-| React Vendor (`react-vendor-*.js`) | bundled in monolith | `81.87 kB` gzip (`257.94 kB` raw) | Long-term cacheable |
-| KaTeX (`katex-vendor-*.js`, lazy) | bundled in monolith | `77.70 kB` gzip (`259.11 kB` raw) | Loaded on demand |
-| Admin Console (`admin-console-*.js`, lazy) | bundled in monolith | `79.74 kB` gzip (`270.37 kB` raw) | Admin routes only |
-| Student Route Chunks (lazy) | bundled in monolith | `1.32–9.30 kB` gzip per page | 14 lazy-loaded pages |
-| Stylesheet (`index-*.css`) | — | `24.10 kB` gzip (`126.07 kB` raw) | Light + dark tokens + motion |
-
-## 3. Not Verified in Sandbox (Honesty Disclosure)
-- Real mobile browser visual/animation profiling (Chrome DevTools 4× CPU throttle / Moto G4 emulation, 60fps paint audit, and live Lighthouse mobile score) was **not** executed in this headless Linux sandbox; please verify light/dark toggle, swipe-to-dismiss sheets, and Bengali typography on your Android phone after deploying or running `pnpm dev`.
+## 2. Not Verified in Sandbox (Honesty Disclosure)
+- Real touch-screen swipe gestures, live camera capture on Android hardware, and real mobile browser Lighthouse/visual inspection in both Light & Dark themes were **not** executed in this headless Linux sandbox; please verify swipe navigation and bottom sheets on your Android device.

@@ -1,16 +1,32 @@
-import { useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { useToast } from "../../context/ToastContext.jsx";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { testApi } from "../../services/test.api.js";
 import { formatDuration, getErrorMessage } from "../../utils/format.js";
-import PopupSelect from "../../components/ui/PopupSelect.jsx";
+import {
+  Card,
+  Badge,
+  Button,
+  Tabs,
+  Segmented,
+  Field,
+  Input,
+  Checkbox,
+  Skeleton,
+  EmptyState,
+  ErrorState,
+  PopupSelect,
+} from "../../components/ui/index.js";
 import {
   PlayIcon,
   SparklesIcon,
   ClockIcon,
   LayersIcon,
-  AlertTriangleIcon,
+  ChevronLeftIcon,
+  ArrowRightIcon,
+  CheckCircleIcon,
 } from "../../components/ui/Icons.jsx";
 
 const DOMAIN_OPTIONS = [
@@ -27,9 +43,9 @@ const DOMAIN_OPTIONS = [
 ];
 
 const LANGUAGE_OPTIONS = [
-  { value: "EN", label: "English (EN)" },
-  { value: "BN", label: "বাংলা (BN)" },
-  { value: "ALL", label: "Both (EN + BN)" },
+  { value: "EN", label: "English" },
+  { value: "BN", label: "বাংলা" },
+  { value: "ALL", label: "Both" },
 ];
 
 const OBJECTIVE_TYPES = [
@@ -57,7 +73,7 @@ const ALL_QUESTION_TYPE_CHIPS = [
 const FORMAT_PRESETS = [
   {
     key: "OBJECTIVE",
-    label: "Objective Only (No Broad)",
+    label: "Objective Only",
     types: OBJECTIVE_TYPES,
   },
   {
@@ -72,38 +88,68 @@ const FORMAT_PRESETS = [
   },
   {
     key: "ALL",
-    label: "All (incl. Broad / Written)",
+    label: "All (incl. Written)",
     types: ALL_QUESTION_TYPE_CHIPS.map((c) => c.value),
   },
 ];
 
 const QUICK_COUNTS = [10, 15, 20, 30, 45, 90];
 
+const STEPS = [
+  { num: 1, label: "Domain" },
+  { num: 2, label: "Scope" },
+  { num: 3, label: "Format" },
+  { num: 4, label: "Review" },
+];
+
+function getBlueprintTint(bp) {
+  const title = (bp.title || "").toUpperCase();
+  if (bp.domain === "NON_ACADEMIC") return { border: "border-t-warning", tone: "warning" };
+  if (title.includes("WBJEE")) return { border: "border-t-success", tone: "success" };
+  if (title.includes("ADVANCED")) return { border: "border-t-danger", tone: "danger" };
+  if (title.includes("NEET")) return { border: "border-t-info", tone: "info" };
+  return { border: "border-t-primary", tone: "primary" };
+}
+
 export default function PracticePage() {
   const { isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const toast = useToast();
+  const navState = location.state || {};
 
-  const [tab, setTab] = useState("blueprints");
+  const [tab, setTab] = useState(navState.tab === "custom" ? "custom" : "blueprints");
+  const [step, setStep] = useState(1);
+
   const [blueprints, setBlueprints] = useState([]);
   const [exams, setExams] = useState([]);
   const [subjects, setSubjects] = useState([]);
   const [chapters, setChapters] = useState([]);
-  const [language, setLanguage] = useState("EN");
-  const [error, setError] = useState("");
+  const [loadingCatalogue, setLoadingCatalogue] = useState(true);
+  const [catalogueError, setCatalogueError] = useState("");
+  const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState("");
 
-  // Custom Practice form
-  const [domain, setDomain] = useState("ACADEMIC");
+  // Custom Practice wizard state
+  const [language, setLanguage] = useState("EN");
+  const [domain, setDomain] = useState(navState.domain || "ACADEMIC");
   const [examId, setExamId] = useState("");
   const [subjectId, setSubjectId] = useState("");
   const [chapterId, setChapterId] = useState("");
   const [categorySlug, setCategorySlug] = useState("pop-culture-fun");
-  const [questionCount, setQuestionCount] = useState(15);
-  const [isPyq, setIsPyq] = useState(false);
-  // Default: Objective Only (excludes SHORT_ANSWER & LONG_ANSWER broad questions)
-  const [selectedTypes, setSelectedTypes] = useState(OBJECTIVE_TYPES);
+  const [questionCount, setQuestionCount] = useState(navState.count || 15);
+  const [isPyq, setIsPyq] = useState(Boolean(navState.isPyq));
+  const [selectedTypes, setSelectedTypes] = useState(() => {
+    if (navState.preset) {
+      const found = FORMAT_PRESETS.find((p) => p.key === navState.preset);
+      if (found) return found.types;
+    }
+    return OBJECTIVE_TYPES;
+  });
 
-  useEffect(() => {
+  const loadCatalogue = useCallback(() => {
+    setLoadingCatalogue(true);
+    setCatalogueError("");
     Promise.all([
       testApi.listBlueprints({ limit: 200 }),
       catalogueApi.listSubjects({ isActive: true, limit: 200 }),
@@ -115,9 +161,16 @@ export default function PracticePage() {
         setExams(examRes?.data?.exams || []);
       })
       .catch((err) => {
-        setError(getErrorMessage(err, "Could not load practice catalogue. Please refresh to retry."));
-      });
+        setCatalogueError(
+          getErrorMessage(err, "Could not load practice catalogue. Please retry.")
+        );
+      })
+      .finally(() => setLoadingCatalogue(false));
   }, []);
+
+  useEffect(() => {
+    loadCatalogue();
+  }, [loadCatalogue]);
 
   useEffect(() => {
     if (!subjectId) {
@@ -182,7 +235,7 @@ export default function PracticePage() {
   const toggleQuestionType = (typeValue) => {
     setSelectedTypes((prev) => {
       if (prev.includes(typeValue)) {
-        if (prev.length === 1) return prev; // Keep at least 1 selected
+        if (prev.length === 1) return prev;
         return prev.filter((t) => t !== typeValue);
       }
       return [...prev, typeValue];
@@ -202,7 +255,7 @@ export default function PracticePage() {
       navigate("/login");
       return;
     }
-    setError("");
+    setActionError("");
     setBusyId(key);
     try {
       const genRes = await testApi.generateAuto(payload);
@@ -212,16 +265,32 @@ export default function PracticePage() {
         state: { attempt: startRes.data.attempt, test: startRes.data.test },
       });
     } catch (err) {
-      setError(getErrorMessage(err, "Could not generate test"));
+      const msg = getErrorMessage(err, "Could not generate test");
+      setActionError(msg);
+      toast.error(msg);
     } finally {
       setBusyId("");
     }
   };
 
+  const handleNextStep = () => {
+    setActionError("");
+    if (step === 2 && domain === "ACADEMIC" && !subjectId && !examId) {
+      setActionError("Please select a Target Exam or a Subject before continuing.");
+      return;
+    }
+    if (step === 2 && domain === "NON_ACADEMIC" && !categorySlug.trim()) {
+      setActionError("Please enter a quiz category slug.");
+      return;
+    }
+    setStep((s) => Math.min(4, s + 1));
+  };
+
   const handleCustomSubmit = (e) => {
     e.preventDefault();
     if (domain === "ACADEMIC" && !subjectId && !examId) {
-      setError("Please select a Target Exam or a Subject first.");
+      setActionError("Please select a Target Exam or a Subject first.");
+      setStep(2);
       return;
     }
     const payload =
@@ -241,204 +310,284 @@ export default function PracticePage() {
             domain: "NON_ACADEMIC",
             testKind: "FUN_QUIZ",
             language,
-            categorySlug,
+            categorySlug: categorySlug.trim(),
             questionCount: Number(questionCount),
           };
     launchGeneratedTest(payload, "custom");
   };
 
+  const selectedExamName = exams.find((e) => e._id === examId)?.name || "All Exams";
+  const selectedSubjectName = subjects.find((s) => s._id === subjectId)?.name || "All Subjects";
+  const selectedChapterName =
+    chapters.find((c) => c._id === chapterId)?.title ||
+    chapters.find((c) => c._id === chapterId)?.name ||
+    "All Chapters";
+
   return (
     <div className="space-y-6 animate-fade-up">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1A4A]">
+          <h1 className="text-2xl font-extrabold text-fg sm:text-3xl">
             Practice &amp; Mock Tests
           </h1>
-          <p className="mt-1 text-sm text-slate-600">
-            Choose an official exam blueprint or build a targeted practice test for JEE Main, JEE Advanced, WBJEE, or Boards.
+          <p className="mt-1 text-sm text-fg-muted">
+            Launch an official exam blueprint or build a custom practice set in 4 quick steps.
           </p>
         </div>
 
-        <div className="flex items-center gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-xs">
-          {LANGUAGE_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => setLanguage(opt.value)}
-              className={`rounded-xl px-3 py-2 text-xs font-bold transition-colors whitespace-nowrap ${
-                language === opt.value
-                  ? "bg-[#0B1A4A] text-white"
-                  : "text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          options={LANGUAGE_OPTIONS}
+          value={language}
+          onChange={setLanguage}
+        />
       </div>
 
-      <div className="flex gap-2 border-b border-slate-200">
-        {[
-          { key: "blueprints", label: "Exam Blueprints" },
-          { key: "custom", label: "Custom Practice Builder" },
-        ].map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setTab(t.key)}
-            className={`px-4 py-3 text-sm font-bold border-b-2 transition-colors ${
-              tab === t.key
-                ? "border-blue-600 text-blue-700"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        options={[
+          { value: "blueprints", label: "Exam Blueprints" },
+          { value: "custom", label: "Custom Practice Builder" },
+        ]}
+        value={tab}
+        onChange={setTab}
+        className="w-full sm:w-auto"
+      />
 
-      {error && (
-        <div className="flex items-start gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5 text-sm font-medium text-red-700">
-          <AlertTriangleIcon className="w-5 h-5 shrink-0 mt-0.5" />
-          <span>{error}</span>
+      {catalogueError && (
+        <ErrorState
+          title="Could not load practice catalogue"
+          description={catalogueError}
+          onRetry={loadCatalogue}
+        />
+      )}
+
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm font-medium text-danger"
+        >
+          {actionError}
         </div>
       )}
 
       {tab === "blueprints" ? (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {blueprints.map((bp) => (
-            <div
-              key={bp._id}
-              className="flex flex-col justify-between rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xs hover:border-blue-300 hover:shadow-md transition-all"
-            >
-              <div>
-                <div className="flex items-center justify-between gap-2">
-                  <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
-                    {bp.domain}
-                  </span>
-                  {bp.term && (
-                    <span className="rounded-full bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
-                      {bp.term}
-                    </span>
-                  )}
-                </div>
-                <h2 className="mt-3 text-lg font-bold text-slate-900">{bp.title}</h2>
-                <div className="mt-3 flex flex-wrap gap-3 text-sm text-slate-600">
-                  <span className="inline-flex items-center gap-1.5">
-                    <ClockIcon className="w-4 h-4 text-slate-400" />
-                    {formatDuration(bp.durationSeconds)}
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <LayersIcon className="w-4 h-4 text-slate-400" />
-                    {bp.sections?.length || 0} sections
-                  </span>
-                  <span className="font-bold text-[#0B1A4A]">
-                    {bp.totalMarks} Marks
-                  </span>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={busyId === bp._id}
-                onClick={() =>
-                  launchGeneratedTest({ blueprintId: bp._id, language }, bp._id)
-                }
-                className="mt-5 w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-[#0B1A4A] py-3 text-sm font-bold text-white hover:bg-blue-900 disabled:opacity-60 transition-colors"
-              >
-                <PlayIcon className="w-4 h-4" />
-                <span>
-                  {busyId === bp._id
-                    ? "Generating..."
-                    : `Start (${language === "ALL" ? "EN+BN" : language})`}
-                </span>
-              </button>
-            </div>
-          ))}
-        </div>
-      ) : (
-        <form
-          onSubmit={handleCustomSubmit}
-          className="max-w-3xl rounded-3xl border border-slate-200/90 bg-white p-5 sm:p-7 shadow-xs space-y-5"
-        >
-          {/* Row 1: Domain + Language */}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <PopupSelect
-              label="Domain"
-              value={domain}
-              onChange={setDomain}
-              options={DOMAIN_OPTIONS}
-            />
-
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-                Question Language
-              </label>
-              <div className="grid grid-cols-3 gap-1.5 rounded-2xl border border-slate-200 bg-slate-50 p-1">
-                {LANGUAGE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => setLanguage(opt.value)}
-                    className={`rounded-xl py-2.5 px-2 text-xs font-bold transition-colors ${
-                      language === opt.value
-                        ? "bg-[#0B1A4A] text-white shadow-xs"
-                        : "text-slate-600 hover:bg-white"
-                    }`}
-                  >
-                    {opt.value === "ALL" ? "Both" : opt.value === "EN" ? "English" : "বাংলা"}
-                  </button>
-                ))}
-              </div>
-            </div>
+        loadingCatalogue ? (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {[1, 2, 3, 4, 5, 6].map((n) => (
+              <Card key={n} className="space-y-4">
+                <Skeleton className="h-5 w-24" />
+                <Skeleton className="h-6 w-3/4" />
+                <Skeleton className="h-4 w-1/2" />
+                <Skeleton className="h-11 w-full rounded-xl" />
+              </Card>
+            ))}
           </div>
+        ) : blueprints.length === 0 ? (
+          <Card>
+            <EmptyState
+              icon={<LayersIcon className="h-7 w-7" />}
+              title="No blueprints available yet"
+              description="Try the Custom Practice Builder to generate a tailored mock test right away."
+              action={
+                <Button variant="primary" size="sm" onClick={() => setTab("custom")}>
+                  Open Custom Builder
+                </Button>
+              }
+            />
+          </Card>
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {blueprints.map((bp) => {
+              const tint = getBlueprintTint(bp);
+              return (
+                <Card
+                  key={bp._id}
+                  className={`flex flex-col justify-between border-t-4 ${tint.border} transition-shadow hover:shadow-md`}
+                >
+                  <div>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <Badge tone={tint.tone}>{bp.domain}</Badge>
+                      {bp.term && <Badge tone="warning">{bp.term}</Badge>}
+                    </div>
+                    <h2 className="mt-3 text-lg font-bold text-fg">{bp.title}</h2>
+                    <div className="mt-3 flex flex-wrap gap-3 text-xs font-medium text-fg-muted">
+                      <span className="inline-flex items-center gap-1.5">
+                        <ClockIcon className="h-4 w-4 text-fg-subtle" />
+                        {formatDuration(bp.durationSeconds)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <LayersIcon className="h-4 w-4 text-fg-subtle" />
+                        {bp.sections?.length || 0} sections
+                      </span>
+                      <span className="font-bold text-fg">{bp.totalMarks} Marks</span>
+                    </div>
+                  </div>
 
-          {domain === "ACADEMIC" ? (
-            <>
-              {/* Row 2: Target Exam + Subject + Chapter */}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <PopupSelect
-                  label="Target Exam (JEE Main / Adv / WBJEE / Boards)"
-                  value={examId}
-                  onChange={handleExamChange}
-                  options={examOptions}
-                  placeholder="All Exams"
-                  searchable
-                />
-
-                <PopupSelect
-                  label={examId ? "Subject (Optional)" : "Subject"}
-                  value={subjectId}
-                  onChange={(val) => {
-                    setSubjectId(val);
-                    setChapterId("");
+                  <Button
+                    type="button"
+                    variant="primary"
+                    className="mt-5 w-full"
+                    loading={busyId === bp._id}
+                    leftIcon={<PlayIcon className="h-4 w-4" />}
+                    onClick={() =>
+                      launchGeneratedTest({ blueprintId: bp._id, language }, bp._id)
+                    }
+                  >
+                    {busyId === bp._id
+                      ? "Generating..."
+                      : `Start (${language === "ALL" ? "EN+BN" : language})`}
+                  </Button>
+                </Card>
+              );
+            })}
+          </div>
+        )
+      ) : (
+        <form onSubmit={handleCustomSubmit} className="max-w-3xl space-y-5">
+          {/* Stepper Indicator */}
+          <nav aria-label="Custom practice steps" className="grid grid-cols-4 gap-2">
+            {STEPS.map((s) => {
+              const isActive = step === s.num;
+              const isDone = step > s.num;
+              return (
+                <button
+                  key={s.num}
+                  type="button"
+                  onClick={() => {
+                    if (s.num <= step) setStep(s.num);
                   }}
-                  options={subjectOptions}
-                  placeholder={examId ? "All Subjects" : "Choose Subject"}
-                  searchable
-                />
+                  className={`flex items-center justify-center gap-1.5 rounded-2xl border px-2 py-2.5 text-xs font-bold transition-colors ${
+                    isActive
+                      ? "border-primary bg-primary text-primary-fg shadow-xs"
+                      : isDone
+                      ? "border-success/40 bg-success-soft text-success cursor-pointer"
+                      : "border-border bg-surface text-fg-muted"
+                  }`}
+                >
+                  {isDone ? (
+                    <CheckCircleIcon className="h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <span className="font-mono">{s.num}.</span>
+                  )}
+                  <span className="truncate">{s.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-                <PopupSelect
-                  label="Chapter (Optional)"
-                  value={chapterId}
-                  onChange={setChapterId}
-                  options={chapterOptions}
-                  placeholder={subjectId ? "All Chapters" : "Select subject first"}
-                  disabled={!subjectId}
-                  searchable
-                />
-
+          <Card className="space-y-5">
+            {/* Step 1: Domain & Language */}
+            {step === 1 && (
+              <div className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-                    Number of Questions
-                  </label>
-                  <input
+                  <h2 className="text-base font-bold text-fg">1. Choose Domain &amp; Language</h2>
+                  <p className="text-xs text-fg-muted">
+                    Pick Academic for syllabus-mapped prep or Non-Academic for fun trivia.
+                  </p>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <PopupSelect
+                    label="Domain"
+                    value={domain}
+                    onChange={setDomain}
+                    options={DOMAIN_OPTIONS}
+                  />
+
+                  <Field label="Question Language">
+                    <Segmented
+                      options={LANGUAGE_OPTIONS}
+                      value={language}
+                      onChange={setLanguage}
+                      className="w-full"
+                    />
+                  </Field>
+                </div>
+              </div>
+            )}
+
+            {/* Step 2: Scope (Exam / Subject / Chapter or Category) */}
+            {step === 2 && (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-fg">
+                    2. {domain === "ACADEMIC" ? "Select Exam, Subject & Chapter" : "Pick Fun Quiz Category"}
+                  </h2>
+                  <p className="text-xs text-fg-muted">
+                    {domain === "ACADEMIC"
+                      ? "Choose at least a Target Exam or a Subject."
+                      : "Enter a category slug like pop-culture-fun, marvel-comics, or anime."}
+                  </p>
+                </div>
+
+                {domain === "ACADEMIC" ? (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <PopupSelect
+                      label="Target Exam"
+                      value={examId}
+                      onChange={handleExamChange}
+                      options={examOptions}
+                      placeholder="All Exams"
+                      searchable
+                    />
+
+                    <PopupSelect
+                      label={examId ? "Subject (Optional)" : "Subject"}
+                      value={subjectId}
+                      onChange={(val) => {
+                        setSubjectId(val);
+                        setChapterId("");
+                      }}
+                      options={subjectOptions}
+                      placeholder={examId ? "All Subjects" : "Choose Subject"}
+                      searchable
+                    />
+
+                    <div className="sm:col-span-2">
+                      <PopupSelect
+                        label="Chapter (Optional)"
+                        value={chapterId}
+                        onChange={setChapterId}
+                        options={chapterOptions}
+                        placeholder={subjectId ? "All Chapters" : "Select subject first"}
+                        disabled={!subjectId}
+                        searchable
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <Field label="Category Slug" htmlFor="fun-category-slug">
+                    <Input
+                      id="fun-category-slug"
+                      type="text"
+                      required
+                      value={categorySlug}
+                      onChange={(e) => setCategorySlug(e.target.value)}
+                      placeholder="pop-culture-fun, marvel-comics, anime"
+                    />
+                  </Field>
+                )}
+              </div>
+            )}
+
+            {/* Step 3: Format & Question Count */}
+            {step === 3 && (
+              <div className="space-y-5">
+                <div>
+                  <h2 className="text-base font-bold text-fg">3. Question Format &amp; Count</h2>
+                  <p className="text-xs text-fg-muted">
+                    Set how many questions you want and which question types to include.
+                  </p>
+                </div>
+
+                <Field label="Number of Questions" htmlFor="practice-q-count">
+                  <Input
+                    id="practice-q-count"
                     type="number"
                     min={1}
                     max={100}
                     value={questionCount}
                     onChange={(e) => setQuestionCount(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] font-semibold outline-none focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
                   />
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     {QUICK_COUNTS.map((n) => (
@@ -446,129 +595,175 @@ export default function PracticePage() {
                         key={n}
                         type="button"
                         onClick={() => setQuestionCount(n)}
-                        className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                        className={`min-h-8 rounded-lg px-2.5 py-1 text-xs font-bold transition-colors ${
                           Number(questionCount) === n
-                            ? "bg-blue-600 text-white"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                            ? "bg-primary text-primary-fg"
+                            : "bg-surface-2 text-fg-muted hover:text-fg"
                         }`}
                       >
                         {n} Qs
                       </button>
                     ))}
                   </div>
-                </div>
-              </div>
+                </Field>
 
-              {/* Row 3: Question Format / Types (Broad opt-in) */}
-              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+                {domain === "ACADEMIC" && (
+                  <>
+                    <div className="space-y-3 rounded-2xl border border-border bg-surface-2/60 p-4">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wide text-fg">
+                          Question Format &amp; Types
+                        </p>
+                        <p className="text-[11px] text-fg-muted">
+                          Broad / Written questions are OFF by default for fast objective practice.
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {FORMAT_PRESETS.map((preset) => (
+                          <button
+                            key={preset.key}
+                            type="button"
+                            onClick={() => setSelectedTypes(preset.types)}
+                            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                              activePresetKey === preset.key
+                                ? "border-brand bg-brand text-brand-fg"
+                                : "border-border bg-surface text-fg-muted hover:border-primary/40"
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {ALL_QUESTION_TYPE_CHIPS.map((chip) => {
+                          const active = selectedTypes.includes(chip.value);
+                          const isSubj =
+                            chip.value === "SHORT_ANSWER" || chip.value === "LONG_ANSWER";
+                          return (
+                            <button
+                              key={chip.value}
+                              type="button"
+                              onClick={() => toggleQuestionType(chip.value)}
+                              className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-colors ${
+                                active
+                                  ? isSubj
+                                    ? "border-warning bg-warning-soft text-warning"
+                                    : "border-primary bg-primary-soft text-primary"
+                                  : "border-border bg-surface text-fg-muted hover:bg-surface-2"
+                              }`}
+                            >
+                              {active ? "✓ " : "+ "}
+                              {chip.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <Checkbox
+                      checked={isPyq}
+                      onChange={setIsPyq}
+                      label="Previous Year Questions (PYQ) only"
+                    />
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Step 4: Review & Launch */}
+            {step === 4 && (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-base font-bold text-fg">4. Review &amp; Start Test</h2>
+                  <p className="text-xs text-fg-muted">
+                    Double-check your test configuration before starting the timer.
+                  </p>
+                </div>
+
+                <dl className="grid gap-3 rounded-2xl border border-border bg-surface-2/60 p-4 text-sm sm:grid-cols-2">
                   <div>
-                    <p className="text-xs font-bold uppercase tracking-wide text-[#0B1A4A]">
-                      Question Format &amp; Types
-                    </p>
-                    <p className="text-[11px] text-slate-500">
-                      Broad / Short Answer written questions are OFF by default for fast objective practice.
-                    </p>
+                    <dt className="text-xs font-semibold text-fg-muted">Domain</dt>
+                    <dd className="font-bold text-fg">
+                      {domain === "ACADEMIC" ? "Academic" : "Fun Quiz / Trivia"}
+                    </dd>
                   </div>
-                </div>
-
-                {/* Quick Presets */}
-                <div className="flex flex-wrap gap-1.5">
-                  {FORMAT_PRESETS.map((preset) => (
-                    <button
-                      key={preset.key}
-                      type="button"
-                      onClick={() => setSelectedTypes(preset.types)}
-                      className={`rounded-xl px-3 py-1.5 text-xs font-bold border transition-colors ${
-                        activePresetKey === preset.key
-                          ? "border-[#0B1A4A] bg-[#0B1A4A] text-white"
-                          : "border-slate-200 bg-white text-slate-700 hover:border-blue-300"
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Individual Type Chips */}
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {ALL_QUESTION_TYPE_CHIPS.map((chip) => {
-                    const active = selectedTypes.includes(chip.value);
-                    const isSubj =
-                      chip.value === "SHORT_ANSWER" || chip.value === "LONG_ANSWER";
-                    return (
-                      <button
-                        key={chip.value}
-                        type="button"
-                        onClick={() => toggleQuestionType(chip.value)}
-                        className={`rounded-lg px-2.5 py-1.5 text-[11px] font-bold border transition-colors ${
-                          active
-                            ? isSubj
-                              ? "border-amber-500 bg-amber-50 text-amber-900"
-                              : "border-blue-600 bg-blue-50 text-blue-800"
-                            : "border-slate-200 bg-white text-slate-500 hover:bg-slate-100"
-                        }`}
-                      >
-                        {active ? "✓ " : "+ "}
-                        {chip.label}
-                      </button>
-                    );
-                  })}
-                </div>
+                  <div>
+                    <dt className="text-xs font-semibold text-fg-muted">Language</dt>
+                    <dd className="font-bold text-fg">
+                      {language === "ALL" ? "Both (EN + BN)" : language === "BN" ? "বাংলা (BN)" : "English (EN)"}
+                    </dd>
+                  </div>
+                  {domain === "ACADEMIC" ? (
+                    <>
+                      <div>
+                        <dt className="text-xs font-semibold text-fg-muted">Target Exam</dt>
+                        <dd className="font-bold text-fg">{selectedExamName}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold text-fg-muted">Subject / Chapter</dt>
+                        <dd className="font-bold text-fg">
+                          {selectedSubjectName} • {selectedChapterName}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-semibold text-fg-muted">Question Types</dt>
+                        <dd className="font-bold text-fg">
+                          {selectedTypes.length} types{isPyq ? " • PYQ only" : ""}
+                        </dd>
+                      </div>
+                    </>
+                  ) : (
+                    <div>
+                      <dt className="text-xs font-semibold text-fg-muted">Category</dt>
+                      <dd className="font-bold text-fg">{categorySlug}</dd>
+                    </div>
+                  )}
+                  <div>
+                    <dt className="text-xs font-semibold text-fg-muted">Question Count</dt>
+                    <dd className="font-bold text-fg">{questionCount} Questions</dd>
+                  </div>
+                </dl>
               </div>
+            )}
 
-              <label className="inline-flex items-center gap-2.5 text-sm font-semibold text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={isPyq}
-                  onChange={(e) => setIsPyq(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-blue-600"
-                />
-                <span>Previous Year Questions (PYQ) only</span>
-              </label>
-            </>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-                  Category Slug
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={categorySlug}
-                  onChange={(e) => setCategorySlug(e.target.value)}
-                  placeholder="pop-culture-fun, marvel-comics, anime"
-                  className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] outline-none focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
-                />
-              </div>
+            {/* Step Navigation Footer */}
+            <div className="flex items-center justify-between gap-3 border-t border-border pt-4">
+              {step > 1 ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  leftIcon={<ChevronLeftIcon className="h-4 w-4" />}
+                  onClick={() => setStep((s) => Math.max(1, s - 1))}
+                >
+                  Back
+                </Button>
+              ) : (
+                <span />
+              )}
 
-              <div>
-                <label className="block text-xs font-bold uppercase tracking-wide text-slate-600 mb-1.5">
-                  Number of Questions
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={100}
-                  value={questionCount}
-                  onChange={(e) => setQuestionCount(e.target.value)}
-                  className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-[15px] font-semibold outline-none focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
-                />
-              </div>
+              {step < 4 ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  rightIcon={<ArrowRightIcon className="h-4 w-4" />}
+                  onClick={handleNextStep}
+                >
+                  Next
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={busyId === "custom"}
+                  leftIcon={<SparklesIcon className="h-4 w-4" />}
+                >
+                  {busyId === "custom" ? "Generating Test..." : "Generate & Start Test"}
+                </Button>
+              )}
             </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={busyId === "custom"}
-            className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-2xl bg-blue-600 px-6 py-3.5 text-sm font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-60 transition-colors"
-          >
-            <SparklesIcon className="w-4 h-4" />
-            <span>
-              {busyId === "custom" ? "Generating Practice Test..." : "Generate & Start Test"}
-            </span>
-          </button>
+          </Card>
         </form>
       )}
     </div>

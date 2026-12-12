@@ -13,6 +13,8 @@ const VARIANTS = {
     "border border-danger/35 bg-danger/10 text-danger hover:bg-danger/16 focus-visible:ring-danger/35",
   outline:
     "border border-line-strong bg-surface text-fg shadow-2xs hover:bg-surface-2 focus-visible:ring-primary/30",
+  secondary:
+    "border border-line-strong bg-surface text-fg shadow-2xs hover:bg-surface-2 focus-visible:ring-primary/30",
   soft:
     "border border-primary/25 bg-primary/10 text-primary hover:bg-primary/16 focus-visible:ring-primary/30",
   ghost:
@@ -34,6 +36,8 @@ export default function Button({
   variant = "primary",
   size = "md",
   icon: Icon = null,
+  leftIcon = null,
+  rightIcon = null,
   loading = false,
   loadingText = "",
   disabled = false,
@@ -62,7 +66,9 @@ export default function Button({
       ) : (
         <>
           {Icon && <Icon className={`${spinnerSize} shrink-0`} />}
+          {leftIcon && <span className="shrink-0">{leftIcon}</span>}
           <span>{children}</span>
+          {rightIcon && <span className="shrink-0">{rightIcon}</span>}
         </>
       )}
     </button>

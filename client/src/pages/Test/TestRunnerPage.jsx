@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { testApi } from "../../services/test.api.js";
 import { uploadApi } from "../../services/upload.api.js";
@@ -7,6 +6,13 @@ import { formatDuration, getErrorMessage } from "../../utils/format.js";
 import MathText from "../../components/common/MathText.jsx";
 import CameraCaptureModal from "../../components/common/CameraCaptureModal.jsx";
 import DiagramImage from "../../components/ui/DiagramImage.jsx";
+import {
+  Button,
+  Badge,
+  Sheet,
+  ConfirmDialog,
+  ThemeToggle,
+} from "../../components/ui/index.js";
 import qurixIcon from "../../assets/images/qurix-icon.png";
 import {
   buildResponsePayload,
@@ -29,6 +35,7 @@ import {
   CheckCircleIcon,
   TrashIcon,
   CloseIcon,
+  RefreshIcon,
 } from "../../components/ui/Icons.jsx";
 
 const NUMERIC_TYPES = new Set(["NUMERICAL", "INTEGER"]);
@@ -58,7 +65,14 @@ const hasAnswer = (resp, type) => {
   if (!resp) return false;
   if (NUMERIC_TYPES.has(type)) {
     const val = resp.numericalAnswer;
-    return val !== "" && val !== "-" && val !== "." && val !== "-." && val !== null && val !== undefined;
+    return (
+      val !== "" &&
+      val !== "-" &&
+      val !== "." &&
+      val !== "-." &&
+      val !== null &&
+      val !== undefined
+    );
   }
   if (SUBJECTIVE_TYPES.has(type)) {
     return Boolean(
@@ -69,6 +83,71 @@ const hasAnswer = (resp, type) => {
   }
   return Array.isArray(resp.selectedOptions) && resp.selectedOptions.length > 0;
 };
+
+function PaletteGrid({ questions, responses, activeIndex, stats, onSelect }) {
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-3 gap-2 text-center text-[11px] font-semibold">
+        <div className="rounded-xl bg-success-soft p-2.5 text-success">
+          <p className="text-base font-extrabold">{stats.answered}</p>
+          <p>Answered</p>
+        </div>
+        <div className="rounded-xl bg-warning-soft p-2.5 text-warning">
+          <p className="text-base font-extrabold">{stats.marked}</p>
+          <p>Review</p>
+        </div>
+        <div className="rounded-xl bg-surface-2 p-2.5 text-fg-muted">
+          <p className="text-base font-extrabold text-fg">{stats.unanswered}</p>
+          <p>Left</p>
+        </div>
+      </div>
+
+      {/* Legend */}
+      <div className="flex flex-wrap items-center gap-3 text-[11px] text-fg-muted">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-success" />
+          Answered
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full bg-warning" />
+          Marked
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-full border border-border-strong bg-surface-2" />
+          Unanswered
+        </span>
+      </div>
+
+      <div className="grid max-h-[50vh] grid-cols-5 gap-2 overflow-y-auto pr-0.5">
+        {questions.map((q, idx) => {
+          const r = responses[String(q.questionId)];
+          const ans = hasAnswer(r, q.type);
+          const rev = Boolean(r?.markedForReview);
+          const isCur = idx === activeIndex;
+
+          let cls = "bg-surface-2 text-fg-muted border-border";
+          if (rev) cls = "bg-warning-soft text-warning border-warning/50";
+          else if (ans) cls = "bg-success text-white border-success";
+
+          return (
+            <button
+              key={String(q.questionId)}
+              type="button"
+              onClick={() => onSelect(idx)}
+              aria-label={`Go to question ${idx + 1}${ans ? ", answered" : ""}${rev ? ", marked for review" : ""}`}
+              aria-current={isCur ? "step" : undefined}
+              className={`min-h-10 rounded-xl border text-xs font-bold transition-transform active:scale-95 ${cls} ${
+                isCur ? "ring-2 ring-primary ring-offset-2 ring-offset-surface" : ""
+              }`}
+            >
+              {idx + 1}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 export default function TestRunnerPage() {
   const { attemptId } = useParams();
@@ -141,8 +220,14 @@ export default function TestRunnerPage() {
   const [error, setError] = useState("");
   const [cameraOpen, setCameraOpen] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [exitConfirmOpen, setExitConfirmOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const canFullscreen =
+    typeof document !== "undefined" &&
+    typeof document.documentElement?.requestFullscreen === "function";
 
   const questionStartRef = useRef(Date.now());
   const submittedRef = useRef(false);
@@ -167,6 +252,8 @@ export default function TestRunnerPage() {
   const autoSubmitRetryRef = useRef(0);
   const autoSubmitTimerRef = useRef(null);
   const responsesRef = useRef(responses);
+  const swipeAreaRef = useRef(null);
+  const swipeStartRef = useRef(null);
 
   useEffect(() => {
     responsesRef.current = responses;
@@ -183,6 +270,26 @@ export default function TestRunnerPage() {
     }
     cameraOpenRef.current = cameraOpen;
   }, [cameraOpen]);
+
+  // Track fullscreen changes cleanly
+  useEffect(() => {
+    if (!canFullscreen) return undefined;
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, [canFullscreen]);
+
+  // Exit protection while test is active
+  useEffect(() => {
+    if (!attempt || !test) return undefined;
+    const onBeforeUnload = (e) => {
+      if (submittedRef.current) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [attempt, test]);
 
   // C1: Reload recovery via GET /api/v1/attempts/:id
   useEffect(() => {
@@ -225,13 +332,16 @@ export default function TestRunnerPage() {
         }
         setAttempt(data.attempt);
         setTest(data.test);
-        setRemainingSec(computeRemainingSec(data.attempt.expiresAt, serverOffsetRef.current));
+        setRemainingSec(
+          computeRemainingSec(data.attempt.expiresAt, serverOffsetRef.current)
+        );
 
         const p = data.attempt.proctoring || {};
-        setStrikes((p.tabSwitchCount || 0) + (p.fullscreenExitCount || 0) + (p.windowBlurCount || 0));
+        setStrikes(
+          (p.tabSwitchCount || 0) + (p.fullscreenExitCount || 0) + (p.windowBlurCount || 0)
+        );
         setDisqualified(Boolean(p.isDisqualifiedFromPoints));
 
-        // Merge server responses with any unsynced local outbox entries
         const merged = initResponseMap(data.attempt.responses || []);
         const localOutbox = outboxRef.current || {};
         for (const [qId, item] of Object.entries(localOutbox)) {
@@ -331,7 +441,6 @@ export default function TestRunnerPage() {
         serverOffsetRef.current = computeServerOffsetMs(res.data.serverNow);
       }
 
-      // Remove only entries whose seq has not been superseded while in flight
       for (const [qId, sentSeq] of snapshotSeqs.entries()) {
         if (outboxRef.current[qId]?.seq === sentSeq) {
           delete outboxRef.current[qId];
@@ -380,11 +489,14 @@ export default function TestRunnerPage() {
     };
   }, [flushOutbox]);
 
-  // C2 + C7: Enqueue response into outbox and accumulate timeSpentSec in local state
+  // C2 + C7: Enqueue response into outbox and accumulate timeSpentSec
   const persistResponse = useCallback(
     async (question, nextResp) => {
       if (!attemptId || !question || submittedRef.current) return;
-      const elapsed = Math.max(0, Math.round((Date.now() - questionStartRef.current) / 1000));
+      const elapsed = Math.max(
+        0,
+        Math.round((Date.now() - questionStartRef.current) / 1000)
+      );
       questionStartRef.current = Date.now();
 
       const totalSpent = (nextResp.timeSpentSec || 0) + elapsed;
@@ -392,7 +504,6 @@ export default function TestRunnerPage() {
       const nextSeq = seqRef.current + 1;
       seqRef.current = nextSeq;
 
-      // C7: persist accumulated timeSpentSec back to local state
       if (elapsed > 0) {
         setResponses((prev) => ({
           ...prev,
@@ -427,7 +538,6 @@ export default function TestRunnerPage() {
         }
         await flushOutbox().catch(() => {});
 
-        // C2 safety net: send all locally known responses with submit
         const safetyNetPayloads = questions
           .map((q) => {
             const r = responsesRef.current[String(q.questionId)];
@@ -454,7 +564,6 @@ export default function TestRunnerPage() {
         setSubmitting(false);
         setError(getErrorMessage(err, "Could not submit attempt — retrying shortly"));
         if (isAutoSubmit) {
-          // C4: Backoff auto-submit retry (2s, 5s, 10s) instead of 1s hammering
           const delay =
             AUTO_SUBMIT_BACKOFF_MS[
               Math.min(autoSubmitRetryRef.current, AUTO_SUBMIT_BACKOFF_MS.length - 1)
@@ -467,7 +576,15 @@ export default function TestRunnerPage() {
         }
       }
     },
-    [attemptId, currentQuestion, currentResp, flushOutbox, navigate, persistResponse, questions]
+    [
+      attemptId,
+      currentQuestion,
+      currentResp,
+      flushOutbox,
+      navigate,
+      persistResponse,
+      questions,
+    ]
   );
 
   // C4: Server-offset countdown timer + single auto-submit trigger
@@ -487,7 +604,7 @@ export default function TestRunnerPage() {
     return () => clearInterval(id);
   }, [attempt?.expiresAt, handleSubmit]);
 
-  // C5: Mobile-aware proctoring — suppressed during camera + 2s grace, never re-registered on strikes
+  // C5: Mobile-aware proctoring — suppressed during camera + 2s grace
   useEffect(() => {
     if (!attemptId || !test) return undefined;
 
@@ -520,7 +637,6 @@ export default function TestRunnerPage() {
       if (document.hidden) triggerProctoring("TAB_SWITCH", "Tab switch");
     };
     const onBlur = () => {
-      // Ignore blur caused by inputs/file pickers or camera modal
       const activeTag = document.activeElement?.tagName;
       if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
       if (!document.hidden) triggerProctoring("WINDOW_BLUR", "Window focus lost");
@@ -535,14 +651,65 @@ export default function TestRunnerPage() {
     };
   }, [attemptId, test]);
 
-  const goToQuestion = (nextIdx) => {
-    if (nextIdx < 0 || nextIdx >= questions.length) return;
-    if (currentQuestion) {
-      persistResponse(currentQuestion, currentResp);
+  const goToQuestion = useCallback(
+    (nextIdx) => {
+      if (nextIdx < 0 || nextIdx >= questions.length) return;
+      if (currentQuestion) {
+        persistResponse(currentQuestion, currentResp);
+      }
+      questionStartRef.current = Date.now();
+      setActiveIndex(nextIdx);
+      setPaletteOpen(false);
+    },
+    [currentQuestion, currentResp, persistResponse, questions.length]
+  );
+
+  // Passive, thresholded swipe left/right between questions on touch devices
+  useEffect(() => {
+    const el = swipeAreaRef.current;
+    if (!el) return undefined;
+
+    const onTouchStart = (e) => {
+      if (e.touches.length !== 1) return;
+      const tag = e.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      swipeStartRef.current = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+        time: Date.now(),
+      };
+    };
+
+    const onTouchEnd = (e) => {
+      if (!swipeStartRef.current || e.changedTouches.length !== 1) return;
+      const start = swipeStartRef.current;
+      swipeStartRef.current = null;
+      const dx = e.changedTouches[0].clientX - start.x;
+      const dy = e.changedTouches[0].clientY - start.y;
+      const dt = Date.now() - start.time;
+      if (dt > 700 || Math.abs(dy) > 48 || Math.abs(dx) < 64) return;
+      if (dx < 0 && activeIndex < questions.length - 1) {
+        goToQuestion(activeIndex + 1);
+      } else if (dx > 0 && activeIndex > 0) {
+        goToQuestion(activeIndex - 1);
+      }
+    };
+
+    el.addEventListener("touchstart", onTouchStart, { passive: true });
+    el.addEventListener("touchend", onTouchEnd, { passive: true });
+    return () => {
+      el.removeEventListener("touchstart", onTouchStart);
+      el.removeEventListener("touchend", onTouchEnd);
+    };
+  }, [activeIndex, goToQuestion, questions.length]);
+
+  const toggleFullscreen = () => {
+    if (!canFullscreen) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else {
+      document.documentElement.requestFullscreen().catch(() => {});
     }
-    questionStartRef.current = Date.now();
-    setActiveIndex(nextIdx);
-    setPaletteOpen(false);
   };
 
   const updateCurrentResp = (patch, immediateSave = false) => {
@@ -596,7 +763,7 @@ export default function TestRunnerPage() {
     updateCurrentResp({ numericalAnswer: next }, false);
   };
 
-  // C6: Capture targetQuestion and targetQId at invocation time so navigating away never attaches photo to wrong question
+  // C6: Capture targetQuestion and targetQId at invocation time
   const handleCameraCapture = async (dataUrl) => {
     if (!currentQuestion) return;
     const targetQuestion = currentQuestion;
@@ -673,11 +840,13 @@ export default function TestRunnerPage() {
 
   if (bootstrapping) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
-          <h1 className="mt-4 text-base font-bold text-[#0B1A4A]">Restoring Your Test Session...</h1>
-          <p className="mt-1 text-xs text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-bg p-4">
+        <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 text-center shadow-sm">
+          <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-primary border-t-transparent" />
+          <h1 className="mt-4 text-base font-bold text-fg">
+            Restoring Your Test Session...
+          </h1>
+          <p className="mt-1 text-xs text-fg-muted">
             Syncing saved answers and server timer.
           </p>
         </div>
@@ -687,21 +856,22 @@ export default function TestRunnerPage() {
 
   if (!attempt || !test || questions.length === 0) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F8FAFC] p-4">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-          <AlertTriangleIcon className="mx-auto h-10 w-10 text-amber-500" />
-          <h1 className="mt-3 text-lg font-bold text-[#0B1A4A]">Test Session Unavailable</h1>
-          <p className="mt-1 text-sm text-slate-600">
+      <div className="flex min-h-screen items-center justify-center bg-bg p-4">
+        <div className="w-full max-w-md rounded-2xl border border-border bg-surface p-6 text-center shadow-sm">
+          <AlertTriangleIcon className="mx-auto h-10 w-10 text-warning" />
+          <h1 className="mt-3 text-lg font-bold text-fg">Test Session Unavailable</h1>
+          <p className="mt-1 text-sm text-fg-muted">
             {bootstrapError ||
               "Start or resume a test from the Practice hub so your live questions and timer load properly."}
           </p>
-          <button
+          <Button
             type="button"
+            variant="primary"
+            className="mt-5"
             onClick={() => navigate("/practice")}
-            className="mt-5 inline-flex items-center justify-center rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
           >
             Back to Practice
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -709,41 +879,53 @@ export default function TestRunnerPage() {
 
   const isTimerLow = remainingSec <= 300;
   const isIntegerQ = currentQuestion?.type === "INTEGER";
-  const numCfg = currentQuestion?.numericConfig || { allowDecimal: false, allowNegative: true };
+  const numCfg = currentQuestion?.numericConfig || {
+    allowDecimal: false,
+    allowNegative: true,
+  };
   const allowDec = !isIntegerQ && Boolean(numCfg.allowDecimal);
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F8FAFC]">
-      {/* Sticky CBT Header — Clean 2-row on mobile, 1-row on desktop (zero overlap) */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0B1A4A] text-white shadow-sm">
+    <div className="flex min-h-screen flex-col bg-bg text-fg">
+      {/* Sticky CBT Header */}
+      <header className="safe-top sticky top-0 z-30 border-b border-white/10 bg-brand text-brand-fg shadow-sm">
         <div className="mx-auto max-w-7xl px-3.5 py-2.5 sm:px-4">
-          {/* Top Row: Brand + Title + Submit */}
           <div className="flex items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <div className="flex min-w-0 flex-1 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setExitConfirmOpen(true)}
+                aria-label="Leave test"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+              >
+                <ChevronLeftIcon className="h-4 w-4" />
+              </button>
               <img
                 src={qurixIcon}
                 alt="Qurix"
-                className="h-8 w-8 rounded-lg bg-white p-0.5 shrink-0"
+                width={32}
+                height={32}
+                className="h-8 w-8 shrink-0 rounded-lg bg-white p-0.5"
               />
               <div className="min-w-0 flex-1">
                 <h1 className="truncate text-sm font-extrabold tracking-tight sm:text-base">
                   {test.title}
                 </h1>
-                <p className="hidden md:block text-[11px] font-medium text-sky-200 whitespace-nowrap">
+                <p className="hidden whitespace-nowrap text-[11px] font-medium text-white/75 md:block">
                   {test.language || "EN"} • {questions.length} Qs • {test.totalMarks} Marks
                 </p>
               </div>
             </div>
 
-            {/* Desktop inline status pills */}
-            <div className="hidden md:flex items-center gap-2.5 shrink-0">
+            {/* Desktop status pills */}
+            <div className="hidden shrink-0 items-center gap-2 md:flex">
               <div
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold ${
                   disqualified
-                    ? "bg-red-500/20 text-red-200 border border-red-400/40"
+                    ? "border border-red-400/40 bg-red-500/20 text-red-200"
                     : strikes > 0
-                      ? "bg-amber-500/20 text-amber-200 border border-amber-400/40"
-                      : "bg-white/10 text-sky-100"
+                      ? "border border-amber-400/40 bg-amber-500/20 text-amber-200"
+                      : "bg-white/10 text-white/90"
                 }`}
                 title="3-Strike Proctoring Status"
               >
@@ -752,40 +934,52 @@ export default function TestRunnerPage() {
               </div>
 
               <div
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-mono text-sm font-extrabold whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 font-mono text-sm font-extrabold ${
                   isTimerLow
-                    ? "bg-red-600 text-white animate-timer-warn"
-                    : "bg-blue-600 text-white"
+                    ? "animate-timer-warn bg-red-600 text-white"
+                    : "bg-primary text-primary-fg"
                 }`}
               >
                 <ClockIcon className="h-4 w-4 shrink-0" />
                 <span>{formatDuration(remainingSec)}</span>
               </div>
+
+              {canFullscreen && (
+                <button
+                  type="button"
+                  onClick={toggleFullscreen}
+                  className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/20"
+                >
+                  {isFullscreen ? "Exit FS" : "Fullscreen"}
+                </button>
+              )}
+
+              <ThemeToggle className="!border-white/15 !bg-white/10 !text-white hover:!bg-white/20" />
             </div>
 
             <button
               type="button"
               onClick={() => setConfirmOpen(true)}
-              className="shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-[#0B1A4A] shadow-xs hover:bg-amber-300 sm:text-sm"
+              className="min-h-10 shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow-xs hover:bg-amber-300 sm:text-sm"
             >
               Submit
             </button>
           </div>
 
-          {/* Mobile Status Strip (clean, zero wrapping) */}
+          {/* Mobile Status Strip */}
           <div className="mt-2 flex items-center justify-between gap-2 border-t border-white/10 pt-2 md:hidden">
-            <span className="text-[11px] font-semibold text-sky-200 whitespace-nowrap">
+            <span className="whitespace-nowrap text-[11px] font-semibold text-white/80">
               {test.language || "EN"} • {questions.length} Qs • {test.totalMarks} Marks
             </span>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex shrink-0 items-center gap-1.5">
               <div
-                className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold whitespace-nowrap ${
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-bold ${
                   disqualified
-                    ? "bg-red-500/25 text-red-200 border border-red-400/40"
+                    ? "border border-red-400/40 bg-red-500/25 text-red-200"
                     : strikes > 0
-                      ? "bg-amber-500/25 text-amber-200 border border-amber-400/40"
-                      : "bg-white/10 text-sky-100"
+                      ? "border border-amber-400/40 bg-amber-500/25 text-amber-200"
+                      : "bg-white/10 text-white/90"
                 }`}
               >
                 <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />
@@ -793,10 +987,10 @@ export default function TestRunnerPage() {
               </div>
 
               <div
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-mono text-xs font-extrabold whitespace-nowrap ${
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 font-mono text-xs font-extrabold ${
                   isTimerLow
-                    ? "bg-red-600 text-white animate-timer-warn"
-                    : "bg-blue-600 text-white"
+                    ? "animate-timer-warn bg-red-600 text-white"
+                    : "bg-primary text-primary-fg"
                 }`}
               >
                 <ClockIcon className="h-3.5 w-3.5 shrink-0" />
@@ -808,7 +1002,7 @@ export default function TestRunnerPage() {
 
         {/* Section Tabs */}
         {sections.length > 1 && (
-          <div className="border-t border-white/10 bg-[#081338]">
+          <div className="border-t border-white/10 bg-black/20">
             <div className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto px-3.5 py-1.5 sm:px-4">
               {sections.map((sec) => {
                 const isActive = currentQuestion?.sectionKey === sec.key;
@@ -821,8 +1015,8 @@ export default function TestRunnerPage() {
                     onClick={() => goToQuestion(firstIdx)}
                     className={`whitespace-nowrap rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
                       isActive
-                        ? "bg-white text-[#0B1A4A]"
-                        : "bg-white/10 text-slate-200 hover:bg-white/20"
+                        ? "bg-white text-slate-950"
+                        : "bg-white/10 text-white/80 hover:bg-white/20"
                     }`}
                   >
                     {sec.title || sec.key}
@@ -834,13 +1028,14 @@ export default function TestRunnerPage() {
         )}
       </header>
 
-      {/* Proctoring or Error Alert */}
+      {/* Proctoring Alert */}
       {proctoringBanner && (
         <div
-          className={`border-b px-4 py-2 text-xs font-semibold flex items-center justify-between gap-2 ${
+          role="alert"
+          className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-xs font-semibold ${
             disqualified
-              ? "bg-red-50 border-red-200 text-red-800"
-              : "bg-amber-50 border-amber-200 text-amber-800"
+              ? "border-danger/30 bg-danger-soft text-danger"
+              : "border-warning/30 bg-warning-soft text-warning"
           }`}
         >
           <div className="flex items-center gap-2">
@@ -850,7 +1045,8 @@ export default function TestRunnerPage() {
           <button
             type="button"
             onClick={() => setProctoringBanner("")}
-            className="rounded p-0.5 hover:bg-black/5"
+            aria-label="Dismiss warning"
+            className="rounded p-1 hover:bg-black/10"
           >
             <CloseIcon className="h-4 w-4" />
           </button>
@@ -858,32 +1054,58 @@ export default function TestRunnerPage() {
       )}
 
       {error && (
-        <div className="border-b border-red-200 bg-red-50 px-4 py-2 text-xs font-medium text-red-700">
-          {error}
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-danger/30 bg-danger-soft px-4 py-2 text-xs font-medium text-danger"
+        >
+          <span>{error}</span>
+          {unsyncedCount > 0 && (
+            <button
+              type="button"
+              onClick={() => flushOutbox()}
+              className="inline-flex items-center gap-1 rounded-lg bg-danger px-2.5 py-1 text-[11px] font-bold text-white"
+            >
+              <RefreshIcon className="h-3.5 w-3.5" />
+              Retry Sync ({unsyncedCount})
+            </button>
+          )}
         </div>
       )}
 
       {/* Main CBT Workspace */}
       <div className="mx-auto grid w-full max-w-7xl flex-1 grid-cols-1 gap-4 p-3.5 sm:p-5 lg:grid-cols-12">
-        {/* Left/Center Question Canvas */}
-        <main className="flex flex-col gap-4 lg:col-span-8 xl:col-span-9">
+        {/* Question Canvas (Swipeable on touch) */}
+        <main
+          ref={swipeAreaRef}
+          className="flex flex-col gap-4 lg:col-span-8 xl:col-span-9"
+        >
           {currentPassage && (
-            <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-4 sm:p-5">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-sky-800">
-                Comprehension Passage {currentPassage.title ? `— ${currentPassage.title}` : ""}
+            <div className="rounded-2xl border border-info/30 bg-info-soft/60 p-4 sm:p-5">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-info">
+                Comprehension Passage{" "}
+                {currentPassage.title ? `— ${currentPassage.title}` : ""}
               </p>
-              <div className="mt-2 text-sm leading-relaxed text-slate-800">
-                <MathText text={currentPassage.contentSnapshot?.text || currentPassage.content?.text || ""} />
+              <div className="mt-2 text-sm leading-relaxed text-fg">
+                <MathText
+                  text={
+                    currentPassage.contentSnapshot?.text ||
+                    currentPassage.content?.text ||
+                    ""
+                  }
+                />
               </div>
-              {(currentPassage.contentSnapshot?.assets || currentPassage.content?.assets)?.length > 0 && (
+              {(currentPassage.contentSnapshot?.assets || currentPassage.content?.assets)
+                ?.length > 0 && (
                 <div className="mt-3 space-y-3">
-                  {(currentPassage.contentSnapshot?.assets || currentPassage.content?.assets).map((asset, i) => (
+                  {(
+                    currentPassage.contentSnapshot?.assets ||
+                    currentPassage.content?.assets
+                  ).map((asset, i) => (
                     <DiagramImage
                       key={asset.publicId || i}
                       src={asset.secureUrl || asset.url}
                       alt={asset.altText || asset.alt || "Passage diagram"}
                       variant="full"
-                      className="border-sky-200/90"
                     />
                   ))}
                 </div>
@@ -891,51 +1113,59 @@ export default function TestRunnerPage() {
             </div>
           )}
 
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:p-6">
-            {/* Question Meta Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3.5">
+          <div
+            key={currentQId}
+            className="animate-fade-up rounded-2xl border border-border bg-surface p-4 shadow-xs sm:p-6"
+          >
+            {/* Question Meta Bar + Outbox Sync Pill */}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <span className="rounded-lg bg-[#0B1A4A] px-2.5 py-1 text-xs font-extrabold text-white">
+                <span className="rounded-lg bg-brand px-2.5 py-1 text-xs font-extrabold text-brand-fg">
                   Q {activeIndex + 1} / {questions.length}
                 </span>
-                <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-slate-700">
-                  {currentQuestion.type.replace(/_/g, " ")}
-                </span>
-                <span className="rounded-lg bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 text-xs font-bold text-emerald-700">
+                <Badge tone="neutral">{currentQuestion.type.replace(/_/g, " ")}</Badge>
+                <Badge tone="success">
                   +{currentQuestion.marksSnapshot?.positive ?? 4}
                   {currentQuestion.marksSnapshot?.negative
                     ? ` / -${currentQuestion.marksSnapshot.negative}`
                     : " / 0"}
-                </span>
+                </Badge>
               </div>
 
               <div className="flex items-center gap-2">
-                {saveState !== "idle" && (
-                  <span
-                    className={`text-[11px] font-semibold ${
-                      saveState === "error"
-                        ? "text-red-500"
-                        : saveState === "saving"
-                          ? "text-blue-600"
-                          : "text-emerald-600"
-                    }`}
-                  >
-                    {saveState === "saving"
-                      ? "Saving..."
-                      : saveState === "saved"
-                        ? "✓ Saved"
-                        : "Sync error"}
-                  </span>
-                )}
+                {/* Outbox sync indicator (C2) */}
+                <span aria-live="polite" className="inline-flex items-center">
+                  {saveState === "saving" && (
+                    <Badge tone="info">Syncing...</Badge>
+                  )}
+                  {saveState === "saved" && unsyncedCount === 0 && (
+                    <Badge tone="success">✓ Saved</Badge>
+                  )}
+                  {(saveState === "error" || saveState === "unsynced" || unsyncedCount > 0) &&
+                    saveState !== "saving" && (
+                      <button
+                        type="button"
+                        onClick={() => flushOutbox()}
+                        className="inline-flex items-center gap-1 rounded-full border border-warning/40 bg-warning-soft px-2.5 py-0.5 text-[11px] font-bold text-warning"
+                      >
+                        <RefreshIcon className="h-3 w-3" />
+                        {unsyncedCount} queued
+                      </button>
+                    )}
+                </span>
+
                 <button
                   type="button"
                   onClick={() =>
-                    updateCurrentResp({ markedForReview: !currentResp.markedForReview }, true)
+                    updateCurrentResp(
+                      { markedForReview: !currentResp.markedForReview },
+                      true
+                    )
                   }
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                  className={`inline-flex min-h-9 items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
                     currentResp.markedForReview
-                      ? "border-amber-400 bg-amber-50 text-amber-800"
-                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      ? "border-warning bg-warning-soft text-warning"
+                      : "border-border bg-surface text-fg-muted hover:bg-surface-2"
                   }`}
                 >
                   <FlagIcon className="h-3.5 w-3.5" />
@@ -944,12 +1174,12 @@ export default function TestRunnerPage() {
               </div>
             </div>
 
-            {/* Question Stem — Crisp, Bold, High-Contrast Typography */}
+            {/* Question Stem */}
             <div className="mt-4">
-              <p className="mb-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+              <p className="mb-1.5 text-[11px] font-extrabold uppercase tracking-wider text-fg-subtle">
                 Question
               </p>
-              <div className="text-[16px] sm:text-[17px] font-semibold leading-relaxed text-slate-950">
+              <div className="text-[16px] font-semibold leading-relaxed text-fg sm:text-[17px]">
                 <MathText text={currentQuestion.contentSnapshot?.text || ""} />
               </div>
             </div>
@@ -968,19 +1198,19 @@ export default function TestRunnerPage() {
             )}
 
             {/* Answer Input Area */}
-            <div className="mt-6 border-t border-slate-100 pt-5">
+            <div className="mt-6 border-t border-border pt-5">
               {NUMERIC_TYPES.has(currentQuestion.type) ? (
-                <div className="max-w-md rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+                <div className="max-w-md space-y-3 rounded-2xl border border-border bg-surface-2 p-4">
                   <div className="flex items-center justify-between gap-2">
                     <label
                       htmlFor="numeric-answer-input"
-                      className="block text-xs font-extrabold uppercase tracking-wide text-[#0B1A4A]"
+                      className="block text-xs font-extrabold uppercase tracking-wide text-fg"
                     >
                       {isIntegerQ ? "Enter Integer Answer" : "Enter Numerical Answer"}
                     </label>
-                    <span className="rounded-md bg-white px-2 py-0.5 text-[11px] font-bold text-slate-500 border border-slate-200">
+                    <Badge tone="neutral">
                       {allowDec ? "Decimal OK" : "Integer Only"}
-                    </span>
+                    </Badge>
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -988,7 +1218,7 @@ export default function TestRunnerPage() {
                       type="button"
                       onClick={toggleNumericSign}
                       title="Toggle positive/negative sign"
-                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white font-mono text-base font-extrabold text-slate-700 hover:bg-slate-100 active:scale-95 transition-transform"
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-border-strong bg-surface font-mono text-base font-extrabold text-fg hover:bg-surface-3 active:scale-95 transition-transform"
                     >
                       ±
                     </button>
@@ -1001,11 +1231,11 @@ export default function TestRunnerPage() {
                       onChange={(e) => handleNumericChange(e.target.value)}
                       onBlur={() => persistResponse(currentQuestion, currentResp)}
                       placeholder={allowDec ? "e.g. 13.6" : "Type integer (e.g. 42)"}
-                      className="h-12 w-full rounded-xl border-2 border-slate-300 bg-white px-4 font-mono text-lg font-extrabold text-slate-950 focus:border-blue-600 focus:outline-none focus:ring-3 focus:ring-blue-600/15"
+                      className="h-12 w-full rounded-xl border-2 border-border-strong bg-surface px-4 font-mono text-lg font-extrabold text-fg focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/20"
                     />
                   </div>
 
-                  <p className="text-xs font-medium text-slate-500">
+                  <p className="text-xs font-medium text-fg-muted">
                     {isIntegerQ
                       ? "Enter a whole number (use ± for negative values)."
                       : allowDec
@@ -1016,37 +1246,40 @@ export default function TestRunnerPage() {
               ) : SUBJECTIVE_TYPES.has(currentQuestion.type) ? (
                 <div className="space-y-4">
                   <div>
-                    <label className="block text-xs font-extrabold uppercase tracking-wide text-slate-600">
+                    <label className="block text-xs font-extrabold uppercase tracking-wide text-fg-muted">
                       Written Answer (Optional if uploading live sheet)
                     </label>
                     <textarea
                       rows={5}
                       value={currentResp.textAnswer || ""}
-                      onChange={(e) => updateCurrentResp({ textAnswer: e.target.value }, false)}
+                      onChange={(e) =>
+                        updateCurrentResp({ textAnswer: e.target.value }, false)
+                      }
                       onBlur={() => persistResponse(currentQuestion, currentResp)}
                       placeholder="Write your step-by-step board answer here..."
-                      className="mt-1.5 w-full rounded-xl border border-slate-300 p-3.5 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/20"
+                      className="mt-1.5 w-full rounded-xl border border-border-strong bg-surface p-3.5 text-sm text-fg focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
                     />
                   </div>
 
-                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="rounded-xl border border-border bg-surface-2 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <p className="text-sm font-bold text-[#0B1A4A]">
+                        <p className="text-sm font-bold text-fg">
                           Live Answer Sheet Photo
                         </p>
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-fg-muted">
                           Only live camera capture is allowed (gallery upload disabled for fairness).
                         </p>
                       </div>
-                      <button
+                      <Button
                         type="button"
+                        variant="primary"
+                        size="sm"
+                        leftIcon={<CameraIcon className="h-4 w-4" />}
                         onClick={() => setCameraOpen(true)}
-                        className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700"
                       >
-                        <CameraIcon className="h-4 w-4" />
-                        <span>Open Live Camera</span>
-                      </button>
+                        Open Live Camera
+                      </Button>
                     </div>
 
                     {currentResp.localSnapshots?.length > 0 && (
@@ -1054,7 +1287,7 @@ export default function TestRunnerPage() {
                         {currentResp.localSnapshots.map((src, idx) => (
                           <div
                             key={idx}
-                            className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white"
+                            className="group relative overflow-hidden rounded-xl border border-border bg-surface"
                           >
                             <img
                               src={src}
@@ -1064,7 +1297,8 @@ export default function TestRunnerPage() {
                             <button
                               type="button"
                               onClick={() => removeSnapshot(idx)}
-                              className="absolute right-1.5 top-1.5 rounded-lg bg-slate-900/75 p-1 text-white hover:bg-red-600"
+                              aria-label={`Remove sheet ${idx + 1}`}
+                              className="absolute right-1.5 top-1.5 rounded-lg bg-slate-900/75 p-1.5 text-white hover:bg-danger"
                             >
                               <TrashIcon className="h-3.5 w-3.5" />
                             </button>
@@ -1076,7 +1310,7 @@ export default function TestRunnerPage() {
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-fg-subtle">
                     {currentQuestion.type === "MULTIPLE_CORRECT"
                       ? "Select one or more options"
                       : "Select the correct option"}
@@ -1088,6 +1322,7 @@ export default function TestRunnerPage() {
                         key={opt.key}
                         role="button"
                         tabIndex={0}
+                        aria-pressed={selected}
                         onClick={() => handleOptionClick(opt.key)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {
@@ -1095,22 +1330,22 @@ export default function TestRunnerPage() {
                             handleOptionClick(opt.key);
                           }
                         }}
-                        className={`flex w-full cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 text-left transition-all ${
+                        className={`flex min-h-13 w-full cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 text-left transition-colors ${
                           selected
-                            ? "border-blue-600 bg-blue-50/70 shadow-2xs"
-                            : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                            ? "border-primary bg-primary-soft/70 shadow-2xs"
+                            : "border-border bg-surface hover:border-border-strong hover:bg-surface-2"
                         }`}
                       >
                         <span
                           className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold ${
                             selected
-                              ? "bg-blue-600 text-white"
-                              : "bg-slate-100 text-[#0B1A4A]"
+                              ? "bg-primary text-primary-fg"
+                              : "bg-surface-2 text-fg"
                           }`}
                         >
                           {opt.key}
                         </span>
-                        <div className="flex-1 min-w-0 space-y-2 text-[15px] font-medium leading-relaxed text-slate-900">
+                        <div className="min-w-0 flex-1 space-y-2 text-[15px] font-medium leading-relaxed text-fg">
                           {opt.content?.text && <MathText text={opt.content.text} />}
                           {opt.content?.assets?.length > 0 && (
                             <div className="space-y-2">
@@ -1132,124 +1367,99 @@ export default function TestRunnerPage() {
               )}
             </div>
 
-            {/* Bottom Navigation Controls — Crisp 2-row on mobile, 1-row on desktop */}
-            <div className="mt-6 flex flex-col gap-2.5 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between">
+            {/* Bottom Navigation Controls */}
+            <div className="mt-6 flex flex-col gap-2.5 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="grid grid-cols-3 gap-2 sm:flex sm:items-center">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="sm"
                   disabled={activeIndex === 0}
                   onClick={() => goToQuestion(activeIndex - 1)}
-                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 sm:px-3.5 sm:text-sm"
+                  leftIcon={<ChevronLeftIcon className="h-4 w-4" />}
                 >
-                  <ChevronLeftIcon className="h-4 w-4 shrink-0" />
-                  <span>Prev</span>
-                </button>
-                <button
+                  Prev
+                </Button>
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
                   onClick={() =>
                     updateCurrentResp(
                       { selectedOptions: [], numericalAnswer: "", textAnswer: "" },
                       true
                     )
                   }
-                  className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 sm:text-sm"
                 >
                   Clear
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
-                  onClick={() => setPaletteOpen((v) => !v)}
-                  className="rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-2.5 text-xs font-bold text-[#0B1A4A] lg:hidden whitespace-nowrap"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => setPaletteOpen(true)}
+                  className="lg:hidden"
                 >
                   Palette ({stats.answered}/{questions.length})
-                </button>
+                </Button>
               </div>
 
               <div className="flex items-center gap-2">
                 {activeIndex < questions.length - 1 ? (
-                  <button
+                  <Button
                     type="button"
+                    variant="primary"
+                    className="w-full sm:w-auto"
+                    rightIcon={<ChevronRightIcon className="h-4 w-4" />}
                     onClick={() => goToQuestion(activeIndex + 1)}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-blue-700"
                   >
-                    <span>Save &amp; Next</span>
-                    <ChevronRightIcon className="h-4 w-4" />
-                  </button>
+                    Save &amp; Next
+                  </Button>
                 ) : (
-                  <button
+                  <Button
                     type="button"
+                    variant="primary"
+                    className="w-full !bg-success !text-white hover:!opacity-95 sm:w-auto"
+                    leftIcon={<CheckCircleIcon className="h-4 w-4" />}
                     onClick={() => setConfirmOpen(true)}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-emerald-700"
                   >
-                    <CheckCircleIcon className="h-4 w-4" />
-                    <span>Finish &amp; Submit</span>
-                  </button>
+                    Finish &amp; Submit
+                  </Button>
                 )}
               </div>
             </div>
           </div>
         </main>
 
-        {/* Right Question Palette */}
-        <aside
-          className={`${
-            paletteOpen ? "block" : "hidden"
-          } lg:block lg:col-span-4 xl:col-span-3`}
-        >
-          <div className="sticky top-28 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#0B1A4A]">Question Palette</h2>
-              <button
-                type="button"
-                onClick={() => setPaletteOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 lg:hidden"
-              >
-                <CloseIcon className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="mt-3 grid grid-cols-3 gap-2 text-center text-[11px] font-semibold">
-              <div className="rounded-lg bg-emerald-50 p-2 text-emerald-800">
-                <p className="text-base font-extrabold">{stats.answered}</p>
-                <p>Answered</p>
-              </div>
-              <div className="rounded-lg bg-amber-50 p-2 text-amber-800">
-                <p className="text-base font-extrabold">{stats.marked}</p>
-                <p>Review</p>
-              </div>
-              <div className="rounded-lg bg-slate-100 p-2 text-slate-700">
-                <p className="text-base font-extrabold">{stats.unanswered}</p>
-                <p>Left</p>
-              </div>
-            </div>
-
-            <div className="mt-4 grid grid-cols-5 gap-2 max-h-[50vh] overflow-y-auto pr-0.5">
-              {questions.map((q, idx) => {
-                const r = responses[String(q.questionId)];
-                const ans = hasAnswer(r, q.type);
-                const rev = Boolean(r?.markedForReview);
-                const isCur = idx === activeIndex;
-
-                let cls = "bg-slate-100 text-slate-700 border-slate-200";
-                if (rev) cls = "bg-amber-100 text-amber-900 border-amber-300";
-                else if (ans) cls = "bg-emerald-600 text-white border-emerald-600";
-
-                return (
-                  <button
-                    key={String(q.questionId)}
-                    type="button"
-                    onClick={() => goToQuestion(idx)}
-                    className={`h-9 rounded-lg border text-xs font-bold transition-transform ${cls} ${
-                      isCur ? "ring-2 ring-[#0B1A4A] ring-offset-1" : ""
-                    }`}
-                  >
-                    {idx + 1}
-                  </button>
-                );
-              })}
-            </div>
+        {/* Desktop Sticky Palette */}
+        <aside className="hidden lg:col-span-4 lg:block xl:col-span-3">
+          <div className="sticky top-28 rounded-2xl border border-border bg-surface p-4 shadow-xs">
+            <h2 className="mb-3 text-sm font-extrabold text-fg">Question Palette</h2>
+            <PaletteGrid
+              questions={questions}
+              responses={responses}
+              activeIndex={activeIndex}
+              stats={stats}
+              onSelect={goToQuestion}
+            />
           </div>
         </aside>
       </div>
+
+      {/* Mobile Palette Bottom Sheet */}
+      <Sheet
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        title={`Question Palette (${stats.answered}/${questions.length})`}
+      >
+        <PaletteGrid
+          questions={questions}
+          responses={responses}
+          activeIndex={activeIndex}
+          stats={stats}
+          onSelect={goToQuestion}
+        />
+      </Sheet>
 
       {/* Live Camera Modal */}
       <CameraCaptureModal
@@ -1258,40 +1468,75 @@ export default function TestRunnerPage() {
         onCapture={handleCameraCapture}
       />
 
-      {/* Submit Confirmation Modal */}
-      {confirmOpen &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/70 p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl animate-modal-pop">
-              <h2 className="text-lg font-extrabold text-[#0B1A4A]">Submit Test Now?</h2>
-              <p className="mt-1.5 text-sm text-slate-600">
-                You have answered <strong>{stats.answered}</strong> of{" "}
-                <strong>{questions.length}</strong> questions ({stats.unanswered} unanswered).
-                Model answers and solutions will unlock immediately after submission.
-              </p>
-              <div className="mt-5 flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={() => setConfirmOpen(false)}
-                  className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Continue Test
-                </button>
-                <button
-                  type="button"
-                  disabled={submitting}
-                  onClick={handleSubmit}
-                  className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {submitting ? "Submitting..." : "Confirm Submit"}
-                </button>
-              </div>
+      {/* Submit Confirmation Sheet */}
+      <Sheet
+        open={confirmOpen}
+        onClose={() => !submitting && setConfirmOpen(false)}
+        title="Submit Test Now?"
+      >
+        <div className="space-y-4">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-xl bg-success-soft p-3 text-success">
+              <p className="text-xl font-extrabold">{stats.answered}</p>
+              <p className="text-xs font-semibold">Answered</p>
             </div>
-          </div>,
-          document.body
-        )}
+            <div className="rounded-xl bg-warning-soft p-3 text-warning">
+              <p className="text-xl font-extrabold">{stats.marked}</p>
+              <p className="text-xs font-semibold">Marked</p>
+            </div>
+            <div className="rounded-xl bg-surface-2 p-3 text-fg">
+              <p className="text-xl font-extrabold">{stats.unanswered}</p>
+              <p className="text-xs font-semibold text-fg-muted">Unanswered</p>
+            </div>
+          </div>
+
+          {unsyncedCount > 0 && (
+            <p className="rounded-xl border border-warning/40 bg-warning-soft px-3 py-2 text-xs font-semibold text-warning">
+              {unsyncedCount} answer(s) will be synced automatically before final submission.
+            </p>
+          )}
+
+          <p className="text-sm text-fg-muted">
+            Model answers and step-by-step solutions will unlock immediately after submission.
+          </p>
+
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={submitting}
+              onClick={() => setConfirmOpen(false)}
+            >
+              Continue Test
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              loading={submitting}
+              onClick={() => handleSubmit()}
+            >
+              Confirm Submit
+            </Button>
+          </div>
+        </div>
+      </Sheet>
+
+      {/* Exit / Pause Protection Dialog */}
+      <ConfirmDialog
+        open={exitConfirmOpen}
+        onClose={() => setExitConfirmOpen(false)}
+        onConfirm={async () => {
+          if (currentQuestion) {
+            await persistResponse(currentQuestion, currentResp).catch(() => {});
+          }
+          setExitConfirmOpen(false);
+          navigate("/dashboard");
+        }}
+        title="Leave test for now?"
+        description="Your answers are saved, and you can resume this test from the Dashboard — however, the server countdown timer continues running."
+        confirmLabel="Leave to Dashboard"
+        cancelLabel="Stay in Test"
+      />
     </div>
   );
 }

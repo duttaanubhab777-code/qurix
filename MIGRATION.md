@@ -1,15 +1,11 @@
-# Phase 3 Migration Notes — Design System, Theming & Motion Foundations
+# Phase 4 Migration Notes — Student Experience
 
-## Database & Environment Variables
+## Database, Environment & Dependencies
 - **No database migrations required.**
 - **No new environment variables required.**
-- **No new npm/pnpm dependencies added** (no `pnpm install` needed if Phase 2 packages are already installed).
+- **No new npm/pnpm dependencies added** (no `pnpm install` needed).
 
-## Client-Side Storage Keys Added
-- `localStorage['qurix-theme']`: Stores user theme preference (`"system"` | `"light"` | `"dark"`). Read synchronously in `client/index.html` before first paint to prevent light/dark flash.
-- `localStorage['qurix-motion']`: Optional override for motion mode (`"full"` | `"lite"` | `"off"`). Automatically falls back to hardware/reduced-motion detection when unset.
-
-## Backwards Compatibility
-- All existing API routes, response envelopes, and page URLs are unchanged.
-- Existing `Modal`, `Toast`, `Button`, `PopupSelect`, and `PasswordInput` imports remain backwards-compatible while adopting semantic design tokens and accessibility improvements.
-- New UI primitives are exported from `client/src/components/ui/index.js` for use in Phase 4 (Student pages) and Phase 5 (Admin/Teacher console).
+## API Endpoints Used (Already Implemented in Phase 1–2)
+- `GET /api/v1/auth/sessions` and `POST /api/v1/auth/logout-all` are now wired in `client/src/services/auth.api.js` and `ProfilePage.jsx`.
+- `PATCH /api/v1/users/profile` now persists `preferences.theme`, `preferences.motion`, `preferences.language`, `classLevels`, `targetExamIds`, and `leaderboardOptOut`.
+- `GET /api/v1/attempts/active` powers the Dashboard Resume Test card (C1).
