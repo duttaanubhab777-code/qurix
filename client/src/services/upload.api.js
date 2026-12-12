@@ -31,15 +31,19 @@ export const uploadApi = {
   deleteAsset: (publicId) =>
     api.delete("/uploads/asset", { data: { publicId } }).then((r) => r.data),
 
-  parseOcrDocument: (file) => {
+  parseOcrDocument: (file, { lang = "eng" } = {}) => {
     const form = new FormData();
     form.append("file", file);
+    if (lang) form.append("lang", lang);
     return api
       .post("/uploads/ocr-parse", form, {
         headers: { "Content-Type": "multipart/form-data" },
       })
       .then((r) => r.data);
   },
+
+  parsePastedText: (text) =>
+    api.post("/uploads/parse-text", { text }).then((r) => r.data),
 
   cleanupExpiredSheets: () =>
     api.post("/uploads/cleanup-expired").then((r) => r.data),

@@ -84,7 +84,9 @@ export const listChaptersSchema = z.object({
     term: z.string().trim().min(1).max(40).optional(),
     isActive: booleanQuerySchema.optional(),
     search: z.string().trim().max(100).optional(),
-    ...paginationQueryFields,
+    page: paginationQueryFields.page,
+    // একটি সাবজেক্টে ১০০+ চ্যাপ্টার থাকতে পারে, তাই সর্বোচ্চ ৫০০ পর্যন্ত অ্যালাউ করা হলো
+    limit: z.coerce.number().int().min(1).max(500).default(50),
   }),
 });
 

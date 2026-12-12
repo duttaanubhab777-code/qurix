@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { CloseIcon, CropIcon, CheckIcon } from "./Icons.jsx";
+import Spinner from "./Spinner.jsx";
 
 const RATIOS = [
   { key: "free", label: "Free", value: null },
@@ -186,7 +187,7 @@ export default function ImageCropModal({
   const cropPxH = Math.round(crop.h * naturalSize.h);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-3 sm:p-5">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-3 backdrop-blur-xs sm:p-5">
       <div className="animate-modal-pop flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3.5">
@@ -219,10 +220,10 @@ export default function ImageCropModal({
                 key={r.key}
                 type="button"
                 onClick={() => applyAspectRatio(r.key)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-colors ${
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all active:scale-95 ${
                   ratioKey === r.key
                     ? "bg-[#0B1A4A] text-white"
-                    : "bg-white text-slate-600 border border-slate-200 hover:border-blue-300"
+                    : "border border-slate-200 bg-white text-slate-600 hover:border-blue-300"
                 }`}
               >
                 {r.label}
@@ -244,7 +245,7 @@ export default function ImageCropModal({
         {/* Interactive Crop Stage */}
         <div
           ref={stageRef}
-          className="relative flex flex-1 items-center justify-center overflow-hidden bg-slate-900 p-4 select-none"
+          className="relative flex flex-1 select-none items-center justify-center overflow-hidden bg-slate-900 p-4"
         >
           {imgSrc && (
             <div className="relative inline-block max-h-[54vh] max-w-full">
@@ -259,7 +260,7 @@ export default function ImageCropModal({
                     h: e.currentTarget.naturalHeight,
                   })
                 }
-                className="block max-h-[54vh] max-w-full object-contain pointer-events-none"
+                className="pointer-events-none block max-h-[54vh] max-w-full object-contain"
               />
 
               {/* Dimmed overlay outside crop box */}
@@ -282,7 +283,7 @@ export default function ImageCropModal({
                   ))}
                 </div>
 
-                {/* 4 Corner Drag Handles (large touch targets for mobile) */}
+                {/* 4 Corner Drag Handles */}
                 {[
                   { dir: "nw", cls: "-top-2.5 -left-2.5 cursor-nwse-resize" },
                   { dir: "ne", cls: "-top-2.5 -right-2.5 cursor-nesw-resize" },
@@ -307,7 +308,7 @@ export default function ImageCropModal({
             type="button"
             onClick={onCancel}
             disabled={processing}
-            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:bg-slate-50"
           >
             Cancel
           </button>
@@ -315,9 +316,13 @@ export default function ImageCropModal({
             type="button"
             onClick={handleConfirm}
             disabled={processing || !naturalSize.w}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-b from-blue-600 to-blue-700 px-5 py-2.5 text-sm font-bold text-white shadow-xs transition-all hover:from-blue-500 hover:to-blue-700 active:scale-[0.97] disabled:opacity-50"
           >
-            <CheckIcon className="h-4 w-4" />
+            {processing ? (
+              <Spinner className="h-4 w-4" />
+            ) : (
+              <CheckIcon className="h-4 w-4" />
+            )}
             <span>{processing ? "Uploading..." : "Crop & Upload"}</span>
           </button>
         </div>

@@ -6,10 +6,11 @@ import {
   SearchIcon,
   PlusIcon,
 } from "./Icons.jsx";
+import Spinner from "./Spinner.jsx";
 
 /**
  * Custom Popup / Bottom-Sheet Selector replacing all native <select> elements.
- * Supports search filtering and an inline "+ Add New" button right inside the popup.
+ * Supports search filtering, circular spinner loading state, and inline "+ Add New".
  */
 export default function PopupSelect({
   label,
@@ -18,9 +19,11 @@ export default function PopupSelect({
   options = [],
   placeholder = "Select an option",
   disabled = false,
+  loading = false,
   searchable = false,
   addNewLabel = "",
   onAddNew = null,
+  emptyMessage = "No matching options found.",
   className = "",
 }) {
   const [open, setOpen] = useState(false);
@@ -44,12 +47,17 @@ export default function PopupSelect({
   }, [options, query]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
     const onKey = (e) => {
       if (e.key === "Escape") setOpen(false);
     };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open]);
 
   const handleSelect = (val) => {
@@ -57,6 +65,8 @@ export default function PopupSelect({
     setOpen(false);
     setQuery("");
   };
+
+  const isDisabled = disabled || loading;
 
   return (
     <div className={className}>
@@ -67,33 +77,42 @@ export default function PopupSelect({
       )}
       <button
         type="button"
-        disabled={disabled}
-        onClick={() => !disabled && setOpen(true)}
-        className={`flex w-full items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-left text-[15px] font-medium transition-all ${
-          disabled
+        disabled={isDisabled}
+        onClick={() => !isDisabled && setOpen(true)}
+        className={`flex w-full items-center justify-between gap-2 rounded-2xl border px-4 py-3 text-left text-[15px] font-medium transition-all active:scale-[0.99] ${
+          isDisabled
             ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
-            : "border-slate-300 bg-white text-slate-900 hover:border-blue-400 focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
+            : "border-slate-300 bg-white text-slate-900 shadow-2xs hover:border-blue-400 focus:border-blue-600 focus:ring-3 focus:ring-blue-100"
         }`}
       >
-        <span className={`truncate ${selectedOption ? "text-slate-900" : "text-slate-400"}`}>
+        <span className={`truncate ${selectedOption ? "font-semibold text-slate-900" : "text-slate-400"}`}>
           {selectedOption ? selectedOption.label : placeholder}
         </span>
-        <ChevronDownIcon className="h-5 w-5 shrink-0 text-slate-400" />
+        {loading ? (
+          <Spinner className="h-4 w-4 text-blue-600" />
+        ) : (
+          <ChevronDownIcon className="h-5 w-5 shrink-0 text-slate-400" />
+        )}
       </button>
 
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           onClick={() => setOpen(false)}
         >
           <div
-            className="animate-modal-pop w-full sm:max-w-md overflow-hidden rounded-t-3xl sm:rounded-3xl border border-slate-200 bg-white shadow-2xl"
+            className="animate-modal-pop w-full overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:max-w-md sm:rounded-3xl"
             onClick={(e) => e.stopPropagation()}
           >
+            {/* Mobile grab bar */}
+            <div className="flex justify-center pt-2.5 sm:hidden">
+              <span className="h-1 w-10 rounded-full bg-slate-200" />
+            </div>
+
             {/* Header */}
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4">
               <div>
-                <h3 className="text-base font-bold text-[#0B1A4A]">
+                <h3 className="text-base font-extrabold text-[#0B1A4A]">
                   {label || placeholder}
                 </h3>
                 <p className="text-xs text-slate-500">Tap an option to select</p>
@@ -102,7 +121,7 @@ export default function PopupSelect({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="Close selector"
-                className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600 hover:bg-slate-200"
+                className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-600 transition-colors hover:bg-slate-200 active:scale-95"
               >
                 <CloseIcon className="h-5 w-5" />
               </button>
@@ -119,17 +138,17 @@ export default function PopupSelect({
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search..."
                     autoFocus
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3 py-2.5 text-sm outline-none focus:border-blue-500 focus:bg-white"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-3 text-sm outline-none focus:border-blue-500 focus:bg-white"
                   />
                 </div>
               </div>
             )}
 
             {/* Options List */}
-            <div className="max-h-[55vh] overflow-y-auto p-3 space-y-1.5">
+            <div className="max-h-[55vh] space-y-1.5 overflow-y-auto p-3">
               {filteredOptions.length === 0 ? (
                 <p className="py-6 text-center text-sm text-slate-500">
-                  No matching options found.
+                  {emptyMessage}
                 </p>
               ) : (
                 filteredOptions.map((opt) => {
@@ -139,16 +158,16 @@ export default function PopupSelect({
                       key={String(opt.value)}
                       type="button"
                       onClick={() => handleSelect(opt.value)}
-                      className={`flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left transition-colors ${
+                      className={`flex w-full items-center justify-between gap-3 rounded-2xl px-4 py-3 text-left transition-all active:scale-[0.98] ${
                         isActive
-                          ? "bg-blue-50 text-[#0B1A4A] font-bold ring-1 ring-blue-200"
-                          : "text-slate-700 hover:bg-slate-100 font-medium"
+                          ? "bg-blue-50 font-bold text-[#0B1A4A] ring-1 ring-blue-200"
+                          : "font-medium text-slate-700 hover:bg-slate-100"
                       }`}
                     >
                       <div className="min-w-0">
                         <p className="truncate text-[15px]">{opt.label}</p>
                         {opt.sublabel && (
-                          <p className="truncate text-xs text-slate-500 font-normal">
+                          <p className="truncate text-xs font-normal text-slate-500">
                             {opt.sublabel}
                           </p>
                         )}
@@ -173,7 +192,7 @@ export default function PopupSelect({
                     setOpen(false);
                     onAddNew();
                   }}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-blue-400 bg-blue-50/70 py-3 text-sm font-bold text-blue-700 hover:bg-blue-100 transition-colors"
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-blue-400 bg-blue-50/80 py-3 text-sm font-bold text-blue-700 transition-all hover:bg-blue-100 active:scale-[0.98]"
                 >
                   <PlusIcon className="h-4 w-4" />
                   <span>{addNewLabel || "Add New"}</span>

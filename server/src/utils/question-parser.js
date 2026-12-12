@@ -1,0 +1,576 @@
+/**
+ * Qurix Smart Question Parser
+ * ---------------------------------------------------------------
+ * OCR / PDF / পেস্ট করা টেক্সট থেকে প্রশ্ন, অপশন, উত্তর, সলিউশন ও প্রশ্নের ধরন বের করে।
+ * কোনো বাইরের লাইব্রেরি লাগে না, তাই ক্লায়েন্ট ও সার্ভার — দুই জায়গায় একই লজিক চলে।
+ *
+ * Supports:
+ *  - 1.  /  1)  /  Q1.  /  Q.1  /  Question 1  /  প্রশ্ন ১  /  ১।  numbering
+ *  - (A) (B) (C) (D)  /  A) B)  /  A. B.  /  (a) (b)  /  (1) (2) (3) (4)  options
+ *  - same-line options  "(A) 5  (B) 6  (C) 7  (D) 8"
+ *  - multi-line options
+ *  - Answer keys: "Ans: B", "Answer: (A, C)", "Correct Option: 2", "উত্তর: খ", "Ans. 4.5"
+ *  - Solution blocks: "Sol.", "Solution:", "Explanation:", "সমাধান:"
+ *  - Auto type detection: MCQ, MSQ, Assertion-Reason, Matrix Match, True/False,
+ *    Numerical, Integer, Short, Long answer
+ */
+
+const BN_DIGITS = "০১২৩৪৫৬৭৮৯";
+const BN_LETTERS = { ক: "A", খ: "B", গ: "C", ঘ: "D", ঙ: "E", চ: "F" };
+
+const toAsciiDigits = (value = "") =>
+  String(value).replace(/[০-৯]/g, (d) => String(BN_DIGITS.indexOf(d)));
+
+const collapse = (value = "") => String(value).replace(/[ \t\u00a0]+/g, " ").trim();
+
+const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
+
+const STANDARD_ASSERTION_REASON_OPTIONS = [
+  "Both Assertion (A) and Reason (R) are true and Reason (R) is the correct explanation of Assertion (A).",
+  "Both Assertion (A) and Reason (R) are true but Reason (R) is NOT the correct explanation of Assertion (A).",
+  "Assertion (A) is true but Reason (R) is false.",
+  "Assertion (A) is false but Reason (R) is true.",
+];
+
+/* ------------------------------------------------------------------ */
+/* 1. Pre-cleaning                                                    */
+/* ------------------------------------------------------------------ */
+
+const NOISE_LINE_PATTERNS = [
+  /^\s*page\s+\d+(\s+of\s+\d+)?\s*$/i,
+  /^\s*-?\s*\d{1,3}\s*-?\s*$/, // শুধু পেজ নম্বর
+  /^\s*space for rough work\s*$/i,
+  /^\s*rough work\s*$/i,
+  /^\s*(?:www\.|https?:\/\/)\S+\s*$/i,
+];
+
+export const cleanRawText = (rawText = "") => {
+  const lines = String(rawText)
+    .replace(/\r\n?/g, "\n")
+    .replace(/\u00ad/g, "") // soft hyphen
+    .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .split("\n")
+    .map((l) => l.replace(/[ \t\u00a0]+/g, " ").trimEnd());
+
+  const kept = [];
+  for (const line of lines) {
+    if (NOISE_LINE_PATTERNS.some((re) => re.test(line))) continue;
+    kept.push(line);
+  }
+
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+};
+
+/* ------------------------------------------------------------------ */
+/* 2. Splitting text into question blocks                              */
+/* ------------------------------------------------------------------ */
+
+const QUESTION_MARKER_STYLES = [
+  {
+    id: "q-prefix",
+    re: /^[ \t]*(?:Q(?:uestion)?\.?[ \t]*|প্রশ্ন[ \t]*)\(?([0-9০-৯]{1,3})\)?[ \t]*[\.\):।\-]?[ \t]+(?=\S)/i,
+  },
+  { id: "dot", re: /^[ \t]*([0-9০-৯]{1,3})[ \t]*[\.।][ \t]+(?=\S)/ },
+  { id: "paren", re: /^[ \t]*([0-9০-৯]{1,3})[ \t]*\)[ \t]+(?=\S)/ },
+];
+
+const findMarkers = (lines, style) => {
+  const markers = [];
+  lines.forEach((line, lineIdx) => {
+    const m = line.match(style.re);
+    if (m) {
+      markers.push({
+        lineIdx,
+        number: Number(toAsciiDigits(m[1])),
+        length: m[0].length,
+      });
+    }
+  });
+  return markers;
+};
+
+/**
+ * 1,2,3... ক্রমে বাড়ছে এমন সবচেয়ে লম্বা চেইন বেছে নেয়, যাতে অপশনের
+ * "1) 2) 3)" বা সংখ্যার লাইন ভুল করে প্রশ্ন না ধরে।
+ */
+const pickSequentialChain = (markers) => {
+  const chain = [];
+  let expected = null;
+  for (const marker of markers) {
+    if (expected === null) {
+      if (marker.number <= 3) {
+        chain.push(marker);
+        expected = marker.number + 1;
+      }
+      continue;
+    }
+    if (marker.number === expected) {
+      chain.push(marker);
+      expected += 1;
+    }
+  }
+  return chain;
+};
+
+const mergeMarkersByLine = (lines, styles) => {
+  const byLine = new Map();
+  for (const style of styles) {
+    for (const marker of findMarkers(lines, style)) {
+      if (!byLine.has(marker.lineIdx)) byLine.set(marker.lineIdx, marker);
+    }
+  }
+  return [...byLine.values()].sort((a, b) => a.lineIdx - b.lineIdx);
+};
+
+export const splitIntoQuestionBlocks = (text) => {
+  const lines = text.split("\n");
+  const [qPrefix, dot, paren] = QUESTION_MARKER_STYLES;
+
+  // "1.", "Q3." ও "4)" মিশে থাকলেও ধরার জন্য কয়েকটি কম্বিনেশন চেষ্টা করে সবচেয়ে লম্বা চেইন নিই
+  // (সমান হলে কম স্টাইলের কম্বিনেশন জেতে, যাতে অপশনের "1) 2)" ভুল করে প্রশ্ন না ধরা হয়)
+  const combos = [
+    [qPrefix, dot],
+    [qPrefix, paren],
+    [qPrefix, dot, paren],
+  ];
+  let best = { chain: [] };
+  for (const combo of combos) {
+    const chain = pickSequentialChain(mergeMarkersByLine(lines, combo));
+    if (chain.length > best.chain.length) best = { chain };
+  }
+
+  // কোনো নম্বর পাওয়া না গেলে ফাঁকা লাইন দিয়ে ভাগ করি
+  if (best.chain.length < 1) {
+    return text
+      .split(/\n\s*\n/)
+      .map((b) => ({ number: null, body: b.trim() }))
+      .filter((b) => b.body.length > 8);
+  }
+
+  const blocks = [];
+  best.chain.forEach((marker, i) => {
+    const startLine = marker.lineIdx;
+    const endLine = i + 1 < best.chain.length ? best.chain[i + 1].lineIdx : lines.length;
+    const slice = lines.slice(startLine, endLine);
+    slice[0] = slice[0].slice(marker.length);
+    blocks.push({ number: marker.number, body: slice.join("\n").trim() });
+  });
+
+  return blocks.filter((b) => b.body.length > 3);
+};
+
+/* ------------------------------------------------------------------ */
+/* 3. Extract answer + solution from a block                           */
+/* ------------------------------------------------------------------ */
+
+const ANSWER_LINE_RE =
+  /(?:^|\n)[ \t]*(?:correct[ \t]+(?:answer|option|choice)|answer[ \t]*key|answer|ans|উত্তর|সঠিক[ \t]+উত্তর)[ \t]*[:.\-–=]?[ \t]*([^\n]+)/i;
+
+const SOLUTION_START_RE =
+  /(?:^|\n)[ \t]*(?:solution|sol|explanation|hint|সমাধান|ব্যাখ্যা)[ \t]*[:.\-–]?[ \t]*/i;
+
+const normalizeAnswerToken = (token = "") => {
+  const t = toAsciiDigits(String(token).trim());
+  if (BN_LETTERS[t]) return BN_LETTERS[t];
+  if (/^[a-fA-F]$/.test(t)) return t.toUpperCase();
+  if (/^[1-6]$/.test(t)) return OPTION_LETTERS[Number(t) - 1];
+  return null;
+};
+
+const extractAnswerAndSolution = (body) => {
+  let working = body;
+  let solutionText = "";
+  let answerRaw = "";
+
+  const solMatch = working.match(SOLUTION_START_RE);
+  if (solMatch && solMatch.index !== undefined) {
+    solutionText = working.slice(solMatch.index + solMatch[0].length).trim();
+    working = working.slice(0, solMatch.index).trim();
+  }
+
+  const ansMatch = working.match(ANSWER_LINE_RE);
+  if (ansMatch && ansMatch.index !== undefined) {
+    answerRaw = ansMatch[1].trim();
+    working = (
+      working.slice(0, ansMatch.index) + working.slice(ansMatch.index + ansMatch[0].length)
+    ).trim();
+  } else if (solutionText) {
+    // সলিউশনের ভেতরেই "Ans: B" থাকতে পারে
+    const inner = solutionText.match(ANSWER_LINE_RE);
+    if (inner) answerRaw = inner[1].trim();
+  }
+
+  return { stemAndOptions: working, answerRaw, solutionText };
+};
+
+const parseAnswerRaw = (answerRaw) => {
+  if (!answerRaw) return { letters: [], numeric: null, text: "" };
+
+  const cleaned = toAsciiDigits(answerRaw).replace(/[\[\]{}]/g, "").trim();
+
+  // "A, C" / "(A)(C)" / "A & C" / "AC" / "(1,3)"
+  const letterCandidates = cleaned
+    .replace(/\band\b/gi, ",")
+    .split(/[\s,;&\/()\-]+/)
+    .filter(Boolean);
+
+  const allLettersOrIdx =
+    letterCandidates.length > 0 &&
+    letterCandidates.every((tok) => normalizeAnswerToken(tok) !== null);
+
+  if (allLettersOrIdx) {
+    const letters = [...new Set(letterCandidates.map(normalizeAnswerToken))];
+    return { letters, numeric: null, text: cleaned };
+  }
+
+  // একটি স্ট্রিংয়ে "AC" বা "BD" লেখা
+  if (/^[A-Fa-f]{2,6}$/.test(cleaned)) {
+    return {
+      letters: [...new Set(cleaned.toUpperCase().split(""))],
+      numeric: null,
+      text: cleaned,
+    };
+  }
+
+  const numMatch = cleaned.match(/^[-+−]?\d+(?:\.\d+)?(?:\s*[eE][-+]?\d+)?/);
+  if (numMatch) {
+    const numeric = Number(numMatch[0].replace("−", "-").replace(/\s+/g, ""));
+    if (Number.isFinite(numeric)) {
+      const unit = cleaned.slice(numMatch[0].length).trim().slice(0, 30);
+      return { letters: [], numeric, text: cleaned, unit };
+    }
+  }
+
+  return { letters: [], numeric: null, text: cleaned };
+};
+
+/* ------------------------------------------------------------------ */
+/* 4. Option detection                                                 */
+/* ------------------------------------------------------------------ */
+
+const isSequentialFrom = (keys, sequence) => {
+  if (keys.length < 2) return false;
+  const startIdx = sequence.indexOf(keys[0]);
+  if (startIdx !== 0) return false;
+  return keys.every((k, i) => sequence[i] === k);
+};
+
+const longestSequentialRun = (found, sequence) => {
+  // found: [{key, index, end}]
+  // শেষ থেকে শুরু A (বা 1) পর্যন্ত যাওয়া সবচেয়ে লম্বা ক্রমিক রান বেছে নেয়
+  let best = [];
+  for (let i = 0; i < found.length; i += 1) {
+    if (found[i].key !== sequence[0]) continue;
+    const run = [found[i]];
+    let next = 1;
+    for (let j = i + 1; j < found.length; j += 1) {
+      if (found[j].key === sequence[next]) {
+        run.push(found[j]);
+        next += 1;
+      }
+    }
+    if (run.length >= best.length) best = run;
+  }
+  return best;
+};
+
+const detectOptionRun = (text) => {
+  const letterSeq = OPTION_LETTERS;
+  const digitSeq = ["1", "2", "3", "4", "5", "6"];
+
+  const styles = [
+    {
+      // (A) (B) অথবা (a) (b)
+      re: /(?:^|[\s,;])\(([A-Fa-f])\)[ \t]*/g,
+      map: (k) => k.toUpperCase(),
+      seq: letterSeq,
+    },
+    {
+      // লাইনের শুরুতে A) বা A.
+      re: /(?:^|\n)[ \t]*\(?([A-Fa-f])[\.\)][ \t]+/g,
+      map: (k) => k.toUpperCase(),
+      seq: letterSeq,
+    },
+    {
+      // বাংলা (ক) (খ) (গ) (ঘ)
+      re: /(?:^|[\s,;])\(?([কখগঘঙচ])[\.\)][ \t]*/g,
+      map: (k) => BN_LETTERS[k],
+      seq: letterSeq,
+    },
+    {
+      // (1) (2) (3) (4)
+      re: /(?:^|[\s,;])\(([1-6১-৬])\)[ \t]*/g,
+      map: (k) => toAsciiDigits(k),
+      seq: digitSeq,
+    },
+    {
+      // লাইনের শুরুতে 1) 2) 3) 4)
+      re: /(?:^|\n)[ \t]*([1-6১-৬])[\)][ \t]+/g,
+      map: (k) => toAsciiDigits(k),
+      seq: digitSeq,
+    },
+  ];
+
+  for (const style of styles) {
+    const found = [];
+    let m;
+    style.re.lastIndex = 0;
+    while ((m = style.re.exec(text)) !== null) {
+      const key = style.map(m[1]);
+      const markerStart = m.index + (m[0].length - m[0].trimStart().length);
+      found.push({ key, index: markerStart, end: m.index + m[0].length });
+    }
+    if (found.length < 2) continue;
+
+    const run = longestSequentialRun(found, style.seq);
+    const keys = run.map((r) => r.key);
+    if (run.length >= 2 && isSequentialFrom(keys, style.seq)) {
+      return { run, numericStyle: style.seq === digitSeq };
+    }
+  }
+  return null;
+};
+
+const buildOptions = (text, detected) => {
+  const { run, numericStyle } = detected;
+  const firstStart = run[0].index;
+  const stem = text.slice(0, firstStart).trim();
+
+  const options = run.map((marker, i) => {
+    const endIdx = i + 1 < run.length ? run[i + 1].index : text.length;
+    const raw = text.slice(marker.end, endIdx);
+    return {
+      key: numericStyle ? OPTION_LETTERS[Number(marker.key) - 1] : marker.key,
+      text: collapse(raw.replace(/\n+/g, " ")),
+    };
+  });
+
+  // কী ডুপ্লিকেট থাকলে ছেঁটে দিই
+  const seen = new Set();
+  const uniq = options.filter((o) => {
+    if (seen.has(o.key)) return false;
+    seen.add(o.key);
+    return true;
+  });
+
+  return { stem, options: uniq.slice(0, 6) };
+};
+
+/* ------------------------------------------------------------------ */
+/* 5. Type detection                                                   */
+/* ------------------------------------------------------------------ */
+
+const RE_ASSERTION = /\bassertion\b[\s\S]{0,400}\breason\b|\bstatement[\s-]*(?:i|1)\b[\s\S]{0,600}\bstatement[\s-]*(?:ii|2)\b|দাবি[\s\S]{0,200}কারণ|বিবৃতি/i;
+const RE_MATRIX = /match\s+(?:the\s+)?(?:following|column|list)|column[\s-]*(?:i|1|a)\b[\s\S]{0,400}column[\s-]*(?:ii|2|b)\b|list[\s-]*(?:i|1)\b[\s\S]{0,400}list[\s-]*(?:ii|2)\b|মিলিয়ে/i;
+const RE_MULTI = /one or more|more than one|multiple correct|correct (?:statement|option|answer)s?\s*\(s\)|which of the following (?:are|is\/are|is\s*\/\s*are)|সঠিক (?:বিবৃতি|উত্তর)গুলি|এক বা একাধিক/i;
+const RE_TRUE_FALSE = /true\s*(?:or|\/)\s*false|state whether.*(?:true|false)|সত্য\s*(?:বা|না|\/)\s*মিথ্যা|সত্য\s+অথবা\s+মিথ্যা/i;
+const RE_INTEGER = /nearest integer|integer(?:\s+type)?|single[\s-]digit|answer is an integer|পূর্ণসংখ্যা/i;
+const RE_NUMERICAL = /numerical value|correct (?:up )?to\s+(?:\w+\s+)?decimal|upto\s+\w+\s+decimal|round(?:ed)? off to|to the second decimal|দশমিক/i;
+const RE_LONG_VERB = /\b(?:derive|prove|explain in detail|discuss|describe|deduce|show that|with (?:a )?(?:neat )?diagram|write (?:a )?short note)\b|প্রমাণ কর|ব্যাখ্যা কর|বর্ণনা কর|আলোচনা কর/i;
+const RE_BLANKS = /_{3,}|\.{4,}|\bfill in the blanks?\b|শূন্যস্থান/i;
+
+const countWords = (text = "") => collapse(text).split(" ").filter(Boolean).length;
+
+const detectMarks = (text = "") => {
+  const asciiText = toAsciiDigits(text);
+  const patterns = [
+    /\[\s*(\d+(?:\.\d+)?)\s*(?:marks?|m)?\s*\]\s*$/i,
+    /\(\s*(\d+(?:\.\d+)?)\s*marks?\s*\)/i,
+    /(\d+(?:\.\d+)?)\s*marks?\b/i,
+    /(\d+(?:\.\d+)?)\s*নম্বর/,
+  ];
+  for (const re of patterns) {
+    const m = asciiText.match(re);
+    if (m) {
+      const val = Number(m[1]);
+      if (val > 0 && val <= 20) return val;
+    }
+  }
+  return null;
+};
+
+const detectLanguage = (text = "") => {
+  const letters = text.match(/[A-Za-z\u0980-\u09FF]/g) || [];
+  if (letters.length === 0) return "EN";
+  const bn = letters.filter((c) => /[\u0980-\u09FF]/.test(c)).length;
+  return bn / letters.length > 0.35 ? "BN" : "EN";
+};
+
+const detectType = ({ stem, options, letters, numeric, marks, hasAnswerRaw }) => {
+  const haystack = `${stem}\n${options.map((o) => o.text).join("\n")}`;
+
+  if (options.length >= 2) {
+    const optionTexts = options.map((o) => o.text.trim().toLowerCase());
+    const isTF =
+      options.length === 2 &&
+      optionTexts.some((t) => /^(true|সত্য)\b/.test(t)) &&
+      optionTexts.some((t) => /^(false|মিথ্যা)\b/.test(t));
+    if (isTF) return "TRUE_FALSE";
+    if (RE_ASSERTION.test(haystack)) return "ASSERTION_REASON";
+    if (RE_MATRIX.test(haystack)) return "MATRIX_MATCH";
+    if (letters.length > 1 || RE_MULTI.test(stem)) return "MULTIPLE_CORRECT";
+    return "SINGLE_CORRECT";
+  }
+
+  if (RE_ASSERTION.test(stem) && /\breason\b|কারণ/i.test(stem)) return "ASSERTION_REASON";
+  if (RE_TRUE_FALSE.test(stem)) return "TRUE_FALSE";
+
+  if (numeric !== null) {
+    if (RE_NUMERICAL.test(stem)) return "NUMERICAL";
+    if (RE_INTEGER.test(stem) || Number.isInteger(numeric)) return "INTEGER";
+    return "NUMERICAL";
+  }
+  if (RE_INTEGER.test(stem) && !hasAnswerRaw) return "INTEGER";
+  if (RE_NUMERICAL.test(stem) && !hasAnswerRaw) return "NUMERICAL";
+
+  const words = countWords(stem);
+  if (marks !== null && marks >= 4) return "LONG_ANSWER";
+  if (RE_LONG_VERB.test(stem) && words >= 25) return "LONG_ANSWER";
+  if (words >= 70) return "LONG_ANSWER";
+  return "SHORT_ANSWER";
+};
+
+/* ------------------------------------------------------------------ */
+/* 6. Block → candidate                                                */
+/* ------------------------------------------------------------------ */
+
+const buildCandidate = (block, idx) => {
+  const warnings = [];
+  const { stemAndOptions, answerRaw, solutionText } = extractAnswerAndSolution(block.body);
+  const answer = parseAnswerRaw(answerRaw);
+
+  const detected = detectOptionRun(stemAndOptions);
+  let stem = collapse(stemAndOptions.replace(/\n+/g, "\n").replace(/\n/g, " "));
+  let options = [];
+
+  if (detected) {
+    const built = buildOptions(stemAndOptions, detected);
+    stem = collapse(built.stem.replace(/\n+/g, " "));
+    options = built.options;
+  }
+
+  const marks = detectMarks(stemAndOptions);
+  const language = detectLanguage(`${stem} ${options.map((o) => o.text).join(" ")}`);
+
+  let type = detectType({
+    stem,
+    options,
+    letters: answer.letters,
+    numeric: answer.numeric,
+    marks,
+    hasAnswerRaw: Boolean(answerRaw),
+  });
+
+  // Assertion-Reason-এ অপশন না পেলে স্ট্যান্ডার্ড ৪টি বসিয়ে দিই
+  if (type === "ASSERTION_REASON" && options.length < 2) {
+    options = STANDARD_ASSERTION_REASON_OPTIONS.map((text, i) => ({
+      key: OPTION_LETTERS[i],
+      text,
+    }));
+    warnings.push("Standard Assertion-Reason options were auto-filled.");
+  }
+
+  if (type === "TRUE_FALSE") {
+    options = [
+      { key: "A", text: "True" },
+      { key: "B", text: "False" },
+    ];
+  }
+
+  // উত্তর ম্যাপিং
+  let correctOptions = [];
+  let numericValue = null;
+  let textAnswer = "";
+
+  if (options.length >= 2) {
+    const optionKeys = new Set(options.map((o) => o.key));
+    correctOptions = answer.letters.filter((k) => optionKeys.has(k));
+
+    if (type === "TRUE_FALSE" && correctOptions.length === 0 && answer.text) {
+      const t = answer.text.toLowerCase();
+      if (/^(true|t|সত্য)\b/.test(t)) correctOptions = ["A"];
+      else if (/^(false|f|মিথ্যা)\b/.test(t)) correctOptions = ["B"];
+    }
+
+    if (!answerRaw) warnings.push("Answer key not found — please mark the correct option.");
+    else if (correctOptions.length === 0) warnings.push("Answer key did not match any option.");
+
+    if (type === "SINGLE_CORRECT" && correctOptions.length > 1) {
+      type = "MULTIPLE_CORRECT";
+    }
+    if (options.length < 4 && type === "SINGLE_CORRECT") {
+      warnings.push(`Only ${options.length} options detected (expected 4).`);
+    }
+  } else if (type === "NUMERICAL" || type === "INTEGER") {
+    numericValue = answer.numeric;
+    if (numericValue === null) warnings.push("Numeric answer not found — enter the value.");
+  } else {
+    textAnswer = answer.text || "";
+    if (type === "SHORT_ANSWER" || type === "LONG_ANSWER") {
+      if (!textAnswer && !solutionText) {
+        warnings.push("Model answer missing — required before saving.");
+      }
+    }
+  }
+
+  if (stem.length < 12) warnings.push("Question text looks very short — OCR may have missed a part.");
+  if (/[�□■]|(?:\b\w\b\s){6,}/.test(stem)) warnings.push("Possible OCR noise detected — double-check the text.");
+
+  const confidence = Math.max(
+    0.15,
+    Math.min(
+      0.98,
+      0.9 -
+        warnings.length * 0.15 -
+        (stem.length < 12 ? 0.2 : 0) +
+        (options.length >= 4 ? 0.05 : 0)
+    )
+  );
+
+  return {
+    index: idx + 1,
+    number: block.number,
+    type,
+    language,
+    stem,
+    options,
+    correctOptions,
+    numericValue,
+    unit: answer.unit || null,
+    textAnswer,
+    solutionText: solutionText ? collapse(solutionText.replace(/\n+/g, " ")) : "",
+    marks,
+    confidence: Number(confidence.toFixed(2)),
+    warnings,
+    needsReview: warnings.length > 0,
+  };
+};
+
+/* ------------------------------------------------------------------ */
+/* 7. Public API                                                       */
+/* ------------------------------------------------------------------ */
+
+export const parseCandidateQuestionsFromText = (rawText = "", { maxQuestions = 200 } = {}) => {
+  const cleaned = cleanRawText(rawText);
+  if (!cleaned) return [];
+
+  const blocks = splitIntoQuestionBlocks(cleaned).slice(0, maxQuestions);
+  return blocks
+    .map((block, idx) => buildCandidate(block, idx))
+    .filter((c) => c.stem.length > 0 || c.options.length > 0);
+};
+
+/**
+ * একটি মাত্র প্রশ্ন পেস্ট করলে (Smart Paste) তার জন্য সুবিধাজনক র‍্যাপার।
+ * প্রথম candidate রিটার্ন করে; নম্বর না থাকলে পুরো টেক্সটকেই এক প্রশ্ন ধরে।
+ */
+export const parseSingleQuestionText = (rawText = "") => {
+  const cleaned = cleanRawText(rawText);
+  if (!cleaned) return null;
+
+  const blocks = splitIntoQuestionBlocks(cleaned);
+  const body = blocks.length === 1 ? blocks[0] : { number: null, body: cleaned };
+  return buildCandidate(body, 0);
+};

@@ -56,8 +56,15 @@ export const parseOcrDocument = async (req, res) => {
     throw ApiError.badRequest("Please upload a PDF or image file for OCR");
   }
 
-  const parsed = await uploadService.extractTextFromUploadedFile(req.file);
+  const lang = req.body?.lang || req.query?.lang || "eng";
+  const parsed = await uploadService.extractTextFromUploadedFile(req.file, { lang });
   return ApiResponse.send(res, 200, "Document parsed for review", parsed);
+};
+
+export const parsePastedText = async (req, res) => {
+  const text = req.body?.text;
+  const parsed = uploadService.parsePastedQuestionText(text);
+  return ApiResponse.send(res, 200, "Text parsed successfully", parsed);
 };
 
 export const cleanupExpiredSheets = async (req, res) => {

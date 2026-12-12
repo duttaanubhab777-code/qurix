@@ -25,6 +25,15 @@ h1, h2, h3, h4, .font-display {
   letter-spacing: -0.015em;
 }
 
+/* Hide scrollbars cleanly for horizontal pill strips on mobile */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* 60fps GPU-friendly animations (transform & opacity only) */
 @keyframes fadeSlideUp {
   from {

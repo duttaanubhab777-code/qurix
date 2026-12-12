@@ -3,7 +3,7 @@ import { Subject } from "../models/subject.model.js";
 import { Question } from "../models/question.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
-import { escapeRegex, slugify } from "../utils/sanitize.js";
+import { escapeRegex, safeSlugify } from "../utils/sanitize.js";
 import { recordAuditLog } from "../utils/audit.js";
 
 const normalizeTopics = (topics = []) => {
@@ -12,7 +12,7 @@ const normalizeTopics = (topics = []) => {
 
   for (const item of topics) {
     const title = String(item.title || "").trim();
-    const slug = item.slug || slugify(title);
+    const slug = item.slug || safeSlugify(title, "topic");
     if (!title || !slug) {
       throw ApiError.badRequest("Each topic must have a valid title and slug");
     }
@@ -26,10 +26,14 @@ const normalizeTopics = (topics = []) => {
   return normalized;
 };
 
-const normalizeClassLevels = (levels = []) => [...new Set(levels.map((l) => l.trim()).filter(Boolean))];
+const normalizeClassLevels = (levels = []) =>
+  [...new Set(levels.map((l) => l.trim()).filter(Boolean))];
 
 export const listChapters = async (query = {}) => {
-  const { page, limit, skip } = parsePagination(query, { defaultLimit: 50 });
+  const { page, limit, skip } = parsePagination(query, {
+    defaultLimit: 50,
+    maxLimit: 500,
+  });
   const filter = {};
 
   if (query.subjectId) {
@@ -86,7 +90,7 @@ export const createChapter = async (payload, auditCtx = {}) => {
     throw ApiError.notFound("Parent subject not found");
   }
 
-  const resolvedSlug = payload.slug || slugify(payload.title);
+  const resolvedSlug = payload.slug || safeSlugify(payload.title, "ch");
   if (!resolvedSlug) {
     throw ApiError.badRequest("Could not generate a valid slug from chapter title");
   }
@@ -189,7 +193,7 @@ export const addChapterTopic = async (chapterId, topicPayload, auditCtx = {}) =>
   }
 
   const title = topicPayload.title.trim();
-  const slug = topicPayload.slug || slugify(title);
+  const slug = topicPayload.slug || safeSlugify(title, "topic");
   if (!slug) {
     throw ApiError.badRequest("Could not generate a valid slug from topic title");
   }

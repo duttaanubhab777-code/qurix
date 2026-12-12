@@ -45,6 +45,14 @@ router.post(
   uploadController.parseOcrDocument
 );
 
+// Smart Paste: parse pasted question text into structured candidate(s)
+router.post(
+  "/parse-text",
+  requireAuth,
+  requireRole(...privileged),
+  uploadController.parsePastedText
+);
+
 // 7-day expired answer sheet cleanup endpoint
 router.post(
   "/cleanup-expired",

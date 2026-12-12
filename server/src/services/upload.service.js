@@ -2,8 +2,13 @@ import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
 import { TestAttempt } from "../models/attempt.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { recordAuditLog } from "../utils/audit.js";
+import {
+  parseCandidateQuestionsFromText,
+  parseSingleQuestionText,
+} from "../utils/question-parser.js";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+const ALLOWED_OCR_LANGS = new Set(["eng", "ben", "eng+ben"]);
 let lastOpportunisticCleanup = 0;
 
 /**
@@ -57,6 +62,7 @@ export const uploadBufferToCloudinary = async ({
 
   return {
     url: uploaded.secure_url,
+    secureUrl: uploaded.secure_url,
     publicId: uploaded.public_id,
     width: uploaded.width,
     height: uploaded.height,
@@ -119,54 +125,83 @@ export const maybeTriggerOpportunisticCleanup = () => {
 };
 
 /**
- * OCR / PDF টেক্সট থেকে প্রশ্ন ও অপশন (A-D) আলাদা করার পার্সার
+ * Re-export smart parser so existing imports/tests keep working seamlessly.
  */
-export const parseCandidateQuestionsFromText = (rawText = "") => {
-  const normalized = String(rawText)
-    .replace(/\r\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+export { parseCandidateQuestionsFromText };
 
-  if (!normalized) return [];
+/**
+ * Smart Paste: পেস্ট করা টেক্সট থেকে একটি বা একাধিক প্রশ্ন পার্স করে।
+ */
+export const parsePastedQuestionText = (rawText = "") => {
+  const text = String(rawText || "").trim();
+  if (!text) {
+    throw ApiError.badRequest("Please paste question text to analyse");
+  }
+  if (text.length > 100_000) {
+    throw ApiError.badRequest("Pasted text is too large (max 100,000 characters)");
+  }
 
-  const blocks = normalized
-    .split(/(?=(?:^|\n)\s*(?:Q\.?\s*\d+|\d+[\.\)])\s+)/i)
-    .map((b) => b.trim())
-    .filter((b) => b.length > 10);
+  const multi = parseCandidateQuestionsFromText(text, { maxQuestions: 200 });
+  if (multi.length > 1) {
+    return {
+      mode: "MULTIPLE",
+      candidateCount: multi.length,
+      candidates: multi,
+    };
+  }
 
-  return blocks.slice(0, 50).map((block, idx) => {
-    const cleaned = block.replace(/^(?:Q\.?\s*\d+|\d+[\.\)])\s+/i, "").trim();
-    const optMatches = [
-      ...cleaned.matchAll(/(?:^|\n|\s)\(?([A-D])[\)\.]\s+([^\n]+)/g),
-    ];
+  const single = parseSingleQuestionText(text);
+  const candidates = single ? [single] : [];
+  return {
+    mode: "SINGLE",
+    candidateCount: candidates.length,
+    candidates,
+  };
+};
 
-    let stem = cleaned;
-    const options = [];
-    if (optMatches.length >= 2) {
-      const firstOptIdx = optMatches[0].index ?? cleaned.length;
-      stem = cleaned.slice(0, firstOptIdx).trim();
-      for (const m of optMatches.slice(0, 4)) {
-        options.push({ key: m[1].toUpperCase(), text: m[2].trim() });
-      }
+/**
+ * PDF text items থেকে লাইন-ব্রেক ঠিক রেখে টেক্সট বের করে (যাতে প্রশ্ন ও অপশন আলাদা লাইনে থাকে)।
+ */
+const extractPdfPageLines = (items = []) => {
+  const lines = [];
+  let currentLine = "";
+  let lastY = null;
+
+  for (const item of items) {
+    const str = item?.str ?? "";
+    const y = Array.isArray(item?.transform) ? Math.round(item.transform[5]) : null;
+
+    if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+      if (currentLine.trim()) lines.push(currentLine.trim());
+      currentLine = str;
+    } else {
+      currentLine += currentLine && str && !currentLine.endsWith(" ") && !str.startsWith(" ")
+        ? ` ${str}`
+        : str;
     }
 
-    return {
-      index: idx + 1,
-      type: options.length >= 2 ? "SINGLE_CORRECT" : "SHORT_ANSWER",
-      stem,
-      options,
-    };
-  });
+    if (item?.hasEOL) {
+      if (currentLine.trim()) lines.push(currentLine.trim());
+      currentLine = "";
+      lastY = null;
+    } else if (y !== null) {
+      lastY = y;
+    }
+  }
+
+  if (currentLine.trim()) lines.push(currentLine.trim());
+  return lines.join("\n");
 };
 
 /**
  * Bulk PDF / Image OCR এক্সট্র্যাকশন (pdfjs-dist + tesseract.js)
  */
-export const extractTextFromUploadedFile = async (file) => {
+export const extractTextFromUploadedFile = async (file, { lang = "eng" } = {}) => {
   if (!file?.buffer) {
     throw ApiError.badRequest("No file uploaded");
   }
 
+  const ocrLang = ALLOWED_OCR_LANGS.has(String(lang).trim()) ? String(lang).trim() : "eng";
   let extractedText = "";
 
   if (file.mimetype === "application/pdf") {
@@ -179,13 +214,12 @@ export const extractTextFromUploadedFile = async (file) => {
     for (let p = 1; p <= maxPages; p += 1) {
       const page = await pdfDoc.getPage(p);
       const content = await page.getTextContent();
-      const line = content.items.map((item) => item.str || "").join(" ");
-      pages.push(line);
+      pages.push(extractPdfPageLines(content.items));
     }
     extractedText = pages.join("\n\n");
   } else {
     const Tesseract = await import("tesseract.js");
-    const result = await Tesseract.recognize(file.buffer, "eng");
+    const result = await Tesseract.recognize(file.buffer, ocrLang);
     extractedText = result?.data?.text || "";
   }
 
@@ -194,6 +228,7 @@ export const extractTextFromUploadedFile = async (file) => {
   return {
     fileName: file.originalname,
     mimeType: file.mimetype,
+    lang: ocrLang,
     rawText: extractedText.trim(),
     candidateCount: candidates.length,
     candidates,

@@ -3,7 +3,7 @@ import { Chapter } from "../models/chapter.model.js";
 import { Question } from "../models/question.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
-import { escapeRegex, slugify } from "../utils/sanitize.js";
+import { escapeRegex, safeSlugify } from "../utils/sanitize.js";
 import { recordAuditLog } from "../utils/audit.js";
 
 export const listSubjects = async (query = {}) => {
@@ -48,7 +48,7 @@ export const getSubjectById = async (id) => {
 };
 
 export const createSubject = async (payload, auditCtx = {}) => {
-  const resolvedSlug = payload.slug || slugify(payload.name);
+  const resolvedSlug = payload.slug || safeSlugify(payload.name, "sub");
   if (!resolvedSlug) {
     throw ApiError.badRequest("Could not generate a valid slug from subject name");
   }
@@ -103,10 +103,7 @@ export const updateSubject = async (id, payload, auditCtx = {}) => {
     }).lean();
 
     if (duplicate) {
-      if (payload.code && duplicate.code === payload.code) {
-        throw ApiError.conflict(`Subject with code "${payload.code}" already exists`);
-      }
-      throw ApiError.conflict(`Subject with slug "${payload.slug}" already exists`);
+      throw ApiError.conflict("Another subject already uses that slug or code");
     }
   }
 
