@@ -117,6 +117,11 @@ const attemptSchema = new mongoose.Schema(
             tabSwitchCount: { type: Number, default: 0, min: 0 },
             fullscreenExitCount: { type: Number, default: 0, min: 0 },
             windowBlurCount: { type: Number, default: 0, min: 0 },
+            screenshotAttemptCount: { type: Number, default: 0, min: 0 },
+            splitScreenCount: { type: Number, default: 0, min: 0 },
+            floatingWindowCount: { type: Number, default: 0, min: 0 },
+            callOrBackgroundCount: { type: Number, default: 0, min: 0 },
+            autoSubmittedReason: { type: String, trim: true, default: "" },
             isDisqualifiedFromPoints: { type: Boolean, default: false }
         },
         responses: {

@@ -503,6 +503,25 @@ export const saveBulkResponses = async (attemptId, userId, responsesList = []) =
 /**
  * 3-Strike Proctoring (atomic $inc to avoid version conflicts during concurrent autosaves).
  */
+const PROCTORING_EVENT_FIELDS = {
+  TAB_SWITCH: "proctoring.tabSwitchCount",
+  FULLSCREEN_EXIT: "proctoring.fullscreenExitCount",
+  WINDOW_BLUR: "proctoring.windowBlurCount",
+  SCREENSHOT_ATTEMPT: "proctoring.screenshotAttemptCount",
+  SPLIT_SCREEN: "proctoring.splitScreenCount",
+  FLOATING_WINDOW: "proctoring.floatingWindowCount",
+  CALL_OR_BACKGROUND: "proctoring.callOrBackgroundCount",
+};
+
+const computeTotalStrikes = (p = {}) =>
+  (p.tabSwitchCount || 0) +
+  (p.fullscreenExitCount || 0) +
+  (p.windowBlurCount || 0) +
+  (p.screenshotAttemptCount || 0) +
+  (p.splitScreenCount || 0) +
+  (p.floatingWindowCount || 0) +
+  (p.callOrBackgroundCount || 0);
+
 export const recordProctoringEvent = async (attemptId, userId, eventType) => {
   const attempt = await TestAttempt.findById(attemptId)
     .select("_id userId state proctoring")
@@ -517,21 +536,13 @@ export const recordProctoringEvent = async (attemptId, userId, eventType) => {
     const p = attempt.proctoring || {};
     return {
       proctoring: p,
-      totalStrikes:
-        (p.tabSwitchCount || 0) +
-        (p.fullscreenExitCount || 0) +
-        (p.windowBlurCount || 0),
+      totalStrikes: computeTotalStrikes(p),
       strikeLimit: PROCTORING_STRIKE_LIMIT,
       serverNow: new Date().toISOString(),
     };
   }
 
-  const incField =
-    eventType === "TAB_SWITCH"
-      ? "proctoring.tabSwitchCount"
-      : eventType === "FULLSCREEN_EXIT"
-        ? "proctoring.fullscreenExitCount"
-        : "proctoring.windowBlurCount";
+  const incField = PROCTORING_EVENT_FIELDS[eventType] || "proctoring.windowBlurCount";
 
   let updated = await TestAttempt.findOneAndUpdate(
     { _id: attemptId, userId, state: ATTEMPT_STATES.IN_PROGRESS },
@@ -544,10 +555,7 @@ export const recordProctoringEvent = async (attemptId, userId, eventType) => {
   }
 
   const p = updated.proctoring || {};
-  const totalStrikes =
-    (p.tabSwitchCount || 0) +
-    (p.fullscreenExitCount || 0) +
-    (p.windowBlurCount || 0);
+  const totalStrikes = computeTotalStrikes(p);
 
   if (totalStrikes >= PROCTORING_STRIKE_LIMIT && !p.isDisqualifiedFromPoints) {
     await TestAttempt.updateOne(
@@ -574,7 +582,7 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const submitAttempt = async (
   attemptId,
   userId,
-  { responses: safetyNetResponses = null, isSystemSweep = false } = {}
+  { responses: safetyNetResponses = null, isSystemSweep = false, autoSubmitReason = "" } = {}
 ) => {
   const attemptMeta = await TestAttempt.findById(attemptId)
     .select("_id testId userId state startedAt expiresAt")
@@ -628,15 +636,21 @@ export const submitAttempt = async (
     Math.max(1, Math.round((now.getTime() - new Date(attemptMeta.startedAt).getTime()) / 1000))
   );
 
+  const submitSetFields = {
+    state: targetState,
+    submittedAt: now,
+    totalTimeSpentSec,
+  };
+  const cleanAutoReason = String(autoSubmitReason || "").trim().slice(0, 120);
+  if (cleanAutoReason) {
+    submitSetFields["proctoring.autoSubmittedReason"] = cleanAutoReason;
+  }
+
   // Atomic state transition: only ONE concurrent caller can win IN_PROGRESS -> SUBMITTED/TIMED_OUT
   const transitioned = await TestAttempt.findOneAndUpdate(
     { _id: attemptId, state: ATTEMPT_STATES.IN_PROGRESS },
     {
-      $set: {
-        state: targetState,
-        submittedAt: now,
-        totalTimeSpentSec,
-      },
+      $set: submitSetFields,
     },
     { returnDocument: "after" }
   ).lean();

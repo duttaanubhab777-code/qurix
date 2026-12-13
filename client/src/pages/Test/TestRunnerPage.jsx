@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../../context/AuthContext.jsx";
 import { testApi } from "../../services/test.api.js";
+import {
+  countProctoringStrikes,
+  disableNativePrivacyScreen,
+  enableNativePrivacyScreen,
+  getBlockedExamShortcut,
+  isSmallOrSplitWindow,
+  sendKeepaliveSubmit,
+  subscribeCapacitorAppState,
+} from "../../utils/examSecurity.js";
 import { uploadApi } from "../../services/upload.api.js";
 import { formatDuration, getErrorMessage } from "../../utils/format.js";
 import { formatPyqBadgeText, isPyqSource } from "../../utils/pyq.js";
@@ -152,6 +162,7 @@ export default function TestRunnerPage() {
   const { attemptId } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const cachedSession = useMemo(
     () => (attemptId ? readSessionJson(getAttemptCacheKey(attemptId), null) : null),
@@ -204,8 +215,7 @@ export default function TestRunnerPage() {
 
   const [strikes, setStrikes] = useState(() => {
     const p = location.state?.attempt?.proctoring || cachedSession?.attempt?.proctoring;
-    if (!p) return 0;
-    return (p.tabSwitchCount || 0) + (p.fullscreenExitCount || 0) + (p.windowBlurCount || 0);
+    return countProctoringStrikes(p);
   });
   const [disqualified, setDisqualified] = useState(
     Boolean(
@@ -223,6 +233,11 @@ export default function TestRunnerPage() {
   const [submitting, setSubmitting] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [privacyCurtain, setPrivacyCurtain] = useState(false);
+  const [lockdownOverlay, setLockdownOverlay] = useState(null); // { type, title, message, countdownSec, autoSubmitting }
+  const curtainTimerRef = useRef(null);
+  const lockdownTimerRef = useRef(null);
+  const lockdownTypeRef = useRef(null);
 
   const canFullscreen =
     typeof document !== "undefined" &&
@@ -336,9 +351,7 @@ export default function TestRunnerPage() {
         );
 
         const p = data.attempt.proctoring || {};
-        setStrikes(
-          (p.tabSwitchCount || 0) + (p.fullscreenExitCount || 0) + (p.windowBlurCount || 0)
-        );
+        setStrikes(countProctoringStrikes(p));
         setDisqualified(Boolean(p.isDisqualifiedFromPoints));
 
         const merged = initResponseMap(data.attempt.responses || []);
@@ -524,12 +537,24 @@ export default function TestRunnerPage() {
     [attemptId, flushOutbox]
   );
 
+  const buildSafetyNetPayloads = useCallback(() => {
+    return questions
+      .map((q) => {
+        const r = responsesRef.current[String(q.questionId)];
+        if (!r) return null;
+        return buildResponsePayload(q, r, (r.seq || seqRef.current) + 1);
+      })
+      .filter(Boolean);
+  }, [questions]);
+
   // C2 + C3 + C4: Flush outbox + send full local response map as safety net on submit
   const handleSubmit = useCallback(
-    async ({ isAutoSubmit = false } = {}) => {
+    async ({ isAutoSubmit = false, autoSubmitReason = "" } = {}) => {
       if (submittedRef.current || !attemptId) return;
       submittedRef.current = true;
+      clearInterval(lockdownTimerRef.current);
       setSubmitting(true);
+      setConfirmOpen(false);
       setError("");
       try {
         if (currentQuestion) {
@@ -537,18 +562,15 @@ export default function TestRunnerPage() {
         }
         await flushOutbox().catch(() => {});
 
-        const safetyNetPayloads = questions
-          .map((q) => {
-            const r = responsesRef.current[String(q.questionId)];
-            if (!r) return null;
-            return buildResponsePayload(q, r, (r.seq || seqRef.current) + 1);
-          })
-          .filter(Boolean);
+        const safetyNetPayloads = buildSafetyNetPayloads();
+        const submitPayload = { responses: safetyNetPayloads };
+        if (autoSubmitReason) {
+          submitPayload.autoSubmitReason = autoSubmitReason;
+        }
 
-        const res = await testApi.submitAttempt(attemptId, {
-          responses: safetyNetPayloads,
-        });
+        const res = await testApi.submitAttempt(attemptId, submitPayload);
         clearAttemptSessionStorage(attemptId);
+        await disableNativePrivacyScreen();
         const resultId = res?.data?.result?._id;
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
@@ -570,19 +592,19 @@ export default function TestRunnerPage() {
           autoSubmitRetryRef.current += 1;
           clearTimeout(autoSubmitTimerRef.current);
           autoSubmitTimerRef.current = setTimeout(() => {
-            handleSubmit({ isAutoSubmit: true });
+            handleSubmit({ isAutoSubmit: true, autoSubmitReason });
           }, delay);
         }
       }
     },
     [
       attemptId,
+      buildSafetyNetPayloads,
       currentQuestion,
       currentResp,
       flushOutbox,
       navigate,
       persistResponse,
-      questions,
     ]
   );
 
@@ -603,15 +625,62 @@ export default function TestRunnerPage() {
     return () => clearInterval(id);
   }, [attempt?.expiresAt, handleSubmit]);
 
-  // C5: Mobile-aware proctoring — suppressed during camera + 2s grace
+  // C5: Strict Exam Lockdown (Practice & Mock) — anti-screenshot, anti-split/floating window, call/background auto-submit
   useEffect(() => {
     if (!attemptId || !test) return undefined;
 
-    const triggerProctoring = async (eventType, label) => {
+    // Enable native FLAG_SECURE in Capacitor APK (no-op on web)
+    enableNativePrivacyScreen();
+
+    const isCameraExempt = () =>
+      cameraOpenRef.current || Date.now() < cameraGraceUntilRef.current;
+
+    const flashPrivacyCurtain = (durationMs = 2500) => {
+      setPrivacyCurtain(true);
+      clearTimeout(curtainTimerRef.current);
+      curtainTimerRef.current = setTimeout(() => {
+        if (!lockdownTypeRef.current && !submittedRef.current) {
+          setPrivacyCurtain(false);
+        }
+      }, durationMs);
+    };
+
+    const clearLockdownOverlay = () => {
+      clearInterval(lockdownTimerRef.current);
+      lockdownTypeRef.current = null;
+      setLockdownOverlay(null);
+      if (!submittedRef.current) {
+        setPrivacyCurtain(false);
+      }
+    };
+
+    const executeStrictAutoSubmit = (reasonCode, title, message, eventType = "CALL_OR_BACKGROUND") => {
       if (submittedRef.current) return;
-      if (cameraOpenRef.current || Date.now() < cameraGraceUntilRef.current) return;
+      clearInterval(lockdownTimerRef.current);
+      lockdownTypeRef.current = reasonCode;
+      setPrivacyCurtain(true);
+      setLockdownOverlay({
+        type: reasonCode,
+        title,
+        message,
+        countdownSec: 0,
+        autoSubmitting: true,
+      });
+
+      // Fire-and-forget proctoring log + keepalive submit fallback for sudden OS freeze / phone call
+      testApi.recordProctoring(attemptId, eventType).catch(() => {});
+      sendKeepaliveSubmit(attemptId, {
+        responses: buildSafetyNetPayloads(),
+        autoSubmitReason: reasonCode,
+      });
+
+      handleSubmit({ isAutoSubmit: true, autoSubmitReason: reasonCode });
+    };
+
+    const recordStrike = async (eventType, label, { autoSubmitOnLimit = true } = {}) => {
+      if (submittedRef.current || isCameraExempt()) return 0;
       const now = Date.now();
-      if (now - lastProctorRef.current < 2000) return;
+      if (now - lastProctorRef.current < 1500) return strikesRef.current;
       lastProctorRef.current = now;
 
       try {
@@ -622,33 +691,229 @@ export default function TestRunnerPage() {
         setDisqualified(disq);
         setProctoringBanner(
           disq
-            ? `Strike ${total}/3 (${label}): Leaderboard points disqualified for this attempt.`
-            : total === 1
-              ? `Warning (1/3): ${label} detected. Please stay on the test screen.`
-              : `Proctoring Warning (${total}/3): ${label} detected. Avoid leaving the test screen.`
+            ? `Strike ${total}/3 (${label}): Exam security limit reached.`
+            : `Security Warning (${total}/3): ${label} blocked. Repeated violations will auto-submit your test.`
         );
+        if (autoSubmitOnLimit && total >= 3) {
+          executeStrictAutoSubmit(
+            `STRIKE_LIMIT_${eventType}`,
+            "Exam Security Limit Reached",
+            `${label} triggered your 3rd security strike. Submitting your test automatically...`,
+            eventType
+          );
+        }
+        return total;
       } catch {
-        // Silent fallback if network drops briefly
+        return strikesRef.current;
       }
     };
 
-    const onVisibility = () => {
-      if (document.hidden) triggerProctoring("TAB_SWITCH", "Tab switch");
-    };
-    const onBlur = () => {
-      const activeTag = document.activeElement?.tagName;
-      if (activeTag === "INPUT" || activeTag === "TEXTAREA") return;
-      if (!document.hidden) triggerProctoring("WINDOW_BLUR", "Window focus lost");
+    const startViolationCountdown = ({
+      type,
+      eventType,
+      label,
+      title,
+      message,
+      seconds,
+      reasonCode,
+    }) => {
+      if (submittedRef.current || isCameraExempt()) return;
+      if (lockdownTypeRef.current === type) return;
+
+      clearInterval(lockdownTimerRef.current);
+      lockdownTypeRef.current = type;
+      setPrivacyCurtain(true);
+
+      let remaining = seconds;
+      setLockdownOverlay({
+        type,
+        title,
+        message,
+        countdownSec: remaining,
+        autoSubmitting: false,
+      });
+
+      recordStrike(eventType, label, { autoSubmitOnLimit: true });
+
+      lockdownTimerRef.current = setInterval(() => {
+        if (submittedRef.current) {
+          clearInterval(lockdownTimerRef.current);
+          return;
+        }
+        remaining -= 1;
+        if (remaining <= 0) {
+          clearInterval(lockdownTimerRef.current);
+          executeStrictAutoSubmit(
+            reasonCode,
+            title,
+            "Violation was not resolved in time. Submitting your test automatically...",
+            eventType
+          );
+          return;
+        }
+        setLockdownOverlay((prev) =>
+          prev && prev.type === type ? { ...prev, countdownSec: remaining } : prev
+        );
+      }, 1000);
     };
 
-    document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("blur", onBlur);
+    // 1. Incoming Phone Call / App Switch / Tab Switch -> Immediate Auto-Submit
+    const handleCallOrBackground = () => {
+      if (submittedRef.current || isCameraExempt()) return;
+      executeStrictAutoSubmit(
+        "CALL_OR_APP_SWITCH",
+        "Test Auto-Submitted",
+        "Incoming phone call, app switch, or backgrounding detected during the test.",
+        "CALL_OR_BACKGROUND"
+      );
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        handleCallOrBackground();
+      }
+    };
+
+    const onPageHide = () => {
+      handleCallOrBackground();
+    };
+
+    // 2. Floating App / Overlay Window -> Instant blackout + 4s countdown -> Auto-Submit
+    const onWindowBlur = () => {
+      if (submittedRef.current || isCameraExempt() || document.hidden) return;
+      startViolationCountdown({
+        type: "FLOATING_WINDOW",
+        eventType: "FLOATING_WINDOW",
+        label: "Floating window / focus lost",
+        title: "Floating App or Window Overlay Blocked",
+        message:
+          "Close any floating/small window app and tap back inside the test window immediately.",
+        seconds: 4,
+        reasonCode: "FLOATING_WINDOW_DETECTED",
+      });
+    };
+
+    const onWindowFocus = () => {
+      if (lockdownTypeRef.current === "FLOATING_WINDOW" && !isSmallOrSplitWindow()) {
+        clearLockdownOverlay();
+      }
+    };
+
+    // 3. Split-Screen / Small Window -> Instant blackout + 5s countdown -> Auto-Submit
+    let resizeDebounce = null;
+    const checkWindowSize = () => {
+      if (submittedRef.current || isCameraExempt()) return;
+      if (isSmallOrSplitWindow()) {
+        startViolationCountdown({
+          type: "SPLIT_SCREEN",
+          eventType: "SPLIT_SCREEN",
+          label: "Split-screen / small window",
+          title: "Split-Screen & Small Window Not Allowed",
+          message:
+            "Maximize Qurix to full screen right now. Small window or split-screen mode is disabled during tests.",
+          seconds: 5,
+          reasonCode: "SPLIT_SCREEN_OR_SMALL_WINDOW",
+        });
+      } else if (lockdownTypeRef.current === "SPLIT_SCREEN") {
+        clearLockdownOverlay();
+      }
+    };
+
+    const onResize = () => {
+      clearTimeout(resizeDebounce);
+      resizeDebounce = setTimeout(checkWindowSize, 150);
+    };
+
+    const initialSizeCheck = setTimeout(checkWindowSize, 400);
+
+    // 4. Screenshot, Print, Copy & DevTools shortcuts
+    const onKeyDownOrUp = (e) => {
+      if (submittedRef.current) return;
+      const violation = getBlockedExamShortcut(e);
+      if (!violation) return;
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (violation === "SCREENSHOT") {
+        flashPrivacyCurtain(2500);
+        try {
+          navigator.clipboard?.writeText?.("").catch(() => {});
+        } catch {
+          // Ignore clipboard permission errors
+        }
+        recordStrike("SCREENSHOT_ATTEMPT", "Screenshot attempt", {
+          autoSubmitOnLimit: true,
+        });
+      } else if (violation === "DEVTOOLS") {
+        flashPrivacyCurtain(1800);
+        recordStrike("WINDOW_BLUR", "Developer tools shortcut", {
+          autoSubmitOnLimit: true,
+        });
+      } else if (violation === "COPY_PRINT") {
+        setProctoringBanner(
+          "Copying, printing, or saving questions is disabled during tests."
+        );
+      }
+    };
+
+    const onContextMenu = (e) => {
+      e.preventDefault();
+    };
+
+    const onCopyOrCut = (e) => {
+      const tag = e.target?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      e.preventDefault();
+    };
+
+    const onDragStart = (e) => {
+      e.preventDefault();
+    };
+
+    const unsubscribeCapacitor = subscribeCapacitorAppState(
+      () => handleCallOrBackground(),
+      () => {
+        if (lockdownTypeRef.current === "FLOATING_WINDOW" && !isSmallOrSplitWindow()) {
+          clearLockdownOverlay();
+        }
+      }
+    );
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", onWindowFocus);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    window.addEventListener("keydown", onKeyDownOrUp, true);
+    window.addEventListener("keyup", onKeyDownOrUp, true);
+    document.addEventListener("contextmenu", onContextMenu);
+    document.addEventListener("copy", onCopyOrCut);
+    document.addEventListener("cut", onCopyOrCut);
+    document.addEventListener("dragstart", onDragStart);
 
     return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("blur", onBlur);
+      clearTimeout(initialSizeCheck);
+      clearTimeout(resizeDebounce);
+      clearTimeout(curtainTimerRef.current);
+      clearInterval(lockdownTimerRef.current);
+      unsubscribeCapacitor();
+      disableNativePrivacyScreen();
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", onWindowFocus);
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+      window.removeEventListener("keydown", onKeyDownOrUp, true);
+      window.removeEventListener("keyup", onKeyDownOrUp, true);
+      document.removeEventListener("contextmenu", onContextMenu);
+      document.removeEventListener("copy", onCopyOrCut);
+      document.removeEventListener("cut", onCopyOrCut);
+      document.removeEventListener("dragstart", onDragStart);
     };
-  }, [attemptId, test]);
+  }, [attemptId, buildSafetyNetPayloads, handleSubmit, test]);
 
   const goToQuestion = useCallback(
     (nextIdx) => {
@@ -884,8 +1149,102 @@ export default function TestRunnerPage() {
   };
   const allowDec = !isIntegerQ && Boolean(numCfg.allowDecimal);
 
+  const watermarkLabel = `QURIX • ${user?.name || user?.email || "CANDIDATE"} • ${String(
+    attemptId || ""
+  ).slice(-6)}`;
+
   return (
-    <div className="flex min-h-screen flex-col text-fg">
+    <>
+      {/* Anti-Print Fallback Screen */}
+      <div className="hidden min-h-screen items-center justify-center bg-slate-950 p-8 text-center text-white print:flex">
+        <div className="max-w-md space-y-2">
+          <p className="text-lg font-extrabold">Printing Disabled</p>
+          <p className="text-sm text-slate-300">
+            Screenshots, printing, and saving test screens are disabled under Qurix Exam Security.
+          </p>
+        </div>
+      </div>
+
+      {/* Subtle Anti-Leak Diagonal Watermark */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 z-20 select-none overflow-hidden opacity-[0.045] print:hidden"
+      >
+        <div className="grid h-full w-full -rotate-12 scale-125 grid-cols-2 gap-12 p-8 sm:grid-cols-3">
+          {Array.from({ length: 12 }).map((_, idx) => (
+            <div
+              key={idx}
+              className="flex items-center justify-center whitespace-nowrap text-xs font-black tracking-widest text-slate-900 dark:text-white"
+            >
+              {watermarkLabel}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Strict Privacy Blackout / Exam Lockdown Overlay */}
+      {(privacyCurtain || lockdownOverlay) && (
+        <div
+          role="alertdialog"
+          aria-modal="true"
+          onClick={() => {
+            if (
+              lockdownOverlay?.type === "FLOATING_WINDOW" &&
+              !lockdownOverlay.autoSubmitting &&
+              !isSmallOrSplitWindow()
+            ) {
+              clearInterval(lockdownTimerRef.current);
+              lockdownTypeRef.current = null;
+              setLockdownOverlay(null);
+              setPrivacyCurtain(false);
+            }
+          }}
+          className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-slate-950 p-6 text-center text-white select-none print:hidden"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-red-500/40 bg-slate-900 p-6 shadow-2xl">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-red-600/20 text-red-400">
+              <AlertTriangleIcon className="h-8 w-8" />
+            </div>
+            <h2 className="text-lg font-extrabold tracking-tight text-white">
+              {lockdownOverlay?.title || "Screen Protected"}
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              {lockdownOverlay?.message ||
+                "Screenshots and screen capture are disabled during tests."}
+            </p>
+
+            {lockdownOverlay?.autoSubmitting ? (
+              <div className="mt-5 inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-extrabold text-white">
+                <span>Auto-submitting your test...</span>
+              </div>
+            ) : lockdownOverlay?.countdownSec > 0 ? (
+              <div className="mt-5 space-y-3">
+                <div className="rounded-xl border border-amber-400/40 bg-amber-400/15 px-4 py-2.5 text-sm font-extrabold text-amber-300">
+                  Auto-submitting in {lockdownOverlay.countdownSec}s
+                </div>
+                {lockdownOverlay.type === "FLOATING_WINDOW" && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isSmallOrSplitWindow()) {
+                        clearInterval(lockdownTimerRef.current);
+                        lockdownTypeRef.current = null;
+                        setLockdownOverlay(null);
+                        setPrivacyCurtain(false);
+                      }
+                    }}
+                    className="w-full rounded-xl bg-white px-4 py-2.5 text-sm font-extrabold text-slate-950 transition hover:bg-slate-200"
+                  >
+                    I Closed It — Return to Test
+                  </button>
+                )}
+              </div>
+            ) : null}
+          </div>
+        </div>
+      )}
+
+      <div className="flex min-h-screen select-none flex-col text-fg print:hidden">
       {/* Sticky CBT Header */}
       <header className="q-exam-header animate-header-drop safe-top sticky top-0 z-30 border-b border-white/10">
         <div className="mx-auto max-w-7xl px-3.5 py-2.5 sm:px-4">
@@ -1538,6 +1897,7 @@ export default function TestRunnerPage() {
         confirmLabel="Leave to Dashboard"
         cancelLabel="Stay in Test"
       />
-    </div>
+      </div>
+    </>
   );
 }

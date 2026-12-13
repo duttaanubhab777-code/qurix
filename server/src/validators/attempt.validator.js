@@ -51,6 +51,7 @@ export const submitAttemptSchema = z.object({
   body: z
     .object({
       responses: z.array(responsePayloadSchema).max(300).optional(),
+      autoSubmitReason: z.string().trim().max(120).optional(),
     })
     .optional()
     .default({}),
@@ -59,7 +60,15 @@ export const submitAttemptSchema = z.object({
 export const proctoringEventSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z.object({
-    eventType: z.enum(["TAB_SWITCH", "FULLSCREEN_EXIT", "WINDOW_BLUR"]),
+    eventType: z.enum([
+      "TAB_SWITCH",
+      "FULLSCREEN_EXIT",
+      "WINDOW_BLUR",
+      "SCREENSHOT_ATTEMPT",
+      "SPLIT_SCREEN",
+      "FLOATING_WINDOW",
+      "CALL_OR_BACKGROUND",
+    ]),
   }),
 });
 

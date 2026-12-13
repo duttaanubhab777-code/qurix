@@ -56,7 +56,10 @@ export const submitAttempt = async (req, res) => {
   const data = await attemptService.submitAttempt(
     req.validated.params.id,
     req.user.id,
-    { responses: req.validated.body?.responses }
+    {
+      responses: req.validated.body?.responses,
+      autoSubmitReason: req.validated.body?.autoSubmitReason,
+    }
   );
   return ApiResponse.send(res, 200, "Attempt submitted and evaluated", data);
 };
