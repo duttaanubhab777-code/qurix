@@ -35,7 +35,7 @@ const FEATURES = [
 ];
 
 export default function HomePage() {
-  const { isAuthenticated, isReviewer } = useAuth();
+  const { isAuthenticated, isReviewer, loading: authLoading } = useAuth();
 
   return (
     <div className="space-y-10 py-3 animate-fade-up">
@@ -92,6 +92,14 @@ export default function HomePage() {
                   <TrophyIcon className="w-5 h-5" />
                   <span>Leaderboards</span>
                 </Link>
+              </div>
+            ) : authLoading ? (
+              <div
+                className="flex flex-wrap items-center gap-3 pt-2"
+                aria-label="Checking session"
+              >
+                <div className="h-12 w-48 rounded-2xl bg-surface-2 animate-pulse" />
+                <div className="h-12 w-40 rounded-2xl bg-surface-2 animate-pulse" />
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-3 pt-2">

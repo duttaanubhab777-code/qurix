@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { getErrorMessage } from "../../utils/format.js";
 import qurixIcon from "../../assets/images/qurix-icon.png";
@@ -22,17 +22,11 @@ const OTP_ERROR_MESSAGES = {
 };
 
 export default function LoginPage() {
-  const { login, isAuthenticated } = useAuth();
+  const { login, isAuthenticated, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const redirectTo = location.state?.from?.pathname || "/dashboard";
-
-  useEffect(() => {
-    if (isAuthenticated) {
-      navigate(redirectTo, { replace: true });
-    }
-  }, [isAuthenticated, navigate, redirectTo]);
 
   const verifiedFlag = searchParams.get("verified");
   const rawOtpError = searchParams.get("otp_error");
@@ -45,6 +39,23 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState(otpError);
   const [submitting, setSubmitting] = useState(false);
+
+  // Synchronously redirect authenticated users without ever painting the Sign In form
+  if (isAuthenticated) {
+    return <Navigate to={redirectTo} replace />;
+  }
+
+  // Never flash the Sign In form while verifying an existing HttpOnly cookie session
+  if (authLoading) {
+    return (
+      <div
+        className="flex min-h-[50vh] items-center justify-center"
+        aria-label="Checking session"
+      >
+        <div className="h-8 w-8 animate-spin rounded-full border-3 border-primary border-t-transparent" />
+      </div>
+    );
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();

@@ -1,8 +1,13 @@
 import { createContext, useContext, useEffect, useState, useCallback, useMemo } from "react";
 import { authApi } from "../services/auth.api.js";
 import { AUTH_EXPIRED_EVENT } from "../services/api.js";
+import { clearAllCache } from "../utils/queryCache.js";
 
 const AuthContext = createContext(null);
+
+// Non-sensitive UI profile snapshot (zero tokens/secrets — HttpOnly cookies remain sole auth authority).
+// Hydrates logged-in UI on frame 1 so returning users never see a "Sign In" flash while /auth/me verifies.
+export const UI_PROFILE_STORAGE_KEY = "qurix_ui_profile";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -12,20 +17,72 @@ const normalizeClientRole = (role) => {
   return role;
 };
 
+const normalizeUser = (raw) => {
+  if (!raw || typeof raw !== "object") return null;
+  const role = normalizeClientRole(raw.role);
+  return {
+    ...raw,
+    role,
+    permissions: Array.isArray(raw.permissions) ? raw.permissions : [],
+  };
+};
+
+const readUiProfileSnapshot = () => {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(UI_PROFILE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || !parsed._id) return null;
+    return normalizeUser(parsed);
+  } catch {
+    return null;
+  }
+};
+
+const writeUiProfileSnapshot = (user) => {
+  if (typeof window === "undefined") return;
+  try {
+    if (!user || !user._id) {
+      window.localStorage.removeItem(UI_PROFILE_STORAGE_KEY);
+      return;
+    }
+    const safeSnapshot = {
+      _id: user._id,
+      fullName: user.fullName || "",
+      username: user.username || "",
+      role: normalizeClientRole(user.role),
+      avatarUrl: user.avatarUrl || null,
+      permissions: Array.isArray(user.permissions) ? user.permissions : [],
+      preferences: user.preferences || {},
+    };
+    window.localStorage.setItem(UI_PROFILE_STORAGE_KEY, JSON.stringify(safeSnapshot));
+  } catch {
+    // ignore storage quota / private-mode errors
+  }
+};
+
+export const clearUiProfileSnapshot = () => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(UI_PROFILE_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+};
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState(() => readUiProfileSnapshot());
+  // If we hydrated a warm UI snapshot, render authenticated UI immediately while /auth/me revalidates in background.
+  const [loading, setLoading] = useState(() => !readUiProfileSnapshot());
   const [connectionError, setConnectionError] = useState(false);
 
-  const normalizeUser = (raw) => {
-    if (!raw) return null;
-    const role = normalizeClientRole(raw.role);
-    return {
-      ...raw,
-      role,
-      permissions: Array.isArray(raw.permissions) ? raw.permissions : [],
-    };
-  };
+  const commitUser = useCallback((rawUser) => {
+    const normalized = normalizeUser(rawUser);
+    setUser(normalized);
+    writeUiProfileSnapshot(normalized);
+    return normalized;
+  }, []);
 
   const fetchProfile = useCallback(async () => {
     setConnectionError(false);
@@ -34,14 +91,15 @@ export function AuthProvider({ children }) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const res = await authApi.me();
-        setUser(normalizeUser(res?.data?.user || null));
+        commitUser(res?.data?.user || null);
         setConnectionError(false);
         setLoading(false);
         return;
       } catch (err) {
         const status = err?.response?.status;
         if (status === 401 || status === 403) {
-          setUser(null);
+          commitUser(null);
+          clearAllCache();
           setConnectionError(false);
           setLoading(false);
           return;
@@ -55,7 +113,7 @@ export function AuthProvider({ children }) {
         setLoading(false);
       }
     }
-  }, []);
+  }, [commitUser]);
 
   useEffect(() => {
     // Always verify session via HttpOnly cookies on app boot
@@ -64,27 +122,28 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const onExpired = () => {
-      setUser(null);
+      commitUser(null);
+      clearAllCache();
       setConnectionError(false);
       setLoading(false);
     };
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
     return () => window.removeEventListener(AUTH_EXPIRED_EVENT, onExpired);
-  }, []);
+  }, [commitUser]);
 
   const login = async (credentials) => {
     const res = await authApi.login(credentials);
-    const u = normalizeUser(res?.data?.user || null);
-    setUser(u);
+    const u = commitUser(res?.data?.user || null);
     setConnectionError(false);
+    setLoading(false);
     return u;
   };
 
   const register = async (payload) => {
     const res = await authApi.register(payload);
-    const u = normalizeUser(res?.data?.user || null);
-    setUser(u);
+    const u = commitUser(res?.data?.user || null);
     setConnectionError(false);
+    setLoading(false);
     return u;
   };
 
@@ -94,8 +153,10 @@ export function AuthProvider({ children }) {
     } catch {
       // ignore network error during logout
     } finally {
-      setUser(null);
+      commitUser(null);
+      clearAllCache();
       setConnectionError(false);
+      setLoading(false);
     }
   };
 
@@ -151,3 +212,5 @@ export const useAuth = () => {
   if (!ctx) throw new Error("useAuth must be used inside AuthProvider");
   return ctx;
 };
+
+export const useOptionalAuth = () => useContext(AuthContext);

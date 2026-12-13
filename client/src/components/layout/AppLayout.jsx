@@ -26,7 +26,7 @@ import {
 } from "../ui/Icons.jsx";
 
 export default function AppLayout() {
-  const { user, role, isAuthenticated, isReviewer, logout } = useAuth();
+  const { user, role, isAuthenticated, isReviewer, loading: authLoading, logout } = useAuth();
   const { isDark, cycleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -269,6 +269,11 @@ export default function AppLayout() {
                           <span>Profile &amp; Settings</span>
                         </NavLink>
                       </>
+                    ) : authLoading ? (
+                      <div className="space-y-2 p-2" aria-label="Checking session">
+                        <div className="h-9 rounded-2xl bg-surface-2 animate-pulse" />
+                        <div className="h-9 rounded-2xl bg-surface-2 animate-pulse" />
+                      </div>
                     ) : (
                       <>
                         <Link
@@ -370,6 +375,11 @@ export default function AppLayout() {
                   ring
                 />
               </Link>
+            ) : authLoading ? (
+              <span
+                aria-label="Checking session"
+                className="inline-block h-9 w-9 shrink-0 rounded-full bg-surface-2 animate-pulse"
+              />
             ) : (
               <Link
                 to="/register"

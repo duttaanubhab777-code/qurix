@@ -1,9 +1,24 @@
 import { useEffect, useState } from "react";
+import * as AuthModule from "../../context/AuthContext.jsx";
 import qurixLogo from "../../assets/images/qurix-logo.png";
 
 const SPLASH_SESSION_KEY = "qurix-splash-seen";
+const MAX_AUTH_WAIT_MS = 4500;
 
-export default function SplashScreen({ forceShow = false, durationMs = 1100 }) {
+export default function SplashScreen({ forceShow = false, durationMs = 950 }) {
+  let authLoading = false;
+  try {
+    const auth =
+      typeof AuthModule.useOptionalAuth === "function"
+        ? AuthModule.useOptionalAuth()
+        : typeof AuthModule.useAuth === "function"
+          ? AuthModule.useAuth()
+          : null;
+    authLoading = Boolean(auth?.loading);
+  } catch {
+    authLoading = false;
+  }
+
   const [phase, setPhase] = useState(() => {
     if (forceShow) return "visible";
     if (typeof window === "undefined") return "done";
@@ -18,12 +33,39 @@ export default function SplashScreen({ forceShow = false, durationMs = 1100 }) {
     return "visible";
   });
 
+  const [minElapsed, setMinElapsed] = useState(false);
+  const [maxTimedOut, setMaxTimedOut] = useState(false);
+
+  // Enforce minimum smooth splash animation time and a hard safety ceiling
   useEffect(() => {
     if (phase !== "visible") return undefined;
 
-    const exitTimer = window.setTimeout(() => {
-      setPhase("exiting");
+    const minTimer = window.setTimeout(() => {
+      setMinElapsed(true);
     }, durationMs);
+
+    const safetyTimer = window.setTimeout(() => {
+      setMaxTimedOut(true);
+    }, Math.max(durationMs + 300, MAX_AUTH_WAIT_MS));
+
+    return () => {
+      window.clearTimeout(minTimer);
+      window.clearTimeout(safetyTimer);
+    };
+  }, [phase, durationMs]);
+
+  // Only fade out once BOTH the minimum animation AND initial auth check have finished
+  useEffect(() => {
+    if (phase !== "visible") return undefined;
+    if (!minElapsed) return undefined;
+    if (authLoading && !maxTimedOut) return undefined;
+
+    setPhase("exiting");
+    return undefined;
+  }, [phase, minElapsed, authLoading, maxTimedOut]);
+
+  useEffect(() => {
+    if (phase !== "exiting") return undefined;
 
     const doneTimer = window.setTimeout(() => {
       try {
@@ -32,13 +74,10 @@ export default function SplashScreen({ forceShow = false, durationMs = 1100 }) {
         // ignore storage errors
       }
       setPhase("done");
-    }, durationMs + 320);
+    }, 320);
 
-    return () => {
-      window.clearTimeout(exitTimer);
-      window.clearTimeout(doneTimer);
-    };
-  }, [phase, durationMs]);
+    return () => window.clearTimeout(doneTimer);
+  }, [phase]);
 
   if (phase === "done") return null;
 
