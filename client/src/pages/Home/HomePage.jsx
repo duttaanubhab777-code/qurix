@@ -1,4 +1,4 @@
-import { Link } from "react-router-dom";
+import { Link, Navigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import qurixLogo from "../../assets/images/qurix-logo.png";
 import qurixBookIcon from "../../assets/images/qurix-book-icon.png";
@@ -35,7 +35,12 @@ const FEATURES = [
 ];
 
 export default function HomePage() {
-  const { isAuthenticated, isReviewer, loading: authLoading } = useAuth();
+  const { isAuthenticated, loading: authLoading } = useAuth();
+
+  // Logged-in users opening "/" go straight to /dashboard (zero landing/Sign-In flash)
+  if (isAuthenticated) {
+    return <Navigate to="/dashboard" replace />;
+  }
 
   return (
     <div className="space-y-10 py-3 animate-fade-up">
@@ -68,32 +73,7 @@ export default function HomePage() {
               Generate adaptive JEE Main, WBJEE, NEET, WBCHSE Board, and Fun Trivia tests in seconds—complete with KaTeX math, live proctoring, and instant step-by-step solutions.
             </p>
 
-            {isAuthenticated ? (
-              <div className="flex flex-wrap items-center gap-3 pt-2">
-                <Link
-                  to="/practice"
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl bg-primary px-6 py-3 text-base font-bold text-primary-fg shadow-xs hover:opacity-92 transition-opacity active:scale-[0.98]"
-                >
-                  <span>Start Practicing</span>
-                  <ArrowRightIcon className="w-5 h-5" />
-                </Link>
-                {isReviewer && (
-                  <Link
-                    to="/question-bank"
-                    className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-line-strong bg-surface px-5 py-3 text-base font-bold text-fg hover:bg-surface-2 transition-colors"
-                  >
-                    <span>Question Bank</span>
-                  </Link>
-                )}
-                <Link
-                  to="/leaderboards"
-                  className="inline-flex min-h-[48px] items-center gap-2 rounded-2xl border border-warning/35 bg-warning/12 px-5 py-3 text-base font-bold text-warning hover:bg-warning/18 transition-colors"
-                >
-                  <TrophyIcon className="w-5 h-5" />
-                  <span>Leaderboards</span>
-                </Link>
-              </div>
-            ) : authLoading ? (
+            {authLoading ? (
               <div
                 className="flex flex-wrap items-center gap-3 pt-2"
                 aria-label="Checking session"

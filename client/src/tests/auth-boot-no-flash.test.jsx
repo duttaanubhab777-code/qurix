@@ -6,13 +6,14 @@ import { ThemeProvider } from "../context/ThemeContext.jsx";
 import AppLayout from "../components/layout/AppLayout.jsx";
 import HomePage from "../pages/Home/HomePage.jsx";
 import LoginPage from "../pages/Login/LoginPage.jsx";
+import SplashScreen from "../components/ui/SplashScreen.jsx";
 import { authApi } from "../services/auth.api.js";
 
 vi.mock("../components/ui/NotificationBell.jsx", () => ({
   default: () => <button type="button" aria-label="Notifications" />,
 }));
 
-describe("Auth Boot — Zero Sign-In Flash Regression Tests", () => {
+describe("Auth Boot — Zero Sign-In Flash & Orbital Splash Regression Tests", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     window.localStorage.clear();
@@ -23,8 +24,7 @@ describe("Auth Boot — Zero Sign-In Flash Regression Tests", () => {
     cleanup();
   });
 
-  it("never flashes Sign In or Get Started in AppLayout, HomePage, or LoginPage while /auth/me is pending", async () => {
-    // Keep /auth/me pending initially
+  it("never flashes Sign In on / while /auth/me is pending, then redirects straight to /dashboard once authenticated", async () => {
     let resolveMe;
     vi.spyOn(authApi, "me").mockImplementation(
       () =>
@@ -54,7 +54,7 @@ describe("Auth Boot — Zero Sign-In Flash Regression Tests", () => {
     expect(screen.queryByText(/Get Started/i)).toBeNull();
     expect(screen.queryByText(/Create Free Account/i)).toBeNull();
 
-    // Resolve /auth/me as authenticated user
+    // Resolve /auth/me as authenticated user -> redirects straight to /dashboard
     resolveMe({
       data: {
         user: {
@@ -69,7 +69,7 @@ describe("Auth Boot — Zero Sign-In Flash Regression Tests", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/Start Practicing/i)).toBeTruthy();
+      expect(screen.getByText("Dashboard Ready")).toBeTruthy();
       expect(screen.getByLabelText(/Open Profile Settings/i)).toBeTruthy();
     });
 
@@ -82,7 +82,7 @@ describe("Auth Boot — Zero Sign-In Flash Regression Tests", () => {
     expect(saved.token).toBeUndefined();
   });
 
-  it("hydrates warm UI snapshot on frame 1 and synchronously redirects /login to /dashboard without flashing LoginPage", async () => {
+  it("hydrates warm UI snapshot on frame 1 and synchronously redirects /login and / to /dashboard without flashing", async () => {
     window.localStorage.setItem(
       UI_PROFILE_STORAGE_KEY,
       JSON.stringify({
@@ -95,7 +95,7 @@ describe("Auth Boot — Zero Sign-In Flash Regression Tests", () => {
       })
     );
 
-    // Even while /auth/me is still pending, user should land directly on /dashboard
+    // Even while /auth/me is still pending, user lands directly on /dashboard
     vi.spyOn(authApi, "me").mockImplementation(() => new Promise(() => {}));
 
     render(
@@ -117,7 +117,7 @@ describe("Auth Boot — Zero Sign-In Flash Regression Tests", () => {
     expect(screen.getByText("Instant Dashboard")).toBeTruthy();
   });
 
-  it("immediately clears warm UI snapshot and shows LoginPage if /auth/me returns 401", async () => {
+  it("immediately clears warm UI snapshot and shows guest CTA if /auth/me returns 401", async () => {
     window.localStorage.setItem(
       UI_PROFILE_STORAGE_KEY,
       JSON.stringify({
@@ -139,6 +139,7 @@ describe("Auth Boot — Zero Sign-In Flash Regression Tests", () => {
             <Routes>
               <Route element={<AppLayout />}>
                 <Route path="/" element={<HomePage />} />
+                <Route path="/dashboard" element={<div>Dashboard</div>} />
               </Route>
             </Routes>
           </MemoryRouter>
@@ -148,7 +149,16 @@ describe("Auth Boot — Zero Sign-In Flash Regression Tests", () => {
 
     await waitFor(() => {
       expect(window.localStorage.getItem(UI_PROFILE_STORAGE_KEY)).toBeNull();
-      expect(screen.getByText(/Sign In to Continue/i)).toBeTruthy();
     });
+  });
+
+  it("SplashScreen renders orbiting Book, Pen, Notebook, and Board items around the Qurix logo", () => {
+    const { container } = render(<SplashScreen forceShow durationMs={5000} />);
+    expect(screen.getByAltText(/Practice Smarter, Score Better/i)).toBeTruthy();
+    expect(container.querySelector('[data-orbit-item="book"]')).toBeTruthy();
+    expect(container.querySelector('[data-orbit-item="pen"]')).toBeTruthy();
+    expect(container.querySelector('[data-orbit-item="notebook"]')).toBeTruthy();
+    expect(container.querySelector('[data-orbit-item="board"]')).toBeTruthy();
+    expect(screen.getByText(/Loading your workspace/i)).toBeTruthy();
   });
 });

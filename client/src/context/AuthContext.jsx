@@ -75,6 +75,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => readUiProfileSnapshot());
   // If we hydrated a warm UI snapshot, render authenticated UI immediately while /auth/me revalidates in background.
   const [loading, setLoading] = useState(() => !readUiProfileSnapshot());
+  const [serverWaking, setServerWaking] = useState(false);
   const [connectionError, setConnectionError] = useState(false);
 
   const commitUser = useCallback((rawUser) => {
@@ -86,32 +87,43 @@ export function AuthProvider({ children }) {
 
   const fetchProfile = useCallback(async () => {
     setConnectionError(false);
-    // Retry up to 2 times on transient network / Render cold-start 5xx errors
-    // so a temporary blip never kicks an authenticated user to /login.
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      try {
-        const res = await authApi.me();
-        commitUser(res?.data?.user || null);
-        setConnectionError(false);
-        setLoading(false);
-        return;
-      } catch (err) {
-        const status = err?.response?.status;
-        if (status === 401 || status === 403) {
-          commitUser(null);
-          clearAllCache();
+    const wakeTimer =
+      typeof window !== "undefined"
+        ? window.setTimeout(() => setServerWaking(true), 1500)
+        : null;
+
+    try {
+      // Retry up to 2 times on transient network / Render cold-start 5xx errors
+      // so a temporary blip never kicks an authenticated user to /login.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          const res = await authApi.me();
+          commitUser(res?.data?.user || null);
           setConnectionError(false);
           setLoading(false);
           return;
+        } catch (err) {
+          const status = err?.response?.status;
+          if (status === 401 || status === 403) {
+            commitUser(null);
+            clearAllCache();
+            setConnectionError(false);
+            setLoading(false);
+            return;
+          }
+          if (attempt < 2) {
+            setServerWaking(true);
+            await sleep(1200 * (attempt + 1));
+            continue;
+          }
+          // Transient network / server cold-start failure after retries
+          setConnectionError(true);
+          setLoading(false);
         }
-        if (attempt < 2) {
-          await sleep(1200 * (attempt + 1));
-          continue;
-        }
-        // Transient network / server cold-start failure after retries
-        setConnectionError(true);
-        setLoading(false);
       }
+    } finally {
+      if (wakeTimer !== null) window.clearTimeout(wakeTimer);
+      setServerWaking(false);
     }
   }, [commitUser]);
 
@@ -125,6 +137,7 @@ export function AuthProvider({ children }) {
       commitUser(null);
       clearAllCache();
       setConnectionError(false);
+      setServerWaking(false);
       setLoading(false);
     };
     window.addEventListener(AUTH_EXPIRED_EVENT, onExpired);
@@ -156,6 +169,7 @@ export function AuthProvider({ children }) {
       commitUser(null);
       clearAllCache();
       setConnectionError(false);
+      setServerWaking(false);
       setLoading(false);
     }
   };
@@ -189,6 +203,7 @@ export function AuthProvider({ children }) {
         permissions,
         can,
         loading,
+        serverWaking,
         connectionError,
         isAuthenticated: Boolean(user),
         isSuperAdmin,
