@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import * as AuthModule from "../../context/AuthContext.jsx";
 import qurixLogo from "../../assets/images/qurix-logo.png";
+import qurixIcon from "../../assets/images/qurix-icon.png";
 
 const SPLASH_SESSION_KEY = "qurix-splash-seen";
 const MAX_AUTH_WAIT_MS = 6000;
@@ -163,7 +164,7 @@ export default function SplashScreen({ forceShow = false, durationMs = 1350 }) {
       className={`qurix-splash ${phase === "exiting" ? "qurix-splash-exit" : ""}`}
     >
       {/* Orbital Stage: Flying Book, Pen, Notebook & Board circling the Qurix Logo */}
-      <div className="relative flex h-[288px] w-[288px] items-center justify-center sm:h-[348px] sm:w-[348px]">
+      <div className="relative flex h-[240px] w-[240px] items-center justify-center sm:h-[300px] sm:w-[300px]">
         {/* Soft GPU-composited halo */}
         <div
           aria-hidden="true"
@@ -202,17 +203,20 @@ export default function SplashScreen({ forceShow = false, durationMs = 1350 }) {
           <span className="absolute left-0 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-400 shadow-sm" />
         </div>
 
-        {/* Centerpiece: Large Qurix Logo with "Practice Smarter, Score Better" */}
-        <div className="qurix-splash-logo relative z-10 rounded-3xl bg-white/98 px-5 py-4 shadow-xl ring-1 ring-black/8 sm:px-7 sm:py-5">
-          <img
-            src={qurixLogo}
-            alt="Qurix — Practice Smarter, Score Better"
-            width="240"
-            height="78"
-            decoding="async"
-            className="h-14 w-auto object-contain sm:h-20"
-          />
-        </div>
+        {/* Centerpiece: app icon inside the orbit */}
+        <img src={qurixIcon} alt="" className="relative z-10 h-20 w-20 rounded-2xl bg-white p-2 shadow-xl sm:h-24 sm:w-24" />
+      </div>
+
+      {/* Full logo, large enough for its tagline to be readable */}
+      <div className="qurix-splash-logo mt-8 rounded-3xl bg-white p-1 shadow-xl">
+        <img
+          src={qurixLogo}
+          alt="Qurix — Practice Smarter, Score Better"
+          width="600"
+          height="270"
+          decoding="async"
+          className="h-auto w-[min(86vw,440px,58vh)] object-contain"
+        />
       </div>
 
       {/* Multi-Ring Kinetic Spinner + Progress Bar + Server Wake-Up Status */}
@@ -242,9 +246,6 @@ export default function SplashScreen({ forceShow = false, durationMs = 1350 }) {
           </span>
         </div>
 
-        <p className="mt-2 text-[11px] font-bold tracking-widest uppercase text-muted/80 animate-fade-up">
-          Practice Smarter • Score Better
-        </p>
       </div>
     </div>
   );

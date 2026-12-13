@@ -24,9 +24,11 @@ import {
   MoonIcon,
   DownloadIcon,
 } from "../ui/Icons.jsx";
+import MenuSubSheet from "./MenuSubSheet.jsx";
 
 export default function AppLayout() {
-  const { user, role, isAuthenticated, isReviewer, loading: authLoading, logout } = useAuth();
+  const { user, role, isAuthenticated, isReviewer, isAdmin, isSuperAdmin, can, loading: authLoading, logout } = useAuth();
+  const [subItem, setSubItem] = useState(null);
   const { isDark, cycleTheme } = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
@@ -51,7 +53,8 @@ export default function AppLayout() {
   // Close popup menu on route change
   useEffect(() => {
     setMenuOpen(false);
-  }, [location.pathname]);
+    setSubItem(null);
+  }, [location.key]);
 
   // Close popup menu on outside click or Escape key
   useEffect(() => {
@@ -88,6 +91,11 @@ export default function AppLayout() {
         ]
       : []),
   ];
+
+  const openSub = (item) => {
+    setMenuOpen(false);
+    setSubItem(item);
+  };
 
   const handleLogout = async () => {
     setMenuOpen(false);
@@ -232,42 +240,23 @@ export default function AppLayout() {
                   <div className="space-y-0.5">
                     {isAuthenticated ? (
                       <>
-                        {navItems.map(({ to, label, icon: Icon }, idx) => (
-                          <NavLink
-                            key={to}
-                            to={to}
+                        {[...navItems, { to: "/profile", label: "Profile & Settings", icon: UserIcon }].map((item, idx) => (
+                          <button
+                            key={item.to}
+                            type="button"
                             role="menuitem"
-                            onClick={() => setMenuOpen(false)}
+                            aria-haspopup="dialog"
+                            onClick={() => openSub(item)}
                             style={{ "--mi": idx }}
-                            className={({ isActive }) =>
-                              `qurix-menu-item flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold transition-colors ${
-                                isActive
-                                  ? "bg-primary/12 text-primary"
-                                  : "text-fg hover:bg-surface-2"
-                              }`
-                            }
+                            className={`qurix-menu-item flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-sm font-bold transition-colors ${
+                              location.pathname.startsWith(item.to) ? "bg-primary/12 text-primary" : "text-fg hover:bg-surface-2"
+                            }`}
                           >
-                            <Icon className="h-4.5 w-4.5 shrink-0" />
-                            <span>{label}</span>
-                          </NavLink>
+                            <item.icon className="h-4.5 w-4.5 shrink-0" />
+                            <span className="flex-1">{item.label}</span>
+                            <span aria-hidden="true" className="text-lg text-muted">›</span>
+                          </button>
                         ))}
-
-                        <NavLink
-                          to="/profile"
-                          role="menuitem"
-                          onClick={() => setMenuOpen(false)}
-                          style={{ "--mi": navItems.length }}
-                          className={({ isActive }) =>
-                            `qurix-menu-item flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold transition-colors ${
-                              isActive
-                                ? "bg-primary/12 text-primary"
-                                : "text-fg hover:bg-surface-2"
-                            }`
-                          }
-                        >
-                          <UserIcon className="h-4.5 w-4.5 shrink-0" />
-                          <span>Profile &amp; Settings</span>
-                        </NavLink>
                       </>
                     ) : authLoading ? (
                       <div className="space-y-2 p-2" aria-label="Checking session">
@@ -403,6 +392,16 @@ export default function AppLayout() {
       >
         <Outlet />
       </main>
+
+      <MenuSubSheet
+        item={subItem}
+        auth={{ isReviewer, isAdmin, isSuperAdmin, can }}
+        onClose={() => setSubItem(null)}
+        onBack={() => {
+          setSubItem(null);
+          setMenuOpen(true);
+        }}
+      />
 
       {/* Fixed Horizontally Scrollable Bottom Navbar — ONLY visible when logged in */}
       {isAuthenticated && (

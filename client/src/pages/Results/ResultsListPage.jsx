@@ -1,6 +1,6 @@
-import { useCallback, useState } from "react";
+import { useEffect, useCallback, useState } from "react";
 import { useCachedQuery } from "../../utils/queryCache.js";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { resultApi } from "../../services/result.api.js";
 import { formatDateIST, getErrorMessage } from "../../utils/format.js";
 import {
@@ -28,6 +28,10 @@ const DOMAIN_TABS = [
 
 export default function ResultsListPage() {
   const [domain, setDomain] = useState("");
+  const location = useLocation();
+  useEffect(() => {
+    if (location.state?.domain !== undefined) setDomain(location.state.domain);
+  }, [location.key]);
 
   const fetcher = useCallback(async () => {
     const params = { limit: 30 };

@@ -5,18 +5,9 @@ import { adminApi } from "../../../services/admin.api.js";
 import { getErrorMessage } from "../../../utils/format.js";
 import {
   Card,
-  Badge,
   Skeleton,
   ErrorState,
 } from "../../../components/ui/index.js";
-import {
-  UserIcon,
-  BookOpenIcon,
-  ClipboardCheckIcon,
-  AlertTriangleIcon,
-  ArrowRightIcon,
-  SparklesIcon,
-} from "../../../components/ui/Icons.jsx";
 
 /**
  * Pure inline SVG 14-day sparkline — zero external charting library (§5.1).
@@ -97,13 +88,13 @@ export default function AdminOverviewPage() {
     {
       label: "Pending Question Reviews",
       count: counts.pendingQuestions ?? counts.pendingReviews ?? 0,
-      to: "/admin/studio",
+      to: "/admin/studio?tab=review",
       tone: "warning",
     },
     {
       label: "Pending Manual Grading",
       count: counts.pendingGrading ?? counts.pendingManualAttempts ?? 0,
-      to: "/admin/studio",
+      to: "/admin/studio?tab=grading",
       tone: "info",
     },
     {
@@ -146,49 +137,37 @@ export default function AdminOverviewPage() {
         </div>
       ) : (
         <>
-          {/* KPI Cards */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {[
-              {
-                label: "Total Users",
-                value: counts.totalUsers ?? counts.users ?? 0,
-                icon: UserIcon,
-                tone: "bg-primary-soft text-primary",
-              },
-              {
-                label: "Questions in Bank",
-                value: counts.totalQuestions ?? counts.questions ?? 0,
-                icon: BookOpenIcon,
-                tone: "bg-success-soft text-success",
-              },
-              {
-                label: "Test Attempts",
-                value: counts.totalAttempts ?? counts.attempts ?? 0,
-                icon: ClipboardCheckIcon,
-                tone: "bg-info-soft text-info",
-              },
-              {
-                label: "Pending Reviews",
-                value: counts.pendingQuestions ?? counts.pendingReviews ?? 0,
-                icon: AlertTriangleIcon,
-                tone: "bg-warning-soft text-warning",
-              },
-            ].map(({ label, value, icon: Icon, tone }) => (
-              <Card key={label} className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
-                    {label}
-                  </p>
-                  <p className="mt-2 text-2xl font-extrabold text-fg">{value}</p>
-                </div>
-                <span
-                  className={`inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl ${tone}`}
+          <section className="space-y-3">
+            <h2 className="text-base font-bold text-fg">Needs Attention</h2>
+            <div className="grid gap-3 sm:grid-cols-3">
+              {attentionItems.map((item) => (
+                <Link
+                  key={item.label}
+                  to={item.to}
+                  className={`flex items-center gap-4 rounded-2xl border p-4 transition-colors hover:border-primary sm:flex-col sm:items-start sm:gap-2 ${
+                    item.count > 0 ? "border-warning bg-warning-soft" : "border-line bg-surface"
+                  }`}
                 >
-                  <Icon className="h-5 w-5" />
-                </span>
-              </Card>
+                  <span className="min-w-12 font-display text-4xl font-extrabold text-fg">{item.count}</span>
+                  <span className="text-sm font-semibold text-fg">{item.label}</span>
+                </Link>
+              ))}
+            </div>
+          </section>
+
+          <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-3xl border border-line bg-line lg:grid-cols-4">
+            {[
+              ["Total Users", counts.totalUsers ?? counts.users ?? 0],
+              ["Questions in Bank", counts.totalQuestions ?? counts.questions ?? 0],
+              ["Test Attempts", counts.totalAttempts ?? counts.attempts ?? 0],
+              ["Suspended", counts.suspendedUsers ?? 0],
+            ].map(([label, value]) => (
+              <div key={label} className="bg-surface p-4 sm:p-5">
+                <dt className="text-xs font-semibold text-fg-muted">{label}</dt>
+                <dd className="mt-1 font-display text-3xl font-extrabold text-fg sm:text-4xl">{value}</dd>
+              </div>
             ))}
-          </div>
+          </dl>
 
           {/* 14-Day Inline SVG Sparklines */}
           <div className="grid gap-4 md:grid-cols-3">
@@ -215,55 +194,6 @@ export default function AdminOverviewPage() {
             </Card>
           </div>
 
-          {/* Needs Attention + Quick Links */}
-          <div className="grid gap-6 lg:grid-cols-12">
-            <Card className="lg:col-span-7 space-y-3">
-              <h2 className="text-base font-bold text-fg">Needs Attention</h2>
-              <div className="divide-y divide-border">
-                {attentionItems.map((item) => (
-                  <Link
-                    key={item.label}
-                    to={item.to}
-                    className="-mx-2 flex items-center justify-between gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-surface-2"
-                  >
-                    <span className="text-sm font-semibold text-fg">{item.label}</span>
-                    <div className="flex items-center gap-2">
-                      <Badge tone={item.count > 0 ? item.tone : "neutral"}>
-                        {item.count}
-                      </Badge>
-                      <ArrowRightIcon className="h-4 w-4 text-fg-muted" />
-                    </div>
-                  </Link>
-                ))}
-              </div>
-            </Card>
-
-            <Card className="lg:col-span-5 space-y-3">
-              <h2 className="flex items-center gap-1.5 text-base font-bold text-fg">
-                <SparklesIcon className="h-4 w-4 text-primary" />
-                <span>Quick Shortcuts</span>
-              </h2>
-              <div className="grid grid-cols-2 gap-2.5">
-                {[
-                  { to: "/admin/studio", label: "Question Studio" },
-                  { to: "/admin/exams", label: "Exams & Blueprints" },
-                  { to: "/admin/passages", label: "Passages" },
-                  { to: "/admin/users", label: "Manage Users" },
-                  { to: "/admin/audit", label: "Audit Logs" },
-                  { to: "/question-bank", label: "Question Bank" },
-                ].map((link) => (
-                  <Link
-                    key={link.to}
-                    to={link.to}
-                    className="flex min-h-11 items-center justify-between rounded-xl border border-border bg-surface-2/60 px-3 py-2 text-xs font-bold text-fg transition-colors hover:border-primary/40 hover:text-primary"
-                  >
-                    <span className="truncate">{link.label}</span>
-                    <ArrowRightIcon className="h-3.5 w-3.5 shrink-0" />
-                  </Link>
-                ))}
-              </div>
-            </Card>
-          </div>
         </>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useTheme } from "../../context/ThemeContext.jsx";
 import { useToast } from "../../context/ToastContext.jsx";
@@ -86,6 +86,11 @@ export default function ProfilePage() {
   const [exams, setExams] = useState([]);
 
   const [currentPassword, setCurrentPassword] = useState("");
+  const location = useLocation();
+  useEffect(() => {
+    const id = location.state?.section;
+    if (id) document.getElementById(`profile-section-${id}`)?.scrollIntoView?.({ block: "center" });
+  }, [location.key]);
   const [newPassword, setNewPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [pwSaving, setPwSaving] = useState(false);
@@ -312,7 +317,7 @@ export default function ProfilePage() {
       </div>
 
       {/* Appearance & Motion */}
-      <Card className="space-y-5">
+      <Card id="profile-section-appearance" className="space-y-5">
         <div className="flex items-center gap-2">
           <SparklesIcon className="h-5 w-5 text-primary" />
           <h2 className="text-lg font-bold text-fg">Appearance &amp; Motion</h2>
@@ -355,7 +360,7 @@ export default function ProfilePage() {
 
       {/* Personal Details + Target Exams */}
       <form onSubmit={handleSaveProfile}>
-        <Card className="space-y-5">
+        <Card id="profile-section-details" className="space-y-5">
           <h2 className="text-lg font-bold text-fg">Personal Details &amp; Goals</h2>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -466,7 +471,7 @@ export default function ProfilePage() {
 
       {/* Change Password */}
       <form onSubmit={handlePasswordChange}>
-        <Card className="space-y-4">
+        <Card id="profile-section-password" className="space-y-4">
           <div className="flex items-center gap-2">
             <ShieldCheckIcon className="h-5 w-5 text-primary" />
             <div>
@@ -511,7 +516,7 @@ export default function ProfilePage() {
       </form>
 
       {/* Active Sessions */}
-      <Card className="space-y-4">
+      <Card id="profile-section-sessions" className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-bold text-fg">Active Sessions</h2>

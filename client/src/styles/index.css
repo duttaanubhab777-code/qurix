@@ -1051,3 +1051,34 @@ body::before {
     margin: 12mm;
   }
 }
+
+/* ── Admin console: "control room" shell ─────────────────────────────────── */
+.qx-admin { display: grid; gap: 1.25rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.qx-deck {
+  border-radius: 1.75rem; padding: 1rem; color: #fff;
+  background-color: #0b1a4a;
+  background-image: linear-gradient(#ffffff0d 1px, transparent 1px), linear-gradient(90deg, #ffffff0d 1px, transparent 1px);
+  background-size: 24px 24px;
+  border-bottom: 4px solid #fbbf24;
+}
+.qx-role { border: 1px solid #ffffff40; border-radius: 999px; padding: 0.2rem 0.7rem; font-size: 0.75rem; font-weight: 700; }
+.qx-nav { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.4rem; margin-top: 0.9rem; }
+.qx-tile {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3rem;
+  min-height: 3.75rem; border-radius: 1rem; background: #ffffff14; color: #dbe4ff;
+  font-size: 0.7rem; font-weight: 700; transition: background-color 150ms;
+}
+.qx-tile:hover { background: #ffffff26; }
+.qx-tile:focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
+.qx-tile.active { background: #fbbf24; color: #0b1a4a; }
+@media (min-width: 1024px) {
+  .qx-deck { padding: 1.25rem 1.5rem; }
+  .qx-nav { display: flex; flex-wrap: wrap; }
+  .qx-tile { flex: 1; flex-direction: row; gap: 0.5rem; min-height: 2.75rem; font-size: 0.8rem; }
+}
+/* Restyle every module page inside the console */
+.qx-admin h1 { font-family: var(--font-display); letter-spacing: -0.02em; }
+.qx-admin .rounded-3xl:not(.qx-deck) { border-radius: 1.1rem; box-shadow: none; border-width: 1.5px; }
+.qx-admin table thead { background: var(--surface-2); }
+.qx-admin tbody tr:hover { background: var(--primary-soft); }
+.qx-admin :is(input, select, textarea):focus { border-color: var(--primary); }

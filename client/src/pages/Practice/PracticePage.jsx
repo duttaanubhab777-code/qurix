@@ -121,6 +121,9 @@ export default function PracticePage() {
   const navState = location.state || {};
 
   const [tab, setTab] = useState(navState.tab === "custom" ? "custom" : "blueprints");
+  useEffect(() => {
+    if (location.state?.tab) setTab(location.state.tab);
+  }, [location.key]);
   const [step, setStep] = useState(1);
 
   const [chapters, setChapters] = useState([]);

@@ -21,7 +21,6 @@ import {
   CheckCircleIcon,
   XCircleIcon,
   ClipboardCheckIcon,
-  ShieldCheckIcon,
   AlertTriangleIcon,
   LayersIcon,
   ImageIcon,
@@ -474,6 +473,11 @@ export default function AdminPage() {
     },
     []
   );
+
+  const tabParam = searchParams.get("tab");
+  useEffect(() => {
+    if (tabParam && visibleTabs.some((t) => t.key === tabParam)) setTab(tabParam);
+  }, [tabParam, visibleTabs]);
 
   const editParam = searchParams.get("edit");
   useEffect(() => {
@@ -1494,16 +1498,9 @@ export default function AdminPage() {
 
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-b from-[#16296b] to-[#0B1A4A] text-white shadow-md">
-            <ShieldCheckIcon className="h-6 w-6" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-xl font-extrabold text-[#0B1A4A] sm:text-3xl">Question Studio</h1>
-            <p className="text-xs text-slate-600 sm:text-sm">
-              Structured by exam • Auto-LaTeX • Smart Paste • Bulk OCR &amp; Grading
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold text-fg sm:text-3xl">Question Studio</h1>
+          <p className="text-xs text-fg-muted sm:text-sm">Write, import, review and grade questions.</p>
         </div>
         <Button
           variant="warn"
@@ -1518,29 +1515,25 @@ export default function AdminPage() {
       </div>
 
       {/* Tabs */}
-      <div className="no-scrollbar -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
-        <div className="inline-flex min-w-full gap-1.5 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xs sm:min-w-0">
-          {visibleTabs.map((t) => {
-            const Icon = t.icon;
-            const active = tab === t.key;
-            return (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setTab(t.key)}
-                aria-current={active ? "page" : undefined}
-                className={`inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition-all active:scale-[0.97] sm:flex-none ${
-                  active
-                    ? "bg-gradient-to-b from-[#16296b] to-[#0B1A4A] text-white shadow-sm"
-                    : "text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{t.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      <div className="grid grid-cols-3 gap-2 lg:flex">
+        {visibleTabs.map((t) => {
+          const Icon = t.icon;
+          const active = tab === t.key;
+          return (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => setTab(t.key)}
+              aria-current={active ? "page" : undefined}
+              className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl border-b-4 px-2 py-2 text-xs font-bold transition-colors lg:flex-1 ${
+                active ? "border-primary bg-primary-soft text-primary" : "border-line bg-surface text-fg-muted hover:text-fg"
+              }`}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span>{t.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* ============================ TAB 1: CREATE ============================ */}

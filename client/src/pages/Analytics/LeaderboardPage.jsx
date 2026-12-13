@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useCachedQuery } from "../../utils/queryCache.js";
 import { resultApi } from "../../services/result.api.js";
@@ -111,6 +112,10 @@ export default function LeaderboardPage() {
 
   const [scope, setScope] = useState(() => (isStaff ? "STAFF" : "STUDENT"));
   const [board, setBoard] = useState("TOTAL");
+  const location = useLocation();
+  useEffect(() => {
+    if (location.state?.board) setBoard(location.state.board);
+  }, [location.key]);
   const didAutoScope = useRef(isStaff);
   const weeklyResetText = useMemo(() => getNextWeeklyResetIST(), []);
   const fx = useRef(null);
