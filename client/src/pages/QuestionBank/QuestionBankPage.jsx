@@ -571,7 +571,7 @@ export default function QuestionBankPage() {
                       )}
                       {isPyqQuestion && (
                         <span
-                          className="rounded-full border border-purple-400/50 bg-purple-500/15 px-2.5 py-0.5 text-purple-700 dark:text-purple-200"
+                          className="rounded-full border border-purple-400/60 bg-purple-600/15 px-3 py-0.5 font-extrabold text-purple-700 dark:text-purple-200"
                           title={q.source?.reference || pyqBadgeText}
                         >
                           {pyqBadgeText}
@@ -582,28 +582,6 @@ export default function QuestionBankPage() {
                           Ref: {q.source.reference}
                         </span>
                       )}
-                      {Array.isArray(q.academic?.examIds) &&
-                        q.academic.examIds.map((ex) => {
-                          const label = typeof ex === "object" ? ex?.name || ex?.code : "";
-                          if (!label) return null;
-                          return (
-                            <span
-                              key={ex._id || label}
-                              className="rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-indigo-700"
-                            >
-                              {label}
-                            </span>
-                          );
-                        })}
-                      {Array.isArray(q.tags) &&
-                        q.tags.slice(0, 4).map((tag) => (
-                          <span
-                            key={tag}
-                            className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600 font-medium"
-                          >
-                            #{tag}
-                          </span>
-                        ))}
                       {q.translationGroupId && (
                         <span
                           className="rounded-full bg-cyan-50 px-2.5 py-0.5 text-cyan-700"
