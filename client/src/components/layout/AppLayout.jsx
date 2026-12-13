@@ -25,6 +25,7 @@ import {
   DownloadIcon,
 } from "../ui/Icons.jsx";
 import MenuFlyout from "./MenuFlyout.jsx";
+import "../../styles/AppLayout.css";
 
 export default function AppLayout() {
   const { user, role, isAuthenticated, isReviewer, isAdmin, isSuperAdmin, can, loading: authLoading, logout } = useAuth();

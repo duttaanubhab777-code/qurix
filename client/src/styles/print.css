@@ -1,0 +1,42 @@
+/* ============================================================================
+ * Print / Save as PDF — always forced light mode (§6.1)
+ * ========================================================================== */
+@media print {
+  :root,
+  :root[data-theme="dark"] {
+    color-scheme: light !important;
+    --bg: #ffffff !important;
+    --surface: #ffffff !important;
+    --surface-2: #f8fafc !important;
+    --fg: #0f172a !important;
+    --fg-muted: #475569 !important;
+    --border: #cbd5e1 !important;
+  }
+  .no-print,
+  header,
+  nav,
+  footer,
+  .print\:hidden {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+  .print-card {
+    break-inside: avoid;
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+  }
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+}

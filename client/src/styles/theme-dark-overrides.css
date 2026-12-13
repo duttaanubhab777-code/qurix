@@ -1,0 +1,100 @@
+/* ============================================================================
+ * Dark-mode safety net — many admin/question-bank screens still use fixed
+ * light palette utilities (bg-white, text-slate-700, bg-amber-50 …). In dark
+ * mode they are re-pointed to the theme tokens so no screen is left glaring
+ * white or unreadable. Light mode is untouched. Migrate pages to tokens over
+ * time and this block can shrink.
+ * ========================================================================== */
+:root[data-theme="dark"] {
+  --pal-border-primary: color-mix(in srgb, var(--primary) 38%, var(--surface));
+  --pal-border-success: color-mix(in srgb, var(--success) 38%, var(--surface));
+  --pal-border-warning: color-mix(in srgb, var(--warning) 38%, var(--surface));
+  --pal-border-danger: color-mix(in srgb, var(--danger) 38%, var(--surface));
+}
+
+:root[data-theme="dark"] .bg-white { background-color: var(--surface); }
+
+:root[data-theme="dark"] .bg-slate-50,
+:root[data-theme="dark"] .bg-slate-50\/60,
+:root[data-theme="dark"] .bg-slate-50\/70,
+:root[data-theme="dark"] .bg-slate-50\/80,
+:root[data-theme="dark"] .bg-slate-100,
+:root[data-theme="dark"] .hover\:bg-slate-50:hover,
+:root[data-theme="dark"] .hover\:bg-slate-100:hover { background-color: var(--surface-2); }
+
+:root[data-theme="dark"] .bg-slate-200,
+:root[data-theme="dark"] .hover\:bg-slate-200:hover { background-color: var(--surface-3); }
+
+:root[data-theme="dark"] .border-slate-100,
+:root[data-theme="dark"] .border-slate-200,
+:root[data-theme="dark"] .border-slate-200\/80,
+:root[data-theme="dark"] .border-slate-200\/90 { border-color: var(--border); }
+
+:root[data-theme="dark"] .border-slate-300 { border-color: var(--border-strong); }
+
+:root[data-theme="dark"] .text-slate-950,
+:root[data-theme="dark"] .text-slate-900,
+:root[data-theme="dark"] .text-slate-800 { color: var(--fg); }
+
+:root[data-theme="dark"] .text-slate-700,
+:root[data-theme="dark"] .text-slate-600 { color: var(--fg-muted); }
+
+:root[data-theme="dark"] .text-slate-500,
+:root[data-theme="dark"] .text-slate-400 { color: var(--fg-subtle); }
+
+:root[data-theme="dark"] .text-\[\#0B1A4A\] { color: var(--brand); }
+
+:root[data-theme="dark"] .bg-\[\#0B1A4A\] { background-image: var(--grad-header); background-color: #101a45; }
+
+:root[data-theme="dark"] .text-blue-600,
+:root[data-theme="dark"] .text-blue-700,
+:root[data-theme="dark"] .text-blue-800,
+:root[data-theme="dark"] .text-indigo-600,
+:root[data-theme="dark"] .text-indigo-700,
+:root[data-theme="dark"] .text-indigo-800,
+:root[data-theme="dark"] .text-purple-700 { color: var(--primary); }
+
+:root[data-theme="dark"] .bg-blue-50,
+:root[data-theme="dark"] .bg-blue-50\/40,
+:root[data-theme="dark"] .bg-blue-50\/70,
+:root[data-theme="dark"] .bg-indigo-50,
+:root[data-theme="dark"] .hover\:bg-blue-50:hover { background-color: var(--primary-soft); }
+
+:root[data-theme="dark"] .hover\:bg-blue-100:hover { background-color: color-mix(in srgb, var(--primary) 24%, var(--surface)); }
+
+:root[data-theme="dark"] .border-blue-200,
+:root[data-theme="dark"] .border-blue-200\/80,
+:root[data-theme="dark"] .border-blue-200\/90,
+:root[data-theme="dark"] .border-indigo-200 { border-color: var(--pal-border-primary); }
+
+:root[data-theme="dark"] .text-amber-800,
+:root[data-theme="dark"] .text-amber-900 { color: var(--warning); }
+
+:root[data-theme="dark"] .bg-amber-50 { background-color: var(--warning-soft); }
+
+:root[data-theme="dark"] .border-amber-200 { border-color: var(--pal-border-warning); }
+
+:root[data-theme="dark"] .text-emerald-700,
+:root[data-theme="dark"] .text-emerald-800,
+:root[data-theme="dark"] .text-emerald-900,
+:root[data-theme="dark"] .text-emerald-950 { color: var(--success); }
+
+:root[data-theme="dark"] .bg-emerald-50,
+:root[data-theme="dark"] .bg-emerald-50\/70,
+:root[data-theme="dark"] .bg-emerald-100 { background-color: var(--success-soft); }
+
+:root[data-theme="dark"] .border-emerald-200,
+:root[data-theme="dark"] .border-emerald-300 { border-color: var(--pal-border-success); }
+
+:root[data-theme="dark"] .text-red-600,
+:root[data-theme="dark"] .text-red-700 { color: var(--danger); }
+
+:root[data-theme="dark"] .bg-red-50,
+:root[data-theme="dark"] .hover\:bg-red-50:hover { background-color: var(--danger-soft); }
+
+:root[data-theme="dark"] .hover\:bg-red-100:hover { background-color: color-mix(in srgb, var(--danger) 24%, var(--surface)); }
+
+:root[data-theme="dark"] .border-red-200 { border-color: var(--pal-border-danger); }
+
+:root[data-theme="dark"] .bg-slate-100 .katex,
+:root[data-theme="dark"] .bg-white .katex { color: var(--fg); }

@@ -1,0 +1,44 @@
+/* ── Admin console ───────────────────────────────────────────────────────── */
+.qx-admin { display: grid; gap: 1.25rem; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+
+.qx-bar { border-bottom: 1px solid var(--border); padding-bottom: 0.75rem; }
+
+.qx-mark { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 0.9rem; background: var(--primary); color: var(--primary-fg); }
+
+.qx-jump { display: flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; border: 1px solid var(--border-strong); border-radius: 999px; padding: 0 1rem; background: var(--surface); font-size: 0.8rem; font-weight: 700; }
+
+.qx-jump kbd { font: inherit; color: var(--fg-muted); }
+
+.qx-links { display: none; }
+
+@media (min-width: 1024px) {
+  .qx-links { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.75rem; }
+  .qx-link { border-radius: 999px; padding: 0.45rem 0.9rem; font-size: 0.8rem; font-weight: 700; color: var(--fg-muted); transition: background-color 150ms, color 150ms; }
+  .qx-link:hover { background: var(--surface-2); color: var(--fg); }
+  .qx-link.active { background: var(--primary-soft); color: var(--primary); }
+}
+
+.qx-cmd { display: flex; align-items: center; gap: 0.6rem; min-height: 3.5rem; border-radius: 1rem; border: 1px solid var(--border); padding: 0.6rem 0.8rem; text-align: left; font-size: 0.8rem; font-weight: 700; }
+
+.qx-cmd:hover { border-color: var(--primary); background: var(--primary-soft); }
+
+.qx-in { animation: qx-rise 300ms ease-out both; animation-delay: calc(min(var(--i, 0), 10) * 35ms); }
+
+@keyframes qx-rise { from { opacity: 0; transform: translateY(10px); } }
+
+:root[data-motion="off"] .qx-in, :root[data-motion="lite"] .qx-in { animation: none; }
+
+@media (prefers-reduced-motion: reduce) { .qx-in { animation: none; } }
+
+.qx-admin h1 { font-family: var(--font-display); letter-spacing: -0.02em; }
+
+.qx-admin .rounded-3xl { border-radius: 1.1rem; box-shadow: none; }
+
+/* Tables stack into cards on small screens: no sideways scrolling */
+@media (max-width: 767px) {
+  .qx-admin table, .qx-admin tbody, .qx-admin td { display: block; width: 100%; }
+  .qx-admin thead { display: none; }
+  .qx-admin tr { display: block; padding: 0.5rem 0; }
+  .qx-admin td { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .qx-admin pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+}

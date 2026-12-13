@@ -4,6 +4,7 @@ import { useAuth } from "../../context/AuthContext.jsx";
 import { Sheet } from "../../components/ui/index.js";
 import { SparklesIcon } from "../../components/ui/Icons.jsx";
 import { ADMIN_MODULES } from "./adminModules.js";
+import "../../styles/AdminConsoleLayout.css";
 
 const ROLE_LABELS = { SUPER_ADMIN: "Super Admin", ADMIN: "Admin", TEACHER: "Teacher" };
 

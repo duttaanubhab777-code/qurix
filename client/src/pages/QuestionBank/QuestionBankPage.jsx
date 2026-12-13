@@ -24,6 +24,7 @@ import {
   EyeIcon,
   EyeOffIcon,
 } from "../../components/ui/Icons.jsx";
+import "../../styles/RichText.css";
 
 const PAGE_SIZE = 15;
 

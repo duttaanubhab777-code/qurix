@@ -1,0 +1,291 @@
+/* ============================================================================
+ * 60fps GPU-Only Motion System (§6.3 & §6.4)
+ * Strictly transform + opacity only. Gated by [data-motion="full|lite|off"].
+ * ========================================================================== */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes routeEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes modalExit {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.98);
+  }
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes sheetSlideDown {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 28px, 0);
+  }
+}
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes backdropFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes toastProgress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes skeletonShimmer {
+  from {
+    transform: translate3d(-100%, 0, 0);
+  }
+  to {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes fieldShake {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  25% {
+    transform: translate3d(-2px, 0, 0);
+  }
+  75% {
+    transform: translate3d(2px, 0, 0);
+  }
+}
+
+@keyframes subtlePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.78;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes navIconPop {
+  0% {
+    transform: scale(0.9);
+  }
+  60% {
+    transform: scale(1.08);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeSlideUp var(--dur-base) var(--ease-out-expo) both;
+}
+
+.animate-route-enter {
+  animation: routeEnter var(--dur-base) var(--ease-out-expo) both;
+}
+
+.animate-stagger {
+  animation: fadeSlideUp var(--dur-base) var(--ease-out-expo) both;
+  animation-delay: calc(min(var(--i, 0), 11) * 32ms);
+}
+
+.animate-modal-pop {
+  animation: modalPop var(--dur-base) var(--ease-out-expo) both;
+}
+
+.animate-modal-exit {
+  animation: modalExit var(--dur-fast) ease-in both;
+}
+
+.animate-sheet-in {
+  animation: sheetSlideUp var(--dur-base) var(--ease-out-expo) both;
+}
+
+.animate-sheet-out {
+  animation: sheetSlideDown var(--dur-fast) ease-in both;
+}
+
+.animate-backdrop-in {
+  animation: backdropFadeIn var(--dur-fast) ease-out both;
+}
+
+.animate-backdrop-out {
+  animation: backdropFadeOut var(--dur-fast) ease-in both;
+}
+
+.animate-shake {
+  animation: fieldShake 200ms ease-in-out both;
+}
+
+.animate-timer-warn {
+  animation: subtlePulse 1.2s ease-in-out infinite;
+}
+
+.animate-nav-pop {
+  animation: navIconPop 200ms var(--ease-out-expo) both;
+}
+
+.animate-toast-bar {
+  transform-origin: left center;
+  animation: toastProgress var(--toast-dur, 4500ms) linear forwards;
+}
+
+/* Shimmer skeleton using transform: translate3d on ::after (no background-position) */
+.qurix-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--surface-2);
+}
+
+.qurix-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(255 255 255 / 0.45) 50%,
+    transparent 100%
+  );
+  animation: skeletonShimmer 1.35s ease-in-out infinite;
+}
+
+:root[data-theme="dark"] .qurix-skeleton::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(255 255 255 / 0.08) 50%,
+    transparent 100%
+  );
+}
+
+/* Header/bottom nav frosted glass (disabled in lite/off mode per §6.4) */
+.qurix-glass-bar {
+  background-color: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+:root[data-motion="lite"] .qurix-glass-bar,
+:root[data-motion="off"] .qurix-glass-bar {
+  background-color: var(--surface);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Lite mode: shorter durations, no stagger delays, no shimmer loop */
+:root[data-motion="lite"] {
+  --dur-fast: 90ms;
+  --dur-base: 140ms;
+  --dur-slow: 180ms;
+}
+
+:root[data-motion="lite"] .animate-stagger {
+  animation-delay: 0ms;
+}
+
+:root[data-motion="lite"] .qurix-skeleton::after {
+  animation: none;
+  display: none;
+}
+
+/* Off / Reduced motion mode: near-instant, no loops */
+:root[data-motion="off"] .animate-fade-up,
+:root[data-motion="off"] .animate-route-enter,
+:root[data-motion="off"] .animate-stagger,
+:root[data-motion="off"] .animate-modal-pop,
+:root[data-motion="off"] .animate-modal-exit,
+:root[data-motion="off"] .animate-sheet-in,
+:root[data-motion="off"] .animate-sheet-out,
+:root[data-motion="off"] .animate-backdrop-in,
+:root[data-motion="off"] .animate-backdrop-out,
+:root[data-motion="off"] .animate-shake,
+:root[data-motion="off"] .animate-timer-warn,
+:root[data-motion="off"] .animate-nav-pop,
+:root[data-motion="off"] .qurix-skeleton::after {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* View Transitions circular reveal for theme switch (§6.1 / §6.3) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}

@@ -1,0 +1,35 @@
+@layer components {
+.q-hero {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  color: #ffffff;
+  background: var(--grad-header);
+  box-shadow: var(--shadow-2);
+}
+
+.q-hero::before,
+.q-hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+.q-hero::before {
+  width: 16rem;
+  height: 16rem;
+  right: -4rem;
+  top: -6rem;
+  background: radial-gradient(closest-side, rgb(255 255 255 / 0.2), transparent);
+}
+
+.q-hero::after {
+  width: 12rem;
+  height: 12rem;
+  left: -3rem;
+  bottom: -6rem;
+  background: radial-gradient(closest-side, rgb(251 191 36 / 0.22), transparent);
+}
+}

@@ -48,6 +48,8 @@ import {
   CloseIcon,
   RefreshIcon,
 } from "../../components/ui/Icons.jsx";
+import "../../styles/RichText.css";
+import "../../styles/TestRunnerPage.css";
 
 const NUMERIC_TYPES = new Set(["NUMERICAL", "INTEGER"]);
 const SUBJECTIVE_TYPES = new Set(["SHORT_ANSWER", "LONG_ANSWER"]);

@@ -27,6 +27,7 @@ import {
   SparklesIcon,
   ClockIcon,
 } from "../../components/ui/Icons.jsx";
+import "../../styles/DashboardPage.css";
 
 const getGreeting = () => {
   const hour = new Date().getHours();

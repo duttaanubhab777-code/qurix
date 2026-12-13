@@ -1,0 +1,10 @@
+/* ── Header menu flyout: opens beside the main menu ──────────────────────── */
+.qx-flyout { top: calc(100% + 0.625rem); right: calc(18rem + 0.5rem); width: 14rem; max-height: 70dvh; overflow-y: auto; }
+
+@media (max-width: 639px) {
+  /* Phones: main menu folds to icons so both lists fit side by side */
+  [data-main-menu].qx-rail { width: 4rem; padding: 0.35rem; }
+  .qx-rail .qx-label { display: none; }
+  .qx-rail a, .qx-rail button { justify-content: center; padding-left: 0; padding-right: 0; }
+  .qx-flyout { right: 4.5rem; width: min(14rem, calc(100vw - 9rem)); }
+}

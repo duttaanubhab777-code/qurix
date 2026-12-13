@@ -20,6 +20,7 @@ import {
   ClockIcon,
   ShieldCheckIcon,
 } from "../../components/ui/Icons.jsx";
+import "../../styles/LeaderboardPage.css";
 
 const BOARD_OPTIONS = [
   { value: "TOTAL", label: "Overall" },

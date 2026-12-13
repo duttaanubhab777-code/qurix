@@ -26,6 +26,7 @@ import {
   SparklesIcon,
   ShieldCheckIcon,
 } from "../../components/ui/Icons.jsx";
+import "../../styles/RichText.css";
 
 const statusTone = (status) => {
   if (status === "CORRECT") return "success";
