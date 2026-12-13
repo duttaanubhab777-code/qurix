@@ -341,3 +341,112 @@
     animation: none !important;
   }
 }
+
+
+/* ── Test arena & polish additions ───────────────────────────────────────── */
+@keyframes optKeyPop {
+  0% {
+    transform: scale(0.7) rotate(-8deg);
+  }
+  60% {
+    transform: scale(1.18) rotate(3deg);
+  }
+  100% {
+    transform: scale(1) rotate(0);
+  }
+}
+
+@keyframes qCardIn {
+  from {
+    opacity: 0;
+    transform: translate3d(18px, 0, 0) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes optIn {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes headerDrop {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes softFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+@keyframes timerDanger {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.animate-q-card {
+  animation: qCardIn 360ms var(--ease-out-expo) both;
+}
+
+/* Options cascade in one after another (index set via --i) */
+.animate-opt {
+  animation: optIn 380ms var(--ease-out-expo) backwards;
+  animation-delay: calc(min(var(--i, 0), 7) * 55ms + 60ms);
+}
+
+.animate-header-drop {
+  animation: headerDrop 420ms var(--ease-out-expo) both;
+}
+
+.animate-float {
+  animation: softFloat 4.5s ease-in-out infinite;
+}
+
+.animate-timer-danger {
+  animation: timerDanger 1s ease-in-out infinite;
+}
+
+:root[data-motion="lite"] .animate-opt {
+  animation-delay: 0ms;
+  animation-duration: 160ms;
+}
+
+:root[data-motion="lite"] .animate-float,
+:root[data-motion="lite"] .animate-timer-danger {
+  animation: none;
+}
+
+:root[data-motion="off"] .animate-q-card,
+:root[data-motion="off"] .animate-opt,
+:root[data-motion="off"] .animate-header-drop,
+:root[data-motion="off"] .animate-float,
+:root[data-motion="off"] .animate-timer-danger,
+:root[data-motion="off"] .q-opt,
+:root[data-motion="off"] .q-opt-key,
+:root[data-motion="off"] .q-progress-fill {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+}

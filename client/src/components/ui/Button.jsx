@@ -2,9 +2,9 @@ import Spinner from "./Spinner.jsx";
 
 const VARIANTS = {
   navy:
-    "bg-brand text-white dark:text-[#081024] shadow-xs hover:opacity-92 focus-visible:ring-primary/40",
+    "bg-[image:var(--grad-header)] text-white shadow-xs hover:brightness-110 focus-visible:ring-primary/40",
   primary:
-    "bg-primary text-primary-fg shadow-xs hover:opacity-92 focus-visible:ring-primary/40",
+    "btn-grad hover:-translate-y-px focus-visible:ring-primary/40",
   success:
     "bg-success text-white dark:text-[#081024] shadow-xs hover:opacity-92 focus-visible:ring-success/40",
   warn:

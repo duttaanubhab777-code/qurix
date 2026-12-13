@@ -125,9 +125,9 @@ function PaletteGrid({ questions, responses, activeIndex, stats, onSelect }) {
           const rev = Boolean(r?.markedForReview);
           const isCur = idx === activeIndex;
 
-          let cls = "bg-surface-2 text-fg-muted border-border";
+          let cls = "bg-surface-2 text-fg-muted border-border hover:bg-surface-3";
           if (rev) cls = "bg-warning-soft text-warning border-warning/50";
-          else if (ans) cls = "bg-success text-white border-success";
+          else if (ans) cls = "bg-success text-brand-fg border-success";
 
           return (
             <button
@@ -136,9 +136,7 @@ function PaletteGrid({ questions, responses, activeIndex, stats, onSelect }) {
               onClick={() => onSelect(idx)}
               aria-label={`Go to question ${idx + 1}${ans ? ", answered" : ""}${rev ? ", marked for review" : ""}`}
               aria-current={isCur ? "step" : undefined}
-              className={`min-h-10 rounded-xl border text-xs font-bold transition-transform active:scale-95 ${cls} ${
-                isCur ? "ring-2 ring-primary ring-offset-2 ring-offset-surface" : ""
-              }`}
+              className={`q-pal ${cls}`}
             >
               {idx + 1}
             </button>
@@ -886,9 +884,9 @@ export default function TestRunnerPage() {
   const allowDec = !isIntegerQ && Boolean(numCfg.allowDecimal);
 
   return (
-    <div className="flex min-h-screen flex-col bg-bg text-fg">
+    <div className="flex min-h-screen flex-col text-fg">
       {/* Sticky CBT Header */}
-      <header className="safe-top sticky top-0 z-30 border-b border-white/10 bg-brand text-brand-fg shadow-sm">
+      <header className="q-exam-header animate-header-drop safe-top sticky top-0 z-30 border-b border-white/10">
         <div className="mx-auto max-w-7xl px-3.5 py-2.5 sm:px-4">
           <div className="flex items-center justify-between gap-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -934,10 +932,10 @@ export default function TestRunnerPage() {
               </div>
 
               <div
-                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 font-mono text-sm font-extrabold ${
+                className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 q-timer text-sm font-extrabold ${
                   isTimerLow
-                    ? "animate-timer-warn bg-red-600 text-white"
-                    : "bg-primary text-primary-fg"
+                    ? "animate-timer-danger bg-red-600 text-white"
+                    : "border border-white/20 bg-white/15 text-white"
                 }`}
               >
                 <ClockIcon className="h-4 w-4 shrink-0" />
@@ -960,7 +958,7 @@ export default function TestRunnerPage() {
             <button
               type="button"
               onClick={() => setConfirmOpen(true)}
-              className="min-h-10 shrink-0 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-extrabold text-slate-950 shadow-xs hover:bg-amber-300 sm:text-sm"
+              className="min-h-10 shrink-0 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 shadow-[0_8px_20px_-6px_rgb(245_158_11/0.6)] transition-[transform,background-color] duration-150 hover:bg-amber-300 active:scale-95 sm:text-sm"
             >
               Submit
             </button>
@@ -987,10 +985,10 @@ export default function TestRunnerPage() {
               </div>
 
               <div
-                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 font-mono text-xs font-extrabold ${
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 q-timer text-xs font-extrabold ${
                   isTimerLow
-                    ? "animate-timer-warn bg-red-600 text-white"
-                    : "bg-primary text-primary-fg"
+                    ? "animate-timer-danger bg-red-600 text-white"
+                    : "border border-white/20 bg-white/15 text-white"
                 }`}
               >
                 <ClockIcon className="h-3.5 w-3.5 shrink-0" />
@@ -1026,6 +1024,16 @@ export default function TestRunnerPage() {
             </div>
           </div>
         )}
+
+        {/* Answered-progress rail */}
+        <div className="q-progress-track" aria-hidden="true">
+          <div
+            className="q-progress-fill"
+            style={{
+              transform: `scaleX(${questions.length ? stats.answered / questions.length : 0})`,
+            }}
+          />
+        </div>
       </header>
 
       {/* Proctoring Alert */}
@@ -1081,11 +1089,11 @@ export default function TestRunnerPage() {
         >
           {currentPassage && (
             <div className="rounded-2xl border border-info/30 bg-info-soft/60 p-4 sm:p-5">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-info">
+              <p className="text-xs font-extrabold tracking-wide text-info">
                 Comprehension Passage{" "}
                 {currentPassage.title ? `— ${currentPassage.title}` : ""}
               </p>
-              <div className="mt-2 text-sm leading-relaxed text-fg">
+              <div className="q-rich mt-2 text-[15px] leading-relaxed text-fg">
                 <MathText
                   text={
                     currentPassage.contentSnapshot?.text ||
@@ -1115,12 +1123,12 @@ export default function TestRunnerPage() {
 
           <div
             key={currentQId}
-            className="animate-fade-up rounded-2xl border border-border bg-surface p-4 shadow-xs sm:p-6"
+            className="q-card animate-q-card p-4 pt-5 sm:p-6 sm:pt-7"
           >
             {/* Question Meta Bar + Outbox Sync Pill */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <span className="rounded-lg bg-brand px-2.5 py-1 text-xs font-extrabold text-brand-fg">
+                <span className="rounded-lg bg-[image:var(--grad-brand)] px-3 py-1 text-xs font-extrabold text-white shadow-[var(--shadow-glow)]">
                   Q {activeIndex + 1} / {questions.length}
                 </span>
                 <Badge tone="neutral">{currentQuestion.type.replace(/_/g, " ")}</Badge>
@@ -1176,10 +1184,7 @@ export default function TestRunnerPage() {
 
             {/* Question Stem */}
             <div className="mt-4">
-              <p className="mb-1.5 text-[11px] font-extrabold uppercase tracking-wider text-fg-subtle">
-                Question
-              </p>
-              <div className="text-[16px] font-semibold leading-relaxed text-fg sm:text-[17px]">
+              <div className="q-stem q-rich">
                 <MathText text={currentQuestion.contentSnapshot?.text || ""} />
               </div>
             </div>
@@ -1257,7 +1262,7 @@ export default function TestRunnerPage() {
                       }
                       onBlur={() => persistResponse(currentQuestion, currentResp)}
                       placeholder="Write your step-by-step board answer here..."
-                      className="mt-1.5 w-full rounded-xl border border-border-strong bg-surface p-3.5 text-sm text-fg focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20"
+                      className="mt-1.5 w-full rounded-xl border border-border-strong bg-surface p-3.5 text-[15px] font-semibold leading-relaxed text-fg focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/25"
                     />
                   </div>
 
@@ -1310,12 +1315,12 @@ export default function TestRunnerPage() {
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-fg-subtle">
+                  <p className="text-xs font-bold text-fg-subtle">
                     {currentQuestion.type === "MULTIPLE_CORRECT"
                       ? "Select one or more options"
                       : "Select the correct option"}
                   </p>
-                  {(currentQuestion.optionsSnapshot || []).map((opt) => {
+                  {(currentQuestion.optionsSnapshot || []).map((opt, optIdx) => {
                     const selected = currentResp.selectedOptions.includes(opt.key);
                     return (
                       <div
@@ -1330,22 +1335,11 @@ export default function TestRunnerPage() {
                             handleOptionClick(opt.key);
                           }
                         }}
-                        className={`flex min-h-13 w-full cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 text-left transition-colors ${
-                          selected
-                            ? "border-primary bg-primary-soft/70 shadow-2xs"
-                            : "border-border bg-surface hover:border-border-strong hover:bg-surface-2"
-                        }`}
+                        style={{ "--i": optIdx }}
+                        className="q-opt animate-opt"
                       >
-                        <span
-                          className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-extrabold ${
-                            selected
-                              ? "bg-primary text-primary-fg"
-                              : "bg-surface-2 text-fg"
-                          }`}
-                        >
-                          {opt.key}
-                        </span>
-                        <div className="min-w-0 flex-1 space-y-2 text-[15px] font-medium leading-relaxed text-fg">
+                        <span className="q-opt-key">{opt.key}</span>
+                        <div className="q-rich min-w-0 flex-1 space-y-2 pt-0.5 text-[15px] leading-relaxed text-fg sm:text-base">
                           {opt.content?.text && <MathText text={opt.content.text} />}
                           {opt.content?.assets?.length > 0 && (
                             <div className="space-y-2">
@@ -1360,6 +1354,7 @@ export default function TestRunnerPage() {
                             </div>
                           )}
                         </div>
+                        <span className="q-opt-check" aria-hidden="true" />
                       </div>
                     );
                   })}
@@ -1418,8 +1413,8 @@ export default function TestRunnerPage() {
                 ) : (
                   <Button
                     type="button"
-                    variant="primary"
-                    className="w-full !bg-success !text-white hover:!opacity-95 sm:w-auto"
+                    variant="success"
+                    className="w-full sm:w-auto"
                     leftIcon={<CheckCircleIcon className="h-4 w-4" />}
                     onClick={() => setConfirmOpen(true)}
                   >
@@ -1433,7 +1428,7 @@ export default function TestRunnerPage() {
 
         {/* Desktop Sticky Palette */}
         <aside className="hidden lg:col-span-4 lg:block xl:col-span-3">
-          <div className="sticky top-28 rounded-2xl border border-border bg-surface p-4 shadow-xs">
+          <div className="q-card sticky top-28 p-4 pt-5">
             <h2 className="mb-3 text-sm font-extrabold text-fg">Question Palette</h2>
             <PaletteGrid
               questions={questions}

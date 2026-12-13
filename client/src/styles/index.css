@@ -3,30 +3,48 @@
 @import "./animations.css";
 
 /* ============================================================================
- * Qurix Design Tokens (§6.1) — WCAG AA >= 4.5:1 verified in both themes
+ * Qurix Design Tokens — palette derived from the logo (navy → electric blue →
+ * violet, with an amber spark). WCAG AA >= 4.5:1 verified in both themes.
+ * NOTE: the first value-block of each theme must stay hex-only (tests parse it).
  * ========================================================================== */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
   --bg: #f4f7fb;
   --surface: #ffffff;
-  --surface-2: #edf2f8;
-  --surface-3: #e2eaf4;
-  --fg: #0f172a;
-  --fg-muted: #475569;
-  --fg-subtle: #556275;
-  --border: #d8e1ee;
-  --border-strong: #b9c7db;
-  --brand: #0b1a4a;
-  --primary: #1d4ed8;
+  --surface-2: #eef2fc;
+  --surface-3: #e0e7f8;
+  --fg: #0c1330;
+  --fg-muted: #44506f;
+  --fg-subtle: #55617f;
+  --border: #dce3f3;
+  --border-strong: #b8c4e3;
+  --brand: #101f66;
+  --brand-fg: #ffffff;
+  --primary: #3050e8;
   --primary-fg: #ffffff;
-  --success: #047857;
-  --warning: #b45309;
-  --danger: #b91c1c;
+  --accent: #6d3df0;
+  --spark: #f59e0b;
+  --success: #087a55;
+  --warning: #a84b00;
+  --danger: #c02030;
   --info: #0369a1;
-  --ring: rgb(29 78 216 / 0.28);
-  --shadow-1: 0 1px 2px rgb(11 26 74 / 0.06);
-  --shadow-2: 0 10px 28px rgb(11 26 74 / 0.1);
+  --ring: rgb(48 80 232 / 0.3);
+  --shadow-1: 0 1px 2px rgb(16 31 102 / 0.06), 0 1px 1px rgb(16 31 102 / 0.04);
+  --shadow-2: 0 14px 34px -10px rgb(16 31 102 / 0.18);
+  --shadow-glow: 0 10px 30px -8px rgb(48 80 232 / 0.45);
+
+  /* Soft tints (derived — they follow the active theme automatically) */
+  --primary-soft: color-mix(in srgb, var(--primary) 11%, var(--surface));
+  --success-soft: color-mix(in srgb, var(--success) 11%, var(--surface));
+  --warning-soft: color-mix(in srgb, var(--warning) 12%, var(--surface));
+  --danger-soft: color-mix(in srgb, var(--danger) 10%, var(--surface));
+  --info-soft: color-mix(in srgb, var(--info) 10%, var(--surface));
+  --grad-brand: linear-gradient(135deg, #3050e8 0%, #5b3df0 55%, #7c3aed 100%);
+  --grad-header: linear-gradient(120deg, #0f1d5c 0%, #1e35b8 60%, #4a35d8 100%);
+  --aurora-1: rgb(48 80 232 / 0.16);
+  --aurora-2: rgb(124 58 237 / 0.12);
+  --aurora-3: rgb(245 158 11 / 0.1);
 
   /* Legacy aliases for incremental page migration */
   --qurix-navy: var(--brand);
@@ -36,32 +54,48 @@
 
   /* Motion duration tokens */
   --dur-fast: 140ms;
-  --dur-base: 220ms;
-  --dur-slow: 320ms;
+  --dur-base: 240ms;
+  --dur-slow: 360ms;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0b1020;
-  --surface: #121a2e;
-  --surface-2: #18223a;
-  --surface-3: #202d4c;
-  --fg: #edf2fb;
-  --fg-muted: #a9b6d0;
-  --fg-subtle: #8d9cb8;
-  --border: #263352;
-  --border-strong: #364770;
-  --brand: #a5b9ff;
-  --primary: #609bff;
-  --primary-fg: #081024;
-  --success: #34d399;
+  --surface: #131b33;
+  --surface-2: #1a2442;
+  --surface-3: #243055;
+  --fg: #eef2ff;
+  --fg-muted: #b0bcdc;
+  --fg-subtle: #94a2c6;
+  --border: #28345a;
+  --border-strong: #3b4b7d;
+  --brand: #b4c4ff;
+  --brand-fg: #081024;
+  --primary: #7a9bff;
+  --primary-fg: #060d24;
+  --accent: #a78bfa;
+  --spark: #fbbf24;
+  --success: #3ddc9f;
   --warning: #fbbf24;
-  --danger: #f87171;
-  --info: #38bdf8;
-  --ring: rgb(96 155 255 / 0.42);
-  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.45);
-  --shadow-2: 0 12px 32px rgb(0 0 0 / 0.55);
+  --danger: #ff8a8a;
+  --info: #4cc3ff;
+  --ring: rgb(122 155 255 / 0.45);
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.5);
+  --shadow-2: 0 16px 38px -10px rgb(0 0 0 / 0.65);
+  --shadow-glow: 0 10px 34px -8px rgb(122 155 255 / 0.4);
+
+  --primary-soft: color-mix(in srgb, var(--primary) 16%, var(--surface));
+  --success-soft: color-mix(in srgb, var(--success) 15%, var(--surface));
+  --warning-soft: color-mix(in srgb, var(--warning) 15%, var(--surface));
+  --danger-soft: color-mix(in srgb, var(--danger) 15%, var(--surface));
+  --info-soft: color-mix(in srgb, var(--info) 14%, var(--surface));
+  --grad-brand: linear-gradient(135deg, #5b7cff 0%, #7a5cff 55%, #a78bfa 100%);
+  --grad-header: linear-gradient(120deg, #101a45 0%, #17297a 60%, #2d2a8f 100%);
+  --aurora-1: rgb(91 124 255 / 0.2);
+  --aurora-2: rgb(139 92 246 / 0.16);
+  --aurora-3: rgb(251 191 36 / 0.06);
 }
 
 @theme inline {
@@ -70,17 +104,35 @@
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
   --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
   --color-muted: var(--fg-muted);
   --color-subtle: var(--fg-subtle);
   --color-line: var(--border);
   --color-line-strong: var(--border-strong);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
   --color-brand: var(--brand);
+  --color-brand-fg: var(--brand-fg);
   --color-primary: var(--primary);
   --color-primary-fg: var(--primary-fg);
+  --color-primary-soft: var(--primary-soft);
+  --color-accent: var(--accent);
+  --color-spark: var(--spark);
   --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
   --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
   --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+}
+
+@theme {
+  --font-sans: "Manrope", "Anek Bangla", "Noto Sans Bengali", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Sora", "Anek Bangla", "Manrope", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 /* ============================================================================
@@ -93,16 +145,52 @@ html {
 }
 
 body {
-  font-family: "Plus Jakarta Sans", "Noto Sans Bengali", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans);
   background-color: var(--bg);
   color: var(--fg);
-  line-height: 1.55;
+  line-height: 1.6;
   overflow-x: clip;
+  font-feature-settings: "kern", "liga";
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
 
 h1, h2, h3, h4, .font-display {
-  font-family: "Outfit", "Noto Sans Bengali", "Plus Jakarta Sans", system-ui, sans-serif;
-  letter-spacing: -0.015em;
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+
+/* Bengali glyphs need a little more air than Latin */
+:lang(bn) {
+  line-height: 1.75;
+  letter-spacing: 0;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--primary) 30%, transparent);
+}
+
+/* Quiet, modern scrollbars (desktop only; mobile keeps native overlay bars) */
+@media (hover: hover) and (pointer: fine) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+}
+
+/* Ambient background: two static radial washes painted once on a fixed layer.
+   Not animated and not blurred, so scrolling stays at full frame-rate. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60rem 38rem at 8% -8%, var(--aurora-1), transparent 62%),
+    radial-gradient(48rem 34rem at 100% 0%, var(--aurora-2), transparent 60%),
+    radial-gradient(40rem 30rem at 50% 120%, var(--aurora-3), transparent 60%);
 }
 
 .safe-top {
@@ -419,6 +507,320 @@ h1, h2, h3, h4, .font-display {
   animation-duration: 240ms;
   animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
+
+@layer components {
+/* ============================================================================
+ * Qurix Components — test arena, bold question/answer text, polished surfaces
+ * Everything animated here is transform/opacity only (GPU composited).
+ * ========================================================================== */
+
+/* Question & answer text: bold, clear, comfortable for long reading */
+.q-rich {
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+.q-rich strong,
+.q-rich b {
+  font-weight: 800;
+  color: var(--fg);
+}
+.q-rich code {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 0.9em;
+  padding: 0.1em 0.4em;
+  border-radius: 0.45rem;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--fg);
+}
+.q-stem {
+  font-size: 1.0625rem;
+  line-height: 1.8;
+  font-weight: 700;
+  color: var(--fg);
+}
+@media (min-width: 640px) {
+  .q-stem {
+    font-size: 1.1875rem;
+  }
+}
+
+/* Exam header: always a deep gradient (white text) in both themes */
+.q-exam-header {
+  background: var(--grad-header);
+  color: #ffffff;
+  box-shadow: 0 10px 30px -14px rgb(8 14 50 / 0.6);
+}
+.q-header-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  white-space: nowrap;
+  border-radius: 0.75rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.75rem;
+  font-weight: 800;
+  background: rgb(255 255 255 / 0.12);
+  border: 1px solid rgb(255 255 255 / 0.14);
+}
+.q-progress-track {
+  height: 3px;
+  background: rgb(255 255 255 / 0.14);
+  overflow: hidden;
+}
+.q-progress-fill {
+  height: 100%;
+  width: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, #34d399, #fbbf24);
+  transition: transform 480ms var(--ease-out-expo);
+  will-change: transform;
+}
+
+/* Question card */
+.q-card {
+  position: relative;
+  border-radius: 1.5rem;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;
+}
+.q-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 3px;
+  background: var(--grad-brand);
+}
+
+/* Option cards */
+.q-opt {
+  position: relative;
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 0.875rem;
+  min-height: 3.5rem;
+  padding: 0.875rem 1rem;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 1rem;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-1);
+  transition:
+    transform var(--dur-base) var(--ease-out-expo),
+    box-shadow var(--dur-base) var(--ease-out-expo),
+    border-color var(--dur-fast) ease,
+    background-color var(--dur-fast) ease;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .q-opt:hover {
+    transform: translate3d(0, -2px, 0);
+    border-color: var(--border-strong);
+    box-shadow: var(--shadow-2);
+  }
+}
+.q-opt:active {
+  transform: scale(0.985);
+}
+.q-opt:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 4px var(--ring);
+}
+.q-opt[aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: var(--shadow-glow);
+}
+.q-opt-key {
+  display: flex;
+  height: 2rem;
+  width: 2rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.75rem;
+  font-family: var(--font-display);
+  font-size: 0.8125rem;
+  font-weight: 800;
+  background: var(--surface-2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  transition:
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease;
+}
+.q-opt[aria-pressed="true"] .q-opt-key {
+  background: var(--grad-brand);
+  color: #ffffff;
+  border-color: transparent;
+  animation: optKeyPop 340ms var(--ease-spring) backwards;
+}
+.q-opt-check {
+  margin-left: auto;
+  flex-shrink: 0;
+  height: 1.375rem;
+  width: 1.375rem;
+  border-radius: 9999px;
+  border: 2px solid var(--border-strong);
+  transition:
+    transform var(--dur-base) var(--ease-spring),
+    background-color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease;
+}
+.q-opt[aria-pressed="true"] .q-opt-check {
+  background: var(--primary);
+  border-color: var(--primary);
+  transform: scale(1.1);
+  box-shadow: inset 0 0 0 4px var(--primary-soft);
+}
+
+/* Question palette tiles */
+.q-pal {
+  min-height: 2.5rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  font-weight: 800;
+  transition:
+    transform var(--dur-fast) var(--ease-out-expo),
+    box-shadow var(--dur-fast) ease;
+}
+.q-pal:active {
+  transform: scale(0.92);
+}
+.q-pal[aria-current="step"] {
+  box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--primary);
+  transform: scale(1.06);
+}
+
+/* Timer: mono digits that never jitter */
+.q-timer {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* Gradient primary button + gentle sheen on hover (opacity/transform only) */
+.btn-grad {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: var(--grad-brand) !important;
+  color: #ffffff !important;
+  box-shadow: var(--shadow-glow);
+}
+.btn-grad::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 0.28) 50%, transparent 70%);
+  transform: translate3d(-120%, 0, 0);
+}
+@media (hover: hover) {
+  .btn-grad:hover::after {
+    transform: translate3d(120%, 0, 0);
+    transition: transform 700ms var(--ease-out-expo);
+  }
+}
+
+/* Cards that rise slightly when hovered (desktop only) */
+.q-lift {
+  transition:
+    transform var(--dur-base) var(--ease-out-expo),
+    box-shadow var(--dur-base) var(--ease-out-expo),
+    border-color var(--dur-fast) ease;
+}
+@media (hover: hover) {
+  .q-lift:hover {
+    transform: translate3d(0, -3px, 0);
+    box-shadow: var(--shadow-2);
+    border-color: var(--border-strong);
+  }
+}
+}
+
+/* ============================================================================
+ * Dark-mode safety net — many admin/question-bank screens still use fixed
+ * light palette utilities (bg-white, text-slate-700, bg-amber-50 …). In dark
+ * mode they are re-pointed to the theme tokens so no screen is left glaring
+ * white or unreadable. Light mode is untouched. Migrate pages to tokens over
+ * time and this block can shrink.
+ * ========================================================================== */
+:root[data-theme="dark"] {
+  --pal-border-primary: color-mix(in srgb, var(--primary) 38%, var(--surface));
+  --pal-border-success: color-mix(in srgb, var(--success) 38%, var(--surface));
+  --pal-border-warning: color-mix(in srgb, var(--warning) 38%, var(--surface));
+  --pal-border-danger: color-mix(in srgb, var(--danger) 38%, var(--surface));
+}
+:root[data-theme="dark"] .bg-white { background-color: var(--surface); }
+:root[data-theme="dark"] .bg-slate-50,
+:root[data-theme="dark"] .bg-slate-50\/60,
+:root[data-theme="dark"] .bg-slate-50\/70,
+:root[data-theme="dark"] .bg-slate-50\/80,
+:root[data-theme="dark"] .bg-slate-100,
+:root[data-theme="dark"] .hover\:bg-slate-50:hover,
+:root[data-theme="dark"] .hover\:bg-slate-100:hover { background-color: var(--surface-2); }
+:root[data-theme="dark"] .bg-slate-200,
+:root[data-theme="dark"] .hover\:bg-slate-200:hover { background-color: var(--surface-3); }
+:root[data-theme="dark"] .border-slate-100,
+:root[data-theme="dark"] .border-slate-200,
+:root[data-theme="dark"] .border-slate-200\/80,
+:root[data-theme="dark"] .border-slate-200\/90 { border-color: var(--border); }
+:root[data-theme="dark"] .border-slate-300 { border-color: var(--border-strong); }
+:root[data-theme="dark"] .text-slate-950,
+:root[data-theme="dark"] .text-slate-900,
+:root[data-theme="dark"] .text-slate-800 { color: var(--fg); }
+:root[data-theme="dark"] .text-slate-700,
+:root[data-theme="dark"] .text-slate-600 { color: var(--fg-muted); }
+:root[data-theme="dark"] .text-slate-500,
+:root[data-theme="dark"] .text-slate-400 { color: var(--fg-subtle); }
+:root[data-theme="dark"] .text-\[\#0B1A4A\] { color: var(--brand); }
+:root[data-theme="dark"] .bg-\[\#0B1A4A\] { background-image: var(--grad-header); background-color: #101a45; }
+:root[data-theme="dark"] .text-blue-600,
+:root[data-theme="dark"] .text-blue-700,
+:root[data-theme="dark"] .text-blue-800,
+:root[data-theme="dark"] .text-indigo-600,
+:root[data-theme="dark"] .text-indigo-700,
+:root[data-theme="dark"] .text-indigo-800,
+:root[data-theme="dark"] .text-purple-700 { color: var(--primary); }
+:root[data-theme="dark"] .bg-blue-50,
+:root[data-theme="dark"] .bg-blue-50\/40,
+:root[data-theme="dark"] .bg-blue-50\/70,
+:root[data-theme="dark"] .bg-indigo-50,
+:root[data-theme="dark"] .hover\:bg-blue-50:hover { background-color: var(--primary-soft); }
+:root[data-theme="dark"] .hover\:bg-blue-100:hover { background-color: color-mix(in srgb, var(--primary) 24%, var(--surface)); }
+:root[data-theme="dark"] .border-blue-200,
+:root[data-theme="dark"] .border-blue-200\/80,
+:root[data-theme="dark"] .border-blue-200\/90,
+:root[data-theme="dark"] .border-indigo-200 { border-color: var(--pal-border-primary); }
+:root[data-theme="dark"] .text-amber-800,
+:root[data-theme="dark"] .text-amber-900 { color: var(--warning); }
+:root[data-theme="dark"] .bg-amber-50 { background-color: var(--warning-soft); }
+:root[data-theme="dark"] .border-amber-200 { border-color: var(--pal-border-warning); }
+:root[data-theme="dark"] .text-emerald-700,
+:root[data-theme="dark"] .text-emerald-800,
+:root[data-theme="dark"] .text-emerald-900,
+:root[data-theme="dark"] .text-emerald-950 { color: var(--success); }
+:root[data-theme="dark"] .bg-emerald-50,
+:root[data-theme="dark"] .bg-emerald-50\/70,
+:root[data-theme="dark"] .bg-emerald-100 { background-color: var(--success-soft); }
+:root[data-theme="dark"] .border-emerald-200,
+:root[data-theme="dark"] .border-emerald-300 { border-color: var(--pal-border-success); }
+:root[data-theme="dark"] .text-red-600,
+:root[data-theme="dark"] .text-red-700 { color: var(--danger); }
+:root[data-theme="dark"] .bg-red-50,
+:root[data-theme="dark"] .hover\:bg-red-50:hover { background-color: var(--danger-soft); }
+:root[data-theme="dark"] .hover\:bg-red-100:hover { background-color: color-mix(in srgb, var(--danger) 24%, var(--surface)); }
+:root[data-theme="dark"] .border-red-200 { border-color: var(--pal-border-danger); }
+:root[data-theme="dark"] .bg-slate-100 .katex,
+:root[data-theme="dark"] .bg-white .katex { color: var(--fg); }
 
 /* ============================================================================
  * KaTeX Math Rendering — inherits theme color

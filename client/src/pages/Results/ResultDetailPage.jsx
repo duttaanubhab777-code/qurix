@@ -326,7 +326,7 @@ export default function ResultDetailPage() {
                 </div>
               </div>
 
-              <div className="mt-3 text-[15px] font-semibold leading-relaxed text-fg sm:text-base">
+              <div className="q-rich mt-3 text-[15px] leading-[1.8] text-fg sm:text-base">
                 <MathText text={item.content?.text || ""} />
               </div>
 
@@ -359,7 +359,7 @@ export default function ResultDetailPage() {
                         className={`flex items-start gap-2.5 rounded-xl border p-3 text-xs ${cls}`}
                       >
                         <span className="font-bold text-fg">{opt.key}.</span>
-                        <div className="flex-1 space-y-2 text-fg">
+                        <div className="q-rich flex-1 space-y-2 text-fg">
                           {opt.content?.text && <MathText text={opt.content.text} />}
                           {opt.content?.assets?.length > 0 && (
                             <div className="space-y-2">

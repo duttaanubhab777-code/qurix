@@ -499,7 +499,7 @@ export default function QuestionBankPage() {
                   </div>
 
                   {q.content?.text && (
-                    <div className="text-[15px] text-slate-900 leading-relaxed font-medium">
+                    <div className="q-rich text-[15px] leading-[1.8] text-fg">
                       <MathText text={q.content.text} />
                     </div>
                   )}
@@ -532,8 +532,12 @@ export default function QuestionBankPage() {
                           >
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-start gap-2 min-w-0">
-                                <span className="font-bold text-[#0B1A4A]">{opt.key}.</span>
-                                {opt.content?.text && <MathText text={opt.content.text} />}
+                                <span className="font-extrabold text-brand">{opt.key}.</span>
+                                {opt.content?.text && (
+                                  <span className="q-rich">
+                                    <MathText text={opt.content.text} />
+                                  </span>
+                                )}
                               </div>
                               {isCorrect && (
                                 <CheckCircleIcon className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
@@ -584,7 +588,7 @@ export default function QuestionBankPage() {
                         Model Solution
                       </p>
                       {(q.answer?.textAnswer || q.answer?.modelAnswerText) && (
-                        <div className="text-slate-800 font-medium">
+                        <div className="q-rich text-fg">
                           <MathText text={q.answer.textAnswer || q.answer.modelAnswerText} />
                         </div>
                       )}

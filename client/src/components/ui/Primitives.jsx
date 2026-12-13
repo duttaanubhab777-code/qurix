@@ -14,7 +14,7 @@ import {
 export function Card({ className = "", padded = true, children, ...rest }) {
   return (
     <div
-      className={`rounded-3xl border border-line bg-surface text-fg shadow-xs ${
+      className={`rounded-3xl border border-line bg-surface text-fg shadow-[var(--shadow-1)] ${
         padded ? "p-5 sm:p-6" : ""
       } ${className}`}
       {...rest}
@@ -56,7 +56,7 @@ export function Field({ label, hint = "", error = "", htmlFor, className = "", c
       {label && (
         <label
           htmlFor={htmlFor}
-          className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-muted"
+          className="mb-1.5 block text-xs font-bold tracking-wide text-muted"
         >
           {label}
         </label>

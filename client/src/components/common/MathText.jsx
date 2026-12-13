@@ -16,12 +16,12 @@ const formatInlineMarkdown = (str = "") =>
       (match, inner) => {
         // Avoid accidental cross-paragraph bolding on stray **
         if (inner.includes("\n\n")) return match;
-        return `<strong class="font-bold text-slate-950">${inner}</strong>`;
+        return `<strong class="font-extrabold text-fg">${inner}</strong>`;
       }
     )
     .replace(
       /`([^`\n]+?)`/g,
-      '<code class="rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.92em] text-slate-800">$1</code>'
+      '<code class="rounded-md border border-line bg-surface-2 px-1.5 py-0.5 font-mono text-[0.9em] font-bold text-fg">$1</code>'
     )
     .replace(/\n/g, "<br />");
 
@@ -164,18 +164,18 @@ const renderTableBlock = (headerLine, bodyLines) => {
 
   const tbodyHtml = rows
     .map((cells, rIdx) => {
-      const bg = rIdx % 2 === 0 ? "bg-white" : "bg-slate-50/80";
+      const bg = rIdx % 2 === 0 ? "bg-surface" : "bg-surface-2/70";
       const tds = headers
         .map((_, cIdx) => {
           const val = cells[cIdx] ?? "";
-          return `<td class="px-3 py-2.5 align-middle text-sm text-slate-800 border-r border-slate-200/80 last:border-r-0">${renderInlineMath(val)}</td>`;
+          return `<td class="px-3 py-2.5 align-middle text-sm font-semibold text-fg border-r border-line last:border-r-0">${renderInlineMath(val)}</td>`;
         })
         .join("");
-      return `<tr class="${bg} border-t border-slate-200/80">${tds}</tr>`;
+      return `<tr class="${bg} border-t border-line">${tds}</tr>`;
     })
     .join("");
 
-  return `<div class="my-2.5 w-full overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-2xs"><table class="w-full border-collapse text-left"><thead><tr class="bg-[#0B1A4A]">${thHtml}</tr></thead><tbody>${tbodyHtml}</tbody></table></div>`;
+  return `<div class="my-2.5 w-full overflow-x-auto rounded-2xl border border-line bg-surface shadow-2xs"><table class="w-full border-collapse text-left"><thead><tr style="background:var(--grad-header)">${thHtml}</tr></thead><tbody>${tbodyHtml}</tbody></table></div>`;
 };
 
 const renderSegment = (rawText = "") => {
