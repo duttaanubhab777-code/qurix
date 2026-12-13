@@ -24,7 +24,7 @@ import {
   MoonIcon,
   DownloadIcon,
 } from "../ui/Icons.jsx";
-import MenuSubSheet from "./MenuSubSheet.jsx";
+import MenuFlyout from "./MenuFlyout.jsx";
 
 export default function AppLayout() {
   const { user, role, isAuthenticated, isReviewer, isAdmin, isSuperAdmin, can, loading: authLoading, logout } = useAuth();
@@ -56,6 +56,10 @@ export default function AppLayout() {
     setSubItem(null);
   }, [location.key]);
 
+  useEffect(() => {
+    if (!menuOpen) setSubItem(null);
+  }, [menuOpen]);
+
   // Close popup menu on outside click or Escape key
   useEffect(() => {
     if (!menuOpen) return undefined;
@@ -65,7 +69,9 @@ export default function AppLayout() {
       }
     };
     const handleEsc = (e) => {
-      if (e.key === "Escape") setMenuOpen(false);
+      if (e.key !== "Escape") return;
+      if (subItem) setSubItem(null);
+      else setMenuOpen(false);
     };
     document.addEventListener("mousedown", handleOutside);
     document.addEventListener("keydown", handleEsc);
@@ -73,7 +79,7 @@ export default function AppLayout() {
       document.removeEventListener("mousedown", handleOutside);
       document.removeEventListener("keydown", handleEsc);
     };
-  }, [menuOpen]);
+  }, [menuOpen, subItem]);
 
   const navItems = [
     { to: "/dashboard", label: "Home", icon: HomeIcon },
@@ -92,10 +98,7 @@ export default function AppLayout() {
       : []),
   ];
 
-  const openSub = (item) => {
-    setMenuOpen(false);
-    setSubItem(item);
-  };
+  const openSub = (item) => setSubItem(item);
 
   const handleLogout = async () => {
     setMenuOpen(false);
@@ -205,8 +208,9 @@ export default function AppLayout() {
               {menuOpen && (
                 <div
                   role="menu"
+                  data-main-menu
                   aria-label="Navigation menu"
-                  className="qurix-menu-pop absolute right-0 mt-2.5 w-72 max-w-[calc(100vw-1.5rem)] rounded-3xl border border-line bg-surface p-2.5 shadow-xl ring-1 ring-black/5 z-50"
+                  className={`${subItem ? "qx-rail" : ""} qurix-menu-pop absolute right-0 mt-2.5 w-72 max-w-[calc(100vw-1.5rem)] rounded-3xl border border-line bg-surface p-2.5 shadow-xl ring-1 ring-black/5 z-50`}
                 >
                   {/* Authenticated User Header inside Popup */}
                   {isAuthenticated && user && (
@@ -220,7 +224,7 @@ export default function AppLayout() {
                         name={user.fullName || "User"}
                         size="md"
                       />
-                      <div className="min-w-0 flex-1">
+                      <div className="qx-label min-w-0 flex-1">
                         <p className="truncate text-sm font-extrabold text-fg">
                           {user.fullName}
                         </p>
@@ -245,16 +249,19 @@ export default function AppLayout() {
                             key={item.to}
                             type="button"
                             role="menuitem"
-                            aria-haspopup="dialog"
+                            aria-haspopup="menu"
+                            aria-label={item.label}
+                            aria-expanded={subItem?.to === item.to}
                             onClick={() => openSub(item)}
+                            onPointerEnter={(e) => e.pointerType === "mouse" && openSub(item)}
                             style={{ "--mi": idx }}
                             className={`qurix-menu-item flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-sm font-bold transition-colors ${
-                              location.pathname.startsWith(item.to) ? "bg-primary/12 text-primary" : "text-fg hover:bg-surface-2"
+                              (subItem ? subItem.to === item.to : location.pathname.startsWith(item.to)) ? "bg-primary/12 text-primary" : "text-fg hover:bg-surface-2"
                             }`}
                           >
                             <item.icon className="h-4.5 w-4.5 shrink-0" />
-                            <span className="flex-1">{item.label}</span>
-                            <span aria-hidden="true" className="text-lg text-muted">›</span>
+                            <span className="qx-label flex-1">{item.label}</span>
+                            <span aria-hidden="true" className="qx-label text-lg text-muted">›</span>
                           </button>
                         ))}
                       </>
@@ -312,7 +319,7 @@ export default function AppLayout() {
                         ) : (
                           <MoonIcon className="h-4.5 w-4.5 text-primary" />
                         )}
-                        <span>{isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}</span>
+                        <span className="qx-label">{isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}</span>
                       </span>
                     </button>
 
@@ -327,7 +334,7 @@ export default function AppLayout() {
                         className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold text-primary hover:bg-primary/10 transition-colors"
                       >
                         <DownloadIcon className="h-4.5 w-4.5 shrink-0" />
-                        <span>Install Qurix App</span>
+                        <span className="qx-label">Install Qurix App</span>
                       </button>
                     )}
 
@@ -339,11 +346,19 @@ export default function AppLayout() {
                         className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold text-danger hover:bg-danger/10 transition-colors"
                       >
                         <LogOutIcon className="h-4.5 w-4.5 shrink-0" />
-                        <span>Logout</span>
+                        <span className="qx-label">Logout</span>
                       </button>
                     )}
                   </div>
                 </div>
+              )}
+              {menuOpen && subItem && (
+                <MenuFlyout
+                  key={subItem.to}
+                  item={subItem}
+                  auth={{ isReviewer, isAdmin, isSuperAdmin, can }}
+                  onClose={() => setMenuOpen(false)}
+                />
               )}
             </div>
 
@@ -392,16 +407,6 @@ export default function AppLayout() {
       >
         <Outlet />
       </main>
-
-      <MenuSubSheet
-        item={subItem}
-        auth={{ isReviewer, isAdmin, isSuperAdmin, can }}
-        onClose={() => setSubItem(null)}
-        onBack={() => {
-          setSubItem(null);
-          setMenuOpen(true);
-        }}
-      />
 
       {/* Fixed Horizontally Scrollable Bottom Navbar — ONLY visible when logged in */}
       {isAuthenticated && (
