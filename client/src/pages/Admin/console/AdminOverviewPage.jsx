@@ -105,6 +105,19 @@ export default function AdminOverviewPage() {
     },
   ];
 
+  const next = attentionItems.find((item) => item.count > 0);
+  const trends = [
+    ["Signups", series.signups],
+    ["Attempts", series.attempts],
+    ["Questions", series.questions],
+  ].flatMap(([name, data = []]) => {
+    const sum = (list) => list.reduce((n, d) => n + Number(typeof d === "number" ? d : d?.count ?? 0), 0);
+    const before = sum(data.slice(-14, -7));
+    if (data.length < 14 || !before) return [];
+    const pct = Math.round(((sum(data.slice(-7)) - before) / before) * 100);
+    return [`${name} ${pct >= 0 ? "up" : "down"} ${Math.abs(pct)}% on last week`];
+  });
+
   return (
     <div className="space-y-6 animate-fade-up">
       <div className="flex flex-wrap items-end justify-between gap-3">

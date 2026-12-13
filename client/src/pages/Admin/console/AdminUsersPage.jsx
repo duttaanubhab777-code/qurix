@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../../../context/AuthContext.jsx";
 import { useToast } from "../../../context/ToastContext.jsx";
 import { adminApi } from "../../../services/admin.api.js";
@@ -48,7 +49,8 @@ export default function AdminUsersPage() {
   const [users, setUsers] = useState([]);
   const [meta, setMeta] = useState({ page: 1, totalPages: 1, total: 0 });
   const [page, setPage] = useState(1);
-  const [search, setSearch] = useState("");
+  const [params] = useSearchParams();
+  const [search, setSearch] = useState(() => params.get("q") || "");
   const [roleFilter, setRoleFilter] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [loading, setLoading] = useState(true);
@@ -192,7 +194,7 @@ export default function AdminUsersPage() {
         <div>
           <h1 className="text-2xl font-extrabold text-fg sm:text-3xl">Users</h1>
           <p className="mt-1 text-sm text-fg-muted">
-            Server-paginated user directory ({meta.total ?? users.length} total).
+            {meta.total ?? users.length} accounts. Tap a name for details.
           </p>
         </div>
 
@@ -217,38 +219,40 @@ export default function AdminUsersPage() {
         )}
       </div>
 
-      {/* Filters */}
-      <Card className="grid gap-3 sm:grid-cols-4">
-        <div className="sm:col-span-2">
-          <Input
-            type="search"
-            value={search}
-            onChange={(e) => {
-              setPage(1);
-              setSearch(e.target.value);
-            }}
-            placeholder="Search by name, username, or email..."
-          />
-        </div>
-        <PopupSelect
-          value={roleFilter}
-          onChange={(v) => {
+      <div className="space-y-3">
+        <Input
+          type="search"
+          value={search}
+          onChange={(e) => {
             setPage(1);
-            setRoleFilter(v);
+            setSearch(e.target.value);
           }}
-          options={ROLE_FILTER_OPTIONS}
-          placeholder="All Roles"
+          placeholder="Search by name, username, or email..."
         />
-        <PopupSelect
-          value={statusFilter}
-          onChange={(v) => {
-            setPage(1);
-            setStatusFilter(v);
-          }}
-          options={STATUS_FILTER_OPTIONS}
-          placeholder="All Statuses"
-        />
-      </Card>
+        {[
+          [ROLE_FILTER_OPTIONS, roleFilter, setRoleFilter, "Filter by role"],
+          [STATUS_FILTER_OPTIONS, statusFilter, setStatusFilter, "Filter by status"],
+        ].map(([options, value, setValue, name]) => (
+          <div key={name} role="group" aria-label={name} className="flex flex-wrap gap-1.5">
+            {options.map((o) => (
+              <button
+                key={o.value}
+                type="button"
+                aria-pressed={value === o.value}
+                onClick={() => {
+                  setPage(1);
+                  setValue(o.value);
+                }}
+                className={`min-h-9 rounded-full border px-3 text-xs font-bold transition-colors ${
+                  value === o.value ? "border-primary bg-primary text-primary-fg" : "border-line bg-surface text-fg-muted"
+                }`}
+              >
+                {o.label}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
 
       {error && (
         <ErrorState title="Could not load users" description={error} onRetry={fetchUsers} />
@@ -269,102 +273,64 @@ export default function AdminUsersPage() {
           />
         </Card>
       ) : (
-        <Card padded={false} className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="border-b border-border bg-surface-2 text-xs font-bold uppercase text-fg-muted">
-                <tr>
-                  <th className="w-10 px-3 py-3" />
-                  <th className="px-3 py-3">User</th>
-                  <th className="px-3 py-3">Role</th>
-                  <th className="px-3 py-3">Status</th>
-                  <th className="px-3 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {users.map((u) => {
-                  const manageable = canManageTarget(u);
-                  return (
-                    <tr key={u._id} className="hover:bg-surface-2/60">
-                      <td className="px-3 py-3">
-                        <input
-                          type="checkbox"
-                          disabled={!manageable}
-                          checked={selectedIds.includes(u._id)}
-                          onChange={() => toggleSelect(u._id)}
-                          aria-label={`Select ${u.fullName}`}
-                          className="h-4 w-4 rounded border-border-strong"
-                        />
-                      </td>
-                      <td className="px-3 py-3">
-                        <button
-                          type="button"
-                          onClick={() => openDetail(u)}
-                          className="flex items-center gap-2.5 text-left"
-                        >
-                          <Avatar name={u.fullName} size="sm" />
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold text-fg hover:text-primary">
-                              {u.fullName}
-                            </p>
-                            <p className="truncate text-xs text-fg-muted">
-                              @{u.username} • {u.email}
-                            </p>
-                          </div>
-                        </button>
-                      </td>
-                      <td className="px-3 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge
-                            tone={
-                              u.role === "SUPER_ADMIN"
-                                ? "danger"
-                                : u.role === "ADMIN"
-                                  ? "primary"
-                                  : u.role === "TEACHER"
-                                    ? "success"
-                                    : "neutral"
-                            }
-                          >
-                            {u.role.replace("_", " ")}
-                          </Badge>
-                          {u.isProtectedSuperAdmin && (
-                            <Badge tone="warning" title="Configured in SUPER_ADMIN_EMAILS (.env) — protected from role or status changes">
-                              ENV Protected
-                            </Badge>
-                          )}
-                        </div>
-                      </td>
-                      <td className="px-3 py-3">
-                        <Badge tone={u.status === "SUSPENDED" ? "danger" : "success"}>
-                          {u.status || "ACTIVE"}
-                        </Badge>
-                      </td>
-                      <td className="px-3 py-3 text-right">
-                        <div className="inline-flex flex-wrap justify-end gap-1.5">
-                          <Button size="xs" variant="secondary" onClick={() => openDetail(u)}>
-                            Details
-                          </Button>
-                          {manageable && (
-                            <Button
-                              size="xs"
-                              variant="soft"
-                              onClick={() => {
-                                setRoleTarget(u);
-                                setNextRole(u.role);
-                              }}
-                            >
-                              Change Role
-                            </Button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+        <div className="space-y-3">
+          <ul className="grid gap-3 xl:grid-cols-2">
+            {users.map((u, i) => {
+              const manageable = canManageTarget(u);
+              const suspended = u.status === "SUSPENDED";
+              return (
+                <li
+                  key={u._id}
+                  style={{ "--i": i }}
+                  className={`qx-in min-w-0 space-y-3 rounded-2xl border bg-surface p-4 ${
+                    selectedIds.includes(u._id) ? "border-primary" : "border-line"
+                  }`}
+                >
+                  <div className="flex items-start gap-3">
+                    <Avatar name={u.fullName} size="md" />
+                    <button type="button" onClick={() => openDetail(u)} className="min-w-0 flex-1 text-left">
+                      <span className="block font-bold text-fg break-words">{u.fullName}</span>
+                      <span className="block text-xs text-fg-muted break-all">@{u.username}</span>
+                      <span className="block text-xs text-fg-muted break-all">{u.email}</span>
+                    </button>
+                    <input
+                      type="checkbox"
+                      disabled={!manageable}
+                      checked={selectedIds.includes(u._id)}
+                      onChange={() => toggleSelect(u._id)}
+                      aria-label={`Select ${u.fullName}`}
+                      className="h-5 w-5 shrink-0"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge tone={{ SUPER_ADMIN: "danger", ADMIN: "primary", TEACHER: "success" }[u.role] || "neutral"}>
+                      {u.role.replace("_", " ")}
+                    </Badge>
+                    <Badge tone={suspended ? "danger" : "success"}>{u.status || "ACTIVE"}</Badge>
+                    {u.isProtectedSuperAdmin && <Badge tone="warning">ENV Protected</Badge>}
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="secondary" className="flex-1" onClick={() => openDetail(u)}>
+                      Details
+                    </Button>
+                    {manageable && (
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        className="flex-1"
+                        onClick={() => {
+                          setRoleTarget(u);
+                          setNextRole(u.role);
+                        }}
+                      >
+                        Change Role
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
 
           {/* Server Pagination */}
           {meta.totalPages > 1 && (
@@ -392,7 +358,7 @@ export default function AdminUsersPage() {
               </div>
             </div>
           )}
-        </Card>
+        </div>
       )}
 
       {/* Role Change Consequences Sheet */}
@@ -450,7 +416,7 @@ export default function AdminUsersPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border bg-surface-2 p-3.5">
               <div>
                 <p className="font-bold text-fg">{detailData.user.fullName}</p>
-                <p className="text-xs text-fg-muted">
+                <p className="text-xs text-fg-muted break-all">
                   @{detailData.user.username} • {detailData.user.email}
                 </p>
               </div>

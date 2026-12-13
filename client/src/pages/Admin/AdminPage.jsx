@@ -1427,7 +1427,7 @@ export default function AdminPage() {
         </p>
       </div>
 
-      <div className="no-scrollbar -mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
+      <div className="flex flex-wrap gap-2">
         {EXAM_PROFILES.map((p) => {
           const active = p.id === profileId;
           const tint = TINT_CLASSES[p.tint];
@@ -1683,7 +1683,7 @@ export default function AdminPage() {
           >
             <div>
               <p className={labelCls}>Question Type ({profile.label})</p>
-              <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap">
+              <div className="flex flex-wrap gap-2">
                 {typeChoices.map((t) => (
                   <Chip key={t} active={type === t} onClick={() => handleTypeChange(t)}>
                     {TYPE_META[t]?.label || t}

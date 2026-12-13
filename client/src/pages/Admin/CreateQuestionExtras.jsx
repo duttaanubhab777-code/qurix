@@ -118,7 +118,7 @@ export default function CreateQuestionExtras({
         {profile.presets?.length > 0 && (
           <div>
             <p className={labelCls}>{profile.label} Quick Presets</p>
-            <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 sm:flex-wrap">
+            <div className="flex flex-wrap gap-2">
               {profile.presets.map((p) => (
                 <button
                   key={p.label}
