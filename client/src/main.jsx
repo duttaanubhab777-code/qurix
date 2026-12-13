@@ -6,6 +6,7 @@ import { ThemeProvider } from "./context/ThemeContext.jsx";
 import { ToastProvider } from "./context/ToastContext.jsx";
 import ErrorBoundary from "./components/ui/ErrorBoundary.jsx";
 import App from "./App.jsx";
+import MaintenanceGate from "./components/ui/MaintenanceGate.jsx";
 import "./styles/index.css";
 import "./styles/motion.css";
 import "./styles/theme-dark-overrides.css";
@@ -21,7 +22,9 @@ createRoot(document.getElementById("root")).render(
         <AuthProvider>
           <ThemeProvider>
             <ToastProvider>
-              <App />
+              <MaintenanceGate>
+                <App />
+              </MaintenanceGate>
             </ToastProvider>
           </ThemeProvider>
         </AuthProvider>

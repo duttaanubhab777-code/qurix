@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { Router } from "express";
 import mongoose from "mongoose";
 import { ApiResponse } from "../utils/ApiResponse.js";
+import { getAppSettings } from "../models/app-setting.model.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -69,6 +70,17 @@ router.get("/", async (req, res) => {
       timestamp: new Date().toISOString(),
     }
   );
+});
+
+// Public: lets the client show the maintenance screen (bypasses the maintenance gate)
+router.get("/maintenance", async (_req, res, next) => {
+  try {
+    const { maintenanceMode, maintenanceMessage } = await getAppSettings();
+    res.set("Cache-Control", "no-store");
+    return ApiResponse.send(res, 200, "Maintenance status", { maintenanceMode, maintenanceMessage });
+  } catch (error) {
+    return next(error);
+  }
 });
 
 export default router;

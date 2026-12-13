@@ -2,6 +2,7 @@ import axios from "axios";
 import { clearAllCache, invalidateCache } from "../utils/queryCache.js";
 
 export const AUTH_EXPIRED_EVENT = "qurix:auth-expired";
+export const MAINTENANCE_EVENT = "qurix:maintenance-check";
 
 // Clean up any legacy localStorage auth keys from older builds
 try {
@@ -47,10 +48,17 @@ api.interceptors.response.use(
       // Mark cached entries stale after any mutation so next revisit stays instant AND refreshes
       invalidateCache();
     }
+    // Re-check at once when an admin saves platform settings
+    if (method !== "get" && url.includes("/admin/settings")) {
+      window.dispatchEvent(new CustomEvent(MAINTENANCE_EVENT));
+    }
     return response;
   },
   async (error) => {
     const originalRequest = error.config;
+    if (error.response?.status === 503 && JSON.stringify(error.response.data || {}).includes("MAINTENANCE_MODE")) {
+      window.dispatchEvent(new CustomEvent(MAINTENANCE_EVENT));
+    }
     if (
       originalRequest &&
       error.response?.status === 401 &&
