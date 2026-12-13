@@ -183,7 +183,9 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items 
   if (subjectId && mongoose.Types.ObjectId.isValid(subjectId)) poolFilter.subjectId = subjectId;
   if (chapterId && mongoose.Types.ObjectId.isValid(chapterId)) poolFilter.chapterId = chapterId;
 
-  const dbPool = await Question.find(poolFilter)
+  const PoolModel = poolFilter.subjectId || poolFilter.chapterId ? AcademicQuestion : Question;
+  const dbPool = await PoolModel.find(poolFilter)
+    .setOptions({ strictQuery: false })
     .sort({ createdAt: -1 })
     .limit(400)
     .select("_id content.text options source status")
@@ -413,8 +415,35 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
     andConditions.length > 0 ||
     Object.keys(filter).filter((k) => k !== "$and").length > Object.keys(baseScope).length;
 
+  const hasAcademicFilter = Boolean(
+    subjectOid ||
+      chapterOid ||
+      examOid ||
+      boardOid ||
+      query.classLevel ||
+      query.term ||
+      typeof query.isPyq === "boolean" ||
+      query.examCode ||
+      query.pyqYear ||
+      query.minYear ||
+      query.maxYear
+  );
+  const hasNonAcademicFilter = Boolean(query.categorySlug);
+
+  const TargetModel =
+    query.domain === QUESTION_DOMAINS.ACADEMIC || hasAcademicFilter
+      ? AcademicQuestion
+      : query.domain === QUESTION_DOMAINS.NON_ACADEMIC || hasNonAcademicFilter
+        ? NonAcademicQuestion
+        : Question;
+
+  // Mongoose sets strictQuery: true globally; querying the base Question model
+  // strips discriminator paths (source.isPyq, source.year, source.examCode,
+  // subjectId, chapterId, academic.*). Use the matching discriminator model AND
+  // strictQuery: false so every filter and countDocuments() runs accurately.
   const safeLimit = Math.min(limit, 100);
-  let itemsQuery = Question.find(filter)
+  let itemsQuery = TargetModel.find(filter)
+    .setOptions({ strictQuery: false })
     .sort({ createdAt: -1, _id: -1 })
     .skip(skip)
     .limit(safeLimit)
@@ -430,7 +459,7 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
 
   const [items, filteredTotal, totalInBank] = await Promise.all([
     itemsQuery.lean(),
-    Question.countDocuments(filter),
+    TargetModel.countDocuments(filter).setOptions({ strictQuery: false }),
     !hasActiveFilters ? Promise.resolve(null) : Question.countDocuments(baseScope),
   ]);
 
