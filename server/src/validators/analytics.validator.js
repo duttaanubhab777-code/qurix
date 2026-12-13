@@ -7,6 +7,7 @@ export const leaderboardQuerySchema = z.object({
       .enum(["TOTAL", "ACADEMIC", "NON_ACADEMIC", "WEEKLY"])
       .optional()
       .default("TOTAL"),
+    scope: z.enum(["STUDENT", "STAFF"]).optional().default("STUDENT"),
     ...paginationQueryFields,
   }),
 });

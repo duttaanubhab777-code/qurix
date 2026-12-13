@@ -4,7 +4,13 @@ import { Test } from "../models/test.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { PointTransaction } from "../models/point-transaction.model.js";
 import { Subject } from "../models/subject.model.js";
-import { ROLES, USER_STATUSES } from "../constants/roles.constants.js";
+import {
+  ROLES,
+  STAFF_ROLES,
+  USER_STATUSES,
+  isStaffRole,
+  normalizeRole,
+} from "../constants/roles.constants.js";
 import { getAppSettings } from "../models/app-setting.model.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { getISTWeekKey } from "./points.service.js";
@@ -27,18 +33,39 @@ const getNestedPoints = (user, board, currentWeekKey) => {
 };
 
 /**
- * Leaderboards (TOTAL, ACADEMIC, NON_ACADEMIC, WEEKLY).
+ * Leaderboards (TOTAL, ACADEMIC, NON_ACADEMIC, WEEKLY) across STUDENT or STAFF scope.
+ * - STUDENT scope: public student rankings (excludes staff and opted-out students).
+ * - STAFF scope: private staff-only rankings (only staff roles may view and compete).
  * C11: WEEKLY board filters by current IST weekKey so stale weeklyPoints reset lazily.
  */
 export const getLeaderboard = async (query = {}, currentUserId = null, now = new Date()) => {
   const board = query.board || "TOTAL";
+  const scope = query.scope === "STAFF" ? "STAFF" : "STUDENT";
+  const isStaffScope = scope === "STAFF";
   const sortField = BOARD_FIELD_MAP[board] || BOARD_FIELD_MAP.TOTAL;
   const { page, limit, skip } = parsePagination(query, { defaultLimit: 25 });
   const currentWeekKey = getISTWeekKey(now);
 
+  const me = currentUserId
+    ? await User.findById(currentUserId)
+        .select("fullName username avatarUrl gamification role status leaderboardOptOut createdAt")
+        .lean()
+    : null;
+
+  if (isStaffScope) {
+    if (!currentUserId || !me) {
+      throw ApiError.unauthorized("Authentication required to view the staff leaderboard");
+    }
+    if (!isStaffRole(me.role)) {
+      throw ApiError.forbidden("Only staff accounts can view the staff leaderboard");
+    }
+  }
+
+  const roleFilter = isStaffScope ? { $in: STAFF_ROLES } : ROLES.STUDENT;
+
   const filter = {
     status: USER_STATUSES.ACTIVE,
-    role: ROLES.STUDENT,
+    role: roleFilter,
     leaderboardOptOut: { $ne: true },
   };
   if (board === "WEEKLY") {
@@ -50,7 +77,7 @@ export const getLeaderboard = async (query = {}, currentUserId = null, now = new
 
   const [users, total] = await Promise.all([
     User.find(filter)
-      .select("fullName username avatarUrl gamification")
+      .select("fullName username avatarUrl gamification role")
       .sort({ [sortField]: -1, createdAt: 1 })
       .skip(skip)
       .limit(limit)
@@ -61,71 +88,72 @@ export const getLeaderboard = async (query = {}, currentUserId = null, now = new
   const entries = users.map((u, idx) => ({
     rank: skip + idx + 1,
     userId: u._id.toString(),
-    fullName: settings.hideLeaderboardNames ? `@${u.username}` : u.fullName,
+    fullName:
+      !isStaffScope && settings.hideLeaderboardNames ? `@${u.username}` : u.fullName,
     username: u.username,
     avatarUrl: u.avatarUrl,
+    ...(isStaffScope && { role: normalizeRole(u.role) }),
     points: getNestedPoints(u, board, currentWeekKey),
     level: u.gamification?.level || 1,
     currentStreak: u.gamification?.currentStreak || 0,
   }));
 
   let myRank = null;
-  if (currentUserId) {
-    const me = await User.findById(currentUserId)
-      .select("fullName username avatarUrl gamification role status leaderboardOptOut createdAt")
-      .lean();
-    if (me) {
-      const myPoints = getNestedPoints(me, board, currentWeekKey);
+  if (me) {
+    const myPoints = getNestedPoints(me, board, currentWeekKey);
 
-      // The board only lists active, opted-in STUDENTS. A viewer outside that
-      // set (staff, opted-out, inactive, no weekly points) must NOT be given a
-      // rank computed against the list — that is what produced two "#1"s.
-      let notRankedReason = null;
-      if (me.role !== ROLES.STUDENT) notRankedReason = "STAFF";
-      else if (me.status !== USER_STATUSES.ACTIVE) notRankedReason = "INACTIVE";
-      else if (me.leaderboardOptOut === true) notRankedReason = "OPTED_OUT";
-      else if (
-        board === "WEEKLY" &&
-        (me.gamification?.weekKey !== currentWeekKey || myPoints <= 0)
-      ) {
-        notRankedReason = "NO_POINTS_THIS_WEEK";
-      }
-
-      let rank = null;
-      if (!notRankedReason) {
-        // Same ordering as the list: points desc, then createdAt asc.
-        // Ties are broken by createdAt so the rank always matches the row.
-        const higherFilter = {
-          status: USER_STATUSES.ACTIVE,
-          role: ROLES.STUDENT,
-          leaderboardOptOut: { $ne: true },
-          $or: [
-            { [sortField]: { $gt: myPoints } },
-            { [sortField]: myPoints, createdAt: { $lt: me.createdAt } },
-          ],
-        };
-        if (board === "WEEKLY") {
-          higherFilter["gamification.weekKey"] = currentWeekKey;
-        }
-        rank = (await User.countDocuments(higherFilter)) + 1;
-      }
-
-      myRank = {
-        rank,
-        ranked: rank !== null,
-        notRankedReason,
-        userId: me._id.toString(),
-        fullName: me.fullName,
-        username: me.username,
-        points: myPoints,
-        level: me.gamification?.level || 1,
-        currentStreak: me.gamification?.currentStreak || 0,
-      };
+    // Each board only ranks active, opted-in members of its scope (STUDENT or STAFF).
+    // A viewer outside that set must NOT be given a rank computed against the list.
+    let notRankedReason = null;
+    if (!isStaffScope && me.role !== ROLES.STUDENT) {
+      notRankedReason = "STAFF";
+    } else if (me.status !== USER_STATUSES.ACTIVE) {
+      notRankedReason = "INACTIVE";
+    } else if (me.leaderboardOptOut === true) {
+      notRankedReason = "OPTED_OUT";
+    } else if (
+      board === "WEEKLY" &&
+      (me.gamification?.weekKey !== currentWeekKey || myPoints <= 0)
+    ) {
+      notRankedReason = "NO_POINTS_THIS_WEEK";
     }
+
+    let rank = null;
+    if (!notRankedReason) {
+      // Same ordering as the list: points desc, then createdAt asc.
+      // Ties are broken by createdAt so the rank always matches the row.
+      const higherFilter = {
+        status: USER_STATUSES.ACTIVE,
+        role: roleFilter,
+        leaderboardOptOut: { $ne: true },
+        $or: [
+          { [sortField]: { $gt: myPoints } },
+          { [sortField]: myPoints, createdAt: { $lt: me.createdAt } },
+        ],
+      };
+      if (board === "WEEKLY") {
+        higherFilter["gamification.weekKey"] = currentWeekKey;
+      }
+      rank = (await User.countDocuments(higherFilter)) + 1;
+    }
+
+    myRank = {
+      rank,
+      ranked: rank !== null,
+      notRankedReason,
+      userId: me._id.toString(),
+      fullName: me.fullName,
+      username: me.username,
+      ...(isStaffScope && { role: normalizeRole(me.role) }),
+      points: myPoints,
+      level: me.gamification?.level || 1,
+      currentStreak: me.gamification?.currentStreak || 0,
+    };
   }
 
   return {
     board,
+    scope,
     ...(board === "WEEKLY" && { weekKey: currentWeekKey }),
     entries,
     myRank,

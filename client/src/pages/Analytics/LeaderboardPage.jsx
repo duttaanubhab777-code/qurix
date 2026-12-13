@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "../../context/AuthContext.jsx";
 import { useCachedQuery } from "../../utils/queryCache.js";
 import { resultApi } from "../../services/result.api.js";
-import { getErrorMessage } from "../../utils/format.js";
 import {
   Card,
   Badge,
@@ -17,6 +17,7 @@ import {
   FlameIcon,
   SparklesIcon,
   ClockIcon,
+  ShieldCheckIcon,
 } from "../../components/ui/Icons.jsx";
 
 const BOARD_OPTIONS = [
@@ -25,6 +26,18 @@ const BOARD_OPTIONS = [
   { value: "NON_ACADEMIC", label: "Fun & Trivia" },
   { value: "WEEKLY", label: "This Week" },
 ];
+
+const SCOPE_OPTIONS = [
+  { value: "STAFF", label: "Staff Board" },
+  { value: "STUDENT", label: "Student Board" },
+];
+
+const ROLE_LABELS = {
+  SUPER_ADMIN: "Super Admin",
+  ADMIN: "Admin",
+  TEACHER: "Teacher",
+  REVIEWER: "Teacher",
+};
 
 /**
  * Computes time remaining until next Monday 00:00 IST (UTC+5:30) for C11 weekly reset indicator.
@@ -78,7 +91,7 @@ function CountUp({ value = 0, duration = 800 }) {
 }
 
 const NOT_RANKED_TEXT = {
-  STAFF: "Staff accounts are not ranked, so you will not appear on the board.",
+  STAFF: "Staff accounts are ranked separately on the Staff Board.",
   OPTED_OUT: "You are hidden from leaderboards in your settings.",
   INACTIVE: "Your account is not active, so it is not ranked.",
   NO_POINTS_THIS_WEEK: "Earn points this week to enter the weekly board.",
@@ -88,26 +101,54 @@ const TIER = ["lb-gold", "lb-silver", "lb-bronze"];
 const MEDAL = ["🥇", "🥈", "🥉"];
 
 export default function LeaderboardPage() {
+  const auth = useAuth();
+  const isStaff = Boolean(
+    auth?.isTeacher ||
+      auth?.isAdmin ||
+      auth?.isSuperAdmin ||
+      (auth?.user?.role && auth.user.role !== "STUDENT")
+  );
+
+  const [scope, setScope] = useState(() => (isStaff ? "STAFF" : "STUDENT"));
   const [board, setBoard] = useState("TOTAL");
+  const didAutoScope = useRef(isStaff);
   const weeklyResetText = useMemo(() => getNextWeeklyResetIST(), []);
   const fx = useRef(null);
   const podiumRef = useRef(null);
   const celebrated = useRef(new Set());
 
+  // Automatically default staff users to the private Staff Board once auth resolves
+  useEffect(() => {
+    if (!isStaff) {
+      setScope("STUDENT");
+      didAutoScope.current = false;
+    } else if (!didAutoScope.current) {
+      setScope("STAFF");
+      didAutoScope.current = true;
+    }
+  }, [isStaff]);
+
+  const effectiveScope = isStaff ? scope : "STUDENT";
+  const isStaffBoard = effectiveScope === "STAFF";
+
   const fetcher = useCallback(async () => {
-    const res = await resultApi.getLeaderboard({ board, limit: 30 });
+    const params = { board, limit: 30 };
+    if (isStaffBoard) {
+      params.scope = "STAFF";
+    }
+    const res = await resultApi.getLeaderboard(params);
     return {
       entries: res?.data?.entries || [],
       myRank: res?.data?.myRank || null,
     };
-  }, [board]);
+  }, [board, isStaffBoard]);
 
   const {
     data: boardData,
     loading,
     error,
     refetch: fetchBoard,
-  } = useCachedQuery(`leaderboard:${board}`, fetcher, {
+  } = useCachedQuery(`leaderboard:${effectiveScope}:${board}`, fetcher, {
     staleTime: 60000,
     fallbackError: "Could not load leaderboard",
   });
@@ -141,14 +182,15 @@ export default function LeaderboardPage() {
     }
   }, [iAmRanked, myRank]);
 
-  // Auto show once per board per visit, shortly after the podium has risen
+  // Auto show once per scope+board per visit, shortly after the podium has risen
   useEffect(() => {
+    const key = `${effectiveScope}:${board}`;
     if (loading || entries.length === 0) return undefined;
-    if (celebrated.current.has(board)) return undefined;
-    celebrated.current.add(board);
+    if (celebrated.current.has(key)) return undefined;
+    celebrated.current.add(key);
     const t = setTimeout(celebrate, 650);
     return () => clearTimeout(t);
-  }, [loading, entries.length, board, celebrate]);
+  }, [loading, entries.length, effectiveScope, board, celebrate]);
 
   const handlePodiumTap = (e) => {
     fx.current?.show({ x: e.clientX, y: e.clientY });
@@ -161,20 +203,40 @@ export default function LeaderboardPage() {
 
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-extrabold text-fg sm:text-3xl">
-            Qurix Leaderboards
-          </h1>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="text-2xl font-extrabold text-fg sm:text-3xl">
+              {isStaffBoard ? "Staff Leaderboards" : "Qurix Leaderboards"}
+            </h1>
+            {isStaffBoard && (
+              <Badge tone="primary" className="inline-flex items-center gap-1">
+                <ShieldCheckIcon className="h-3.5 w-3.5" />
+                Staff Only
+              </Badge>
+            )}
+          </div>
           <p className="mt-1 text-sm text-fg-muted">
-            First-attempt points across Academic mocks, Fun Quizzes (100 pts/day cap), and weekly sprints.
+            {isStaffBoard
+              ? "Private staff-only competition across Academic mocks, Fun Quizzes, and weekly sprints — hidden from students."
+              : "First-attempt points across Academic mocks, Fun Quizzes (100 pts/day cap), and weekly sprints."}
           </p>
         </div>
 
-        <Tabs
-          options={BOARD_OPTIONS}
-          value={board}
-          onChange={setBoard}
-          className="w-full sm:w-auto"
-        />
+        <div className="flex w-full flex-col gap-2.5 sm:w-auto sm:items-end">
+          {isStaff && (
+            <Tabs
+              options={SCOPE_OPTIONS}
+              value={effectiveScope}
+              onChange={setScope}
+              className="w-full sm:w-auto"
+            />
+          )}
+          <Tabs
+            options={BOARD_OPTIONS}
+            value={board}
+            onChange={setBoard}
+            className="w-full sm:w-auto"
+          />
+        </div>
       </div>
 
       {/* Weekly Reset Indicator (C11) */}
@@ -184,7 +246,11 @@ export default function LeaderboardPage() {
             <ClockIcon className="h-4 w-4 shrink-0" />
             <span>Weekly Leaderboard — {weeklyResetText}</span>
           </span>
-          <span className="text-fg-muted">Staff accounts are excluded automatically</span>
+          <span className="text-fg-muted">
+            {isStaffBoard
+              ? "Staff-only weekly sprint — visible only to staff"
+              : "Staff accounts are excluded automatically"}
+          </span>
         </div>
       )}
 
@@ -198,7 +264,8 @@ export default function LeaderboardPage() {
               </div>
               <div>
                 <p className="text-xs font-semibold text-white/80">
-                  Your standing • {board.replace("_", " ")}
+                  Your standing • {isStaffBoard ? "Staff • " : ""}
+                  {board.replace("_", " ")}
                 </p>
                 <p className="text-sm font-bold sm:text-base">{myRank.fullName}</p>
               </div>
@@ -221,14 +288,26 @@ export default function LeaderboardPage() {
       )}
 
       {myRank && !iAmRanked && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-line bg-surface-2 px-4 py-3 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-line bg-surface-2 px-4 py-3 text-sm">
           <span className="font-semibold text-fg">
             {NOT_RANKED_TEXT[myRank.notRankedReason] || "You are not ranked on this board."}
           </span>
-          <span className="inline-flex items-center gap-1 text-xs font-bold text-fg-muted">
-            <SparklesIcon className="h-4 w-4 text-warning" />
-            {myRank.points} pts
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-fg-muted">
+              <SparklesIcon className="h-4 w-4 text-warning" />
+              {myRank.points} pts
+            </span>
+            {isStaff && myRank.notRankedReason === "STAFF" && (
+              <button
+                type="button"
+                onClick={() => setScope("STAFF")}
+                className="inline-flex min-h-8 items-center gap-1.5 rounded-xl bg-primary px-3 py-1 text-xs font-bold text-white transition-transform active:scale-95"
+              >
+                <ShieldCheckIcon className="h-3.5 w-3.5" />
+                Open Staff Board
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -261,14 +340,20 @@ export default function LeaderboardPage() {
         <Card>
           <EmptyState
             icon={<TrophyIcon className="h-7 w-7" />}
-            title="No ranked students yet"
-            description="Complete a test or quiz to claim the #1 spot on this board."
+            title={isStaffBoard ? "No ranked staff yet" : "No ranked students yet"}
+            description={
+              isStaffBoard
+                ? "Complete a test or quiz to claim the #1 spot on the Staff Leaderboard."
+                : "Complete a test or quiz to claim the #1 spot on this board."
+            }
           />
         </Card>
       ) : (
         <>
           <div className="flex items-center justify-between gap-3">
-            <h2 className="text-lg font-extrabold text-fg">Top performers</h2>
+            <h2 className="text-lg font-extrabold text-fg">
+              {isStaffBoard ? "Top staff performers" : "Top performers"}
+            </h2>
             <button
               type="button"
               onClick={celebrate}
@@ -300,11 +385,14 @@ export default function LeaderboardPage() {
                 className={`lb-card animate-podium ${TIER[idx]} lb-pos-${idx + 1}`}
               >
                 {idx === 0 && <TrophyIcon className="lb-crown h-6 w-6" />}
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="lb-medal">
                     {MEDAL[idx]} #{entry.rank}
                   </span>
                   <Badge tone="neutral">Lv {entry.level}</Badge>
+                  {isStaffBoard && entry.role && (
+                    <Badge tone="primary">{ROLE_LABELS[entry.role] || entry.role}</Badge>
+                  )}
                 </div>
                 <div className="mt-4 flex items-center gap-3">
                   <span className="lb-avatar">
@@ -340,7 +428,9 @@ export default function LeaderboardPage() {
                 <thead className="border-b border-line bg-surface-2 text-xs font-bold text-fg-muted">
                   <tr>
                     <th className="px-4 py-3">Rank</th>
-                    <th className="px-4 py-3">Student</th>
+                    <th className="px-4 py-3">
+                      {isStaffBoard ? "Staff Member" : "Student"}
+                    </th>
                     <th className="px-4 py-3">Level</th>
                     <th className="px-4 py-3">Streak</th>
                     <th className="px-4 py-3 text-right">Points</th>
@@ -369,6 +459,11 @@ export default function LeaderboardPage() {
                             <div className="min-w-0">
                               <p className="truncate font-bold text-fg">
                                 {row.fullName}
+                                {isStaffBoard && row.role && (
+                                  <Badge tone="neutral" className="ml-2 text-[10px]">
+                                    {ROLE_LABELS[row.role] || row.role}
+                                  </Badge>
+                                )}
                                 {isMe && (
                                   <Badge tone="primary" className="ml-2 text-[10px]">
                                     You

@@ -14,6 +14,13 @@ export const CANONICAL_ROLES = Object.freeze([
   ROLES.SUPER_ADMIN,
 ]);
 
+export const STAFF_ROLES = Object.freeze([
+  ROLES.TEACHER,
+  ROLES.REVIEWER,
+  ROLES.ADMIN,
+  ROLES.SUPER_ADMIN,
+]);
+
 export const ROLE_RANK = Object.freeze({
   [ROLES.STUDENT]: 1,
   [ROLES.TEACHER]: 2,
@@ -31,6 +38,8 @@ export const normalizeRole = (role) => {
   if (upper === ROLES.REVIEWER) return ROLES.TEACHER;
   return upper;
 };
+
+export const isStaffRole = (role) => STAFF_ROLES.includes(normalizeRole(role));
 
 export const USER_STATUSES = Object.freeze({
   ACTIVE: "ACTIVE",

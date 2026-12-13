@@ -238,4 +238,75 @@ describe("Phase 1 — Role Governance, Last-SUPER_ADMIN Guard & Leaderboard Scop
     expect(anonRes.status).toBe(200);
     expect((anonRes.body.data.entries || anonRes.body.data.leaderboard)[0].fullName).toBe(`@${student.user.username}`);
   });
+  it("Staff Leaderboard (scope=STAFF) is visible only to staff and ranks staff accounts against each other", async () => {
+    const student = await createAuthenticatedUser({
+      role: ROLES.STUDENT,
+      email: "staff_lb_student@qurix.test",
+    });
+    const teacher = await createAuthenticatedUser({
+      role: ROLES.TEACHER,
+      email: "staff_lb_teacher@qurix.test",
+    });
+    const admin = await createAuthenticatedUser({
+      role: ROLES.ADMIN,
+      email: "staff_lb_admin@qurix.test",
+    });
+
+    await User.updateOne(
+      { _id: student.user._id },
+      { $set: { "gamification.totalPoints": 999 } }
+    );
+    await User.updateOne(
+      { _id: teacher.user._id },
+      { $set: { "gamification.totalPoints": 220 } }
+    );
+    await User.updateOne(
+      { _id: admin.user._id },
+      { $set: { "gamification.totalPoints": 350 } }
+    );
+    await User.create({
+      fullName: "Opted Out Staff",
+      username: "optout_staff",
+      email: "optout_staff@qurix.test",
+      passwordHash: "Password123!",
+      role: ROLES.SUPER_ADMIN,
+      leaderboardOptOut: true,
+      gamification: { totalPoints: 800 },
+    });
+
+    // Unauthenticated guest -> 401
+    const guestRes = await apiRequest().get("/api/v1/analytics/leaderboards?scope=STAFF");
+    expect(guestRes.status).toBe(401);
+
+    // Student -> 403
+    const studentRes = await apiRequest()
+      .get("/api/v1/analytics/leaderboards?scope=STAFF")
+      .set("Cookie", student.cookieHeader);
+    expect(studentRes.status).toBe(403);
+
+    // Staff (Teacher) -> 200, sees only active opted-in staff ranked properly
+    const teacherRes = await apiRequest()
+      .get("/api/v1/analytics/leaderboards?scope=STAFF")
+      .set("Cookie", teacher.cookieHeader);
+    expect(teacherRes.status).toBe(200);
+    expect(teacherRes.body.data.scope).toBe("STAFF");
+    const entries = teacherRes.body.data.entries;
+    const usernames = entries.map((u) => u.username);
+    expect(usernames).toEqual([admin.user.username, teacher.user.username]);
+    expect(usernames).not.toContain(student.user.username);
+    expect(usernames).not.toContain("optout_staff");
+    expect(entries[0].role).toBe(ROLES.ADMIN);
+    expect(entries[1].role).toBe(ROLES.TEACHER);
+    expect(teacherRes.body.data.myRank.ranked).toBe(true);
+    expect(teacherRes.body.data.myRank.rank).toBe(2);
+    expect(teacherRes.body.data.myRank.points).toBe(220);
+
+    // Staff viewing student board still gets notRankedReason = "STAFF"
+    const studentBoardForStaff = await apiRequest()
+      .get("/api/v1/analytics/leaderboards?scope=STUDENT")
+      .set("Cookie", teacher.cookieHeader);
+    expect(studentBoardForStaff.status).toBe(200);
+    expect(studentBoardForStaff.body.data.myRank.ranked).toBe(false);
+    expect(studentBoardForStaff.body.data.myRank.notRankedReason).toBe("STAFF");
+  });
 });
