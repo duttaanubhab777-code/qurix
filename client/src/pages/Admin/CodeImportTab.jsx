@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { questionApi } from "../../services/question.api.js";
+import { passageApi } from "../../services/passage.api.js";
 import { uploadApi } from "../../services/upload.api.js";
 import { getErrorMessage } from "../../utils/format.js";
 import { svgToSafeDataUrl } from "../../utils/sanitizeSvg.js";
@@ -24,6 +25,7 @@ import {
   SAMPLE_QURIX_PACK,
   parseQurixCodePack,
   buildCodeItemPayload,
+  buildPassagePayload,
   svgStringToPngFile,
   dataUrlToFile,
   makeAutoChapterPayload,
@@ -69,6 +71,7 @@ export default function CodeImportTab({
     }
   });
   const [packMeta, setPackMeta] = useState(null);
+  const [passages, setPassages] = useState([]);
   const [items, setItems] = useState([]);
   const [parseError, setParseError] = useState("");
   const [checkingDupes, setCheckingDupes] = useState(false);
@@ -104,6 +107,7 @@ export default function CodeImportTab({
       const parsed = parseQurixCodePack(codeText, { subjects, exams });
       setPackMeta({ title: parsed.title, schema: parsed.schema });
       setAutoCreateSyllabus(parsed.autoCreateSyllabus);
+      setPassages(parsed.passages || []);
       setItems(parsed.items);
 
       // Run server-side Smart Duplicate Check immediately
@@ -144,6 +148,7 @@ export default function CodeImportTab({
       }
     } catch (err) {
       setParseError(err.message || "Could not parse JSON code");
+      setPassages([]);
       setItems([]);
       setPackMeta(null);
     }
@@ -271,6 +276,8 @@ export default function CodeImportTab({
     });
     const chapterCache = new Map(); // `${subjectId}|${norm(title)}` -> chapterId
     const topicCache = new Map(); // `${chapterId}|${norm(title)}` -> topicId
+    const passageIdCache = new Map(); // passageRef -> created passageId
+    let createdPassagesCount = 0;
     let syllabusModified = false;
 
     const resolveSubjectId = async (subjectName) => {
@@ -331,6 +338,36 @@ export default function CodeImportTab({
       return slug;
     };
 
+    const passageByRef = new Map(passages.map((p) => [p.ref, p]));
+    const resolvePassageId = async (passageRef) => {
+      if (!passageRef) return null;
+      if (passageIdCache.has(passageRef)) return passageIdCache.get(passageRef);
+      const pSpec = passageByRef.get(passageRef);
+      if (!pSpec) throw new Error(`Passage "${passageRef}" not found in JSON`);
+
+      let pSubjectId = null;
+      let pChapterId = null;
+      if (pSpec.subjectName) {
+        pSubjectId = pSpec.matchedSubjectId || (await resolveSubjectId(pSpec.subjectName));
+        if (pSpec.chapterTitle) {
+          pChapterId = await resolveChapterId(pSubjectId, pSpec.chapterTitle, pSpec.classLevel);
+        }
+      }
+
+      const uploadedAsset =
+        pSpec.uploadedAsset || (await uploadMediaIfNeeded(pSpec.media, `passage-${pSpec.index}-diagram`));
+      const pPayload = buildPassagePayload(
+        { ...pSpec, uploadedAsset },
+        { subjectId: pSubjectId, chapterId: pChapterId }
+      );
+      const res = await passageApi.create(pPayload);
+      const createdPassage = res?.data?.passage;
+      if (!createdPassage?._id) throw new Error(`Could not create passage "${pSpec.title}"`);
+      passageIdCache.set(passageRef, createdPassage._id);
+      createdPassagesCount += 1;
+      return createdPassage._id;
+    };
+
     let savedCount = 0;
     let failedCount = 0;
 
@@ -370,6 +407,10 @@ export default function CodeImportTab({
         const matchedId = item.duplicate?.matchedQuestionId;
         const shouldUpdateExisting = Boolean(updateDuplicates && matchedId);
 
+        const resolvedPassageId = item.passageRef
+          ? await resolvePassageId(item.passageRef)
+          : item.passageId || null;
+
         const payload = buildCodeItemPayload(
           {
             ...item,
@@ -377,7 +418,7 @@ export default function CodeImportTab({
             uploadedSolutionAsset,
             options: updatedOptions,
           },
-          { subjectId, chapterId, topicSlug, statusOverride }
+          { subjectId, chapterId, topicSlug, passageId: resolvedPassageId, statusOverride }
         );
 
         if (shouldUpdateExisting) {
@@ -407,9 +448,12 @@ export default function CodeImportTab({
     setUploading(false);
     if (syllabusModified) onCatalogueChanged?.();
     if (savedCount > 0) {
+      const passageNote = createdPassagesCount
+        ? `${createdPassagesCount} passage${createdPassagesCount > 1 ? "s" : ""} & `
+        : "";
       onNotice?.(
         "success",
-        `Uploaded ${savedCount} question${savedCount > 1 ? "s" : ""}${
+        `Uploaded ${passageNote}${savedCount} question${savedCount > 1 ? "s" : ""}${
           failedCount ? ` (${failedCount} failed)` : " successfully!"
         }`
       );
@@ -637,6 +681,38 @@ export default function CodeImportTab({
             )}
           </div>
 
+          {/* Passages Preview */}
+          {passages.length > 0 && (
+            <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-3.5 space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-teal-800">
+                Passages in Pack ({passages.length}) — auto-created &amp; linked on upload
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {passages.map((p) => {
+                  const linkedCount = items.filter((it) => it.passageRef === p.ref).length;
+                  return (
+                    <div
+                      key={p.ref}
+                      className="rounded-xl border border-teal-200/80 bg-white px-3 py-2 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-teal-900">
+                          [{p.ref}] {p.title}
+                        </span>
+                        <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                          {linkedCount} Q{linkedCount === 1 ? "" : "s"}
+                        </span>
+                      </div>
+                      {p.text && (
+                        <p className="line-clamp-2 text-[11px] text-slate-600">{p.text}</p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Question Cards */}
           <div className="space-y-3.5">
             {items.map((it) => {
@@ -695,6 +771,14 @@ export default function CodeImportTab({
                       {it.chapterTitle && (
                         <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600">
                           {it.chapterTitle}
+                        </span>
+                      )}
+                      {it.passageRef && (
+                        <span
+                          title={it.passageTitle || `Passage ${it.passageRef}`}
+                          className="rounded-full bg-teal-50 px-2.5 py-0.5 text-teal-700"
+                        >
+                          Passage {it.passageRef}{it.passageOrder ? ` #${it.passageOrder}` : ""}
                         </span>
                       )}
                       {it.pyq?.isPyq && (

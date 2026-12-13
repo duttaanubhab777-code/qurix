@@ -206,11 +206,14 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
   }
 
   const defaults = Array.isArray(parsed) ? {} : parsed.defaults || parsed.meta || {};
-  const rawList = Array.isArray(parsed) ? parsed : parsed.questions || parsed.items || [];
-
-  if (!Array.isArray(rawList) || rawList.length === 0) {
-    throw new Error('JSON must contain a non-empty "questions" array.');
-  }
+  const rawPassages = Array.isArray(parsed) ? [] : Array.isArray(parsed.passages) ? parsed.passages : [];
+  const topLevelQuestions = Array.isArray(parsed)
+    ? parsed
+    : Array.isArray(parsed.questions)
+      ? parsed.questions
+      : Array.isArray(parsed.items)
+        ? parsed.items
+        : [];
 
   const findSubject = (rawSub) => {
     if (!rawSub) return null;
@@ -225,6 +228,79 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
       ) || null
     );
   };
+
+  // Parse passages[] and flatten any nested passage.questions[]
+  const passageMap = new Map();
+  const passages = [];
+  const nestedPassageQuestions = [];
+
+  rawPassages.forEach((rawP, pIdx) => {
+    const pRef = String(rawP?.ref || rawP?.id || `P${pIdx + 1}`).trim();
+    const pTitle = String(rawP?.title || `Passage ${pIdx + 1}`).trim();
+    const pBaseText = String(rawP?.text || rawP?.body || rawP?.content?.text || "").trim();
+    const pTableMd = formatMatchTableMarkdown(rawP?.matchTable || rawP?.columnMatch);
+    const pText = pTableMd ? `${pBaseText}${pBaseText ? "\n\n" : ""}${pTableMd}` : pBaseText;
+    const pSubjectName = String(rawP?.subject || defaults.subject || "").trim();
+    const pMatchedSubject = findSubject(pSubjectName);
+    const pChapterTitle = String(rawP?.chapter || defaults.chapter || "").trim();
+    const pLanguage = String(rawP?.language || defaults.language || "EN").trim().toUpperCase();
+    const pDifficulty = String(rawP?.difficulty || defaults.difficulty || "MEDIUM").trim().toUpperCase();
+    const pMedia = normalizeMediaSpec(rawP || {});
+    const pTags = Array.isArray(rawP?.tags)
+      ? rawP.tags.map((t) => String(t).trim()).filter(Boolean)
+      : [];
+    const pErrors = [];
+    if (!pTitle) pErrors.push("Passage title is required");
+    if (!pText && !pMedia.svg && !pMedia.base64 && !pMedia.url) {
+      pErrors.push("Passage text or diagram is required");
+    }
+
+    const parsedPassage = {
+      index: pIdx,
+      ref: pRef,
+      title: pTitle,
+      text: pText,
+      subjectName: pSubjectName,
+      matchedSubjectId: pMatchedSubject?._id || "",
+      chapterTitle: pChapterTitle,
+      classLevel: rawP?.classLevel ?? defaults.classLevel ?? null,
+      language: pLanguage === "BN" ? "BN" : "EN",
+      difficulty: ["EASY", "MEDIUM", "HARD"].includes(pDifficulty) ? pDifficulty : "MEDIUM",
+      translationGroupId: String(rawP?.translationGroupId || "").trim() || null,
+      tags: pTags,
+      media: pMedia,
+      uploadedAsset: null,
+      errors: pErrors,
+    };
+
+    passages.push(parsedPassage);
+    passageMap.set(pRef, parsedPassage);
+
+    // Flatten nested passage.questions[] if provided
+    if (Array.isArray(rawP?.questions)) {
+      rawP.questions.forEach((childQ, cIdx) => {
+        nestedPassageQuestions.push({
+          ...childQ,
+          passageRef: childQ?.passageRef || pRef,
+          passageOrder: childQ?.passageOrder ?? cIdx + 1,
+          subject: childQ?.subject || rawP?.subject,
+          chapter: childQ?.chapter || rawP?.chapter,
+          topic: childQ?.topic || rawP?.topic,
+          exam: childQ?.exam || rawP?.exam,
+          language: childQ?.language || rawP?.language,
+          difficulty: childQ?.difficulty || rawP?.difficulty,
+          pyq: childQ?.pyq || childQ?.source || rawP?.pyq || rawP?.source,
+        });
+      });
+    }
+  });
+
+  const rawList = [...topLevelQuestions, ...nestedPassageQuestions];
+  if (!Array.isArray(rawList) || rawList.length === 0) {
+    throw new Error('JSON must contain a non-empty "questions" array (or "passages" with nested "questions").');
+  }
+
+  const passageOrderTracker = new Map();
 
   const items = rawList.map((raw, idx) => {
     const profileId = resolveProfileId(raw.exam || defaults.exam || "JEE_MAIN");
@@ -354,8 +430,31 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
 
     const matchedExamIds = matchExamIds(exams, profile.examCodes || []);
 
+    // Passage linking
+    const passageRef = String(raw.passageRef || "").trim();
+    const explicitPassageId = String(raw.passageId || "").trim();
+    const linkedPassage = passageRef ? passageMap.get(passageRef) || null : null;
+    let passageOrder = null;
+    if (passageRef || explicitPassageId) {
+      const parsedOrd = Number(raw.passageOrder);
+      if (Number.isInteger(parsedOrd) && parsedOrd >= 1) {
+        passageOrder = parsedOrd;
+      } else {
+        const key = passageRef || explicitPassageId;
+        const nextOrd = (passageOrderTracker.get(key) || 0) + 1;
+        passageOrderTracker.set(key, nextOrd);
+        passageOrder = nextOrd;
+      }
+    }
+
     // Per-card validation
     const errors = [];
+    if (passageRef && !linkedPassage) {
+      errors.push(`Unknown passageRef "${passageRef}" — define it in "passages" array`);
+    }
+    if (linkedPassage && linkedPassage.errors.length > 0) {
+      errors.push(`Linked passage "${passageRef}" has errors: ${linkedPassage.errors[0]}`);
+    }
     if (!text && !questionMedia.svg && !questionMedia.base64 && !questionMedia.url) {
       errors.push(needsDiagram ? "Needs diagram attached before saving" : "Question text or diagram required");
     }
@@ -420,6 +519,10 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
       marks,
       pyq,
       tags,
+      passageRef,
+      passageTitle: linkedPassage?.title || "",
+      passageId: explicitPassageId || "",
+      passageOrder,
       errors,
       duplicate: null, // populated by bulk-check-duplicates
       uploadState: "idle", // idle | uploading | saved | skipped | error
@@ -431,6 +534,7 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
     schema: parsed.schema || QURIX_PACK_SCHEMA,
     title: parsed.title || defaults.chapter || "Qurix Code Pack",
     autoCreateSyllabus: parsed.autoCreateSyllabus ?? true,
+    passages,
     items,
   };
 };
@@ -438,7 +542,7 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
 /**
  * Builds the exact backend payload for `questionApi.create`.
  */
-export const buildCodeItemPayload = (item, { subjectId, chapterId, topicSlug, statusOverride, allowDuplicate = false }) => {
+export const buildCodeItemPayload = (item, { subjectId, chapterId, topicSlug, passageId = null, statusOverride, allowDuplicate = false }) => {
   const questionAssets = [];
   if (item.uploadedQuestionAsset) questionAssets.push(item.uploadedQuestionAsset);
   else if (item.questionMedia?.url) {
@@ -496,6 +600,11 @@ export const buildCodeItemPayload = (item, { subjectId, chapterId, topicSlug, st
   };
 
   if (item.nature) payload.nature = item.nature;
+  const resolvedPassageId = passageId || item.passageId || null;
+  if (resolvedPassageId) {
+    payload.passageId = resolvedPassageId;
+    if (item.passageOrder) payload.passageOrder = Number(item.passageOrder);
+  }
 
   if (item.domain === "ACADEMIC") {
     payload.subjectId = subjectId;
@@ -553,6 +662,43 @@ export const buildCodeItemPayload = (item, { subjectId, chapterId, topicSlug, st
   return payload;
 };
 
+export const buildPassagePayload = (passage, { subjectId = null, chapterId = null } = {}) => {
+  const assets = [];
+  if (passage.uploadedAsset) {
+    assets.push({
+      publicId: passage.uploadedAsset.publicId,
+      secureUrl: passage.uploadedAsset.secureUrl || passage.uploadedAsset.url,
+      role: "QUESTION_IMAGE",
+      order: 0,
+      width: passage.uploadedAsset.width ?? null,
+      height: passage.uploadedAsset.height ?? null,
+      altText: passage.uploadedAsset.altText || passage.media?.alt || "Passage diagram",
+    });
+  } else if (passage.media?.url) {
+    assets.push({
+      publicId: `ext_passage_${Date.now()}_${passage.index}`,
+      secureUrl: passage.media.url,
+      role: "QUESTION_IMAGE",
+      order: 0,
+      altText: passage.media.alt || "Passage diagram",
+    });
+  }
+
+  return {
+    title: passage.title,
+    difficulty: passage.difficulty || "MEDIUM",
+    language: passage.language || "EN",
+    subjectId: subjectId || null,
+    chapterId: subjectId && chapterId ? chapterId : null,
+    translationGroupId: passage.translationGroupId || null,
+    tags: passage.tags || [],
+    content: {
+      text: passage.text || "",
+      assets,
+    },
+  };
+};
+
 export const makeAutoChapterPayload = (title, subjectId, classLevel) => ({
   subjectId,
   title: title.trim(),
@@ -581,6 +727,15 @@ export const SAMPLE_QURIX_PACK = {
     status: "APPROVED",
     marks: { positive: 4, negative: 1 },
   },
+  passages: [
+    {
+      ref: "P1",
+      title: "Logarithmic Inequality Comprehension",
+      text: "Consider the function $f(x) = \\log_2(x^2 - 5x + 6)$ defined on its natural domain $D \\subset \\mathbb{R}$.",
+      difficulty: "MEDIUM",
+      tags: ["comprehension", "logarithms"],
+    },
+  ],
   questions: [
     {
       ref: "Q2",
@@ -622,6 +777,26 @@ export const SAMPLE_QURIX_PACK = {
         text: "Displacement = Area under $v$–$t$ graph = $\\frac{1}{2} \\times \\text{base} \\times \\text{height} = \\frac{1}{2} \\times 4 \\times 10 = 20\\text{ m}$.",
       },
       tags: ["kinematics", "graph"],
+    },
+    {
+      ref: "Q-Passage-1",
+      passageRef: "P1",
+      passageOrder: 1,
+      type: "SINGLE_CORRECT",
+      difficulty: "MEDIUM",
+      nature: "CONCEPTUAL",
+      text: "Based on the passage, the natural domain $D$ of $f(x)$ is:",
+      options: [
+        { key: "A", text: "$(-\\infty, 2) \\cup (3, \\infty)$" },
+        { key: "B", text: "$(2, 3)$" },
+        { key: "C", text: "$[2, 3]$" },
+        { key: "D", text: "$\\mathbb{R} \\setminus \\{2, 3\\}$" },
+      ],
+      correct: ["A"],
+      solution: {
+        text: "**Step 1:** Require $x^2 - 5x + 6 > 0 \\Rightarrow (x - 2)(x - 3) > 0$.\n\n**Step 2:** Hence $x \\in (-\\infty, 2) \\cup (3, \\infty)$. Option **(A)**.",
+      },
+      tags: ["domain", "passage"],
     },
   ],
 };
