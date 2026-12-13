@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
+import { useCachedQuery } from "../../utils/queryCache.js";
 import { Link } from "react-router-dom";
 import { resultApi } from "../../services/result.api.js";
 import { formatDateIST, getErrorMessage } from "../../utils/format.js";
@@ -27,25 +28,24 @@ const DOMAIN_TABS = [
 
 export default function ResultsListPage() {
   const [domain, setDomain] = useState("");
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
 
-  const fetchResults = useCallback(() => {
-    setLoading(true);
-    setError("");
+  const fetcher = useCallback(async () => {
     const params = { limit: 30 };
     if (domain) params.domain = domain;
-    resultApi
-      .listMine(params)
-      .then((res) => setItems(res?.data?.results || res?.data?.items || []))
-      .catch((err) => setError(getErrorMessage(err, "Could not load results")))
-      .finally(() => setLoading(false));
+    const res = await resultApi.listMine(params);
+    return res?.data?.results || res?.data?.items || [];
   }, [domain]);
 
-  useEffect(() => {
-    fetchResults();
-  }, [fetchResults]);
+  const {
+    data: cachedItems,
+    loading,
+    error,
+    refetch: fetchResults,
+  } = useCachedQuery(`results:list:${domain || "ALL"}`, fetcher, {
+    staleTime: 45000,
+    fallbackError: "Could not load results",
+  });
+  const items = cachedItems || [];
 
   return (
     <div className="space-y-6 animate-fade-up">

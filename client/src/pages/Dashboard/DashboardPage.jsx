@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
+import { useCachedQuery } from "../../utils/queryCache.js";
 import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { resultApi } from "../../services/result.api.js";
@@ -63,31 +64,29 @@ const QUICK_PRESETS = [
 
 export default function DashboardPage() {
   const { user } = useAuth();
-  const [overview, setOverview] = useState(null);
-  const [activeAttempts, setActiveAttempts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState("");
-
-  const loadDashboard = useCallback(() => {
-    setLoading(true);
-    setLoadError("");
-    Promise.all([
+  const fetchDashboard = useCallback(async () => {
+    const [ovRes, activeRes] = await Promise.all([
       resultApi.getOverview(),
       testApi.listActiveAttempts().catch(() => ({ data: { activeAttempts: [] } })),
-    ])
-      .then(([ovRes, activeRes]) => {
-        setOverview(ovRes.data);
-        setActiveAttempts(activeRes?.data?.activeAttempts || []);
-      })
-      .catch((err) => {
-        setLoadError(getErrorMessage(err, "Could not load dashboard analytics"));
-      })
-      .finally(() => setLoading(false));
+    ]);
+    return {
+      overview: ovRes.data,
+      activeAttempts: activeRes?.data?.activeAttempts || [],
+    };
   }, []);
 
-  useEffect(() => {
-    loadDashboard();
-  }, [loadDashboard]);
+  const {
+    data: dashData,
+    loading,
+    error: loadError,
+    refetch: loadDashboard,
+  } = useCachedQuery("dashboard:overview", fetchDashboard, {
+    staleTime: 30000,
+    fallbackError: "Could not load dashboard analytics",
+  });
+
+  const overview = dashData?.overview || null;
+  const activeAttempts = dashData?.activeAttempts || [];
 
   const gam = overview?.gamification || user?.gamification || {};
   const summary = overview?.summary || {

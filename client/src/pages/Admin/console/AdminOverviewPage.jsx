@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback } from "react";
+import { useCachedQuery } from "../../../utils/queryCache.js";
 import { Link } from "react-router-dom";
 import { adminApi } from "../../../services/admin.api.js";
 import { getErrorMessage } from "../../../utils/format.js";
@@ -65,29 +66,29 @@ function Sparkline({ data = [], colorClass = "text-primary", label = "" }) {
 }
 
 export default function AdminOverviewPage() {
-  const [overview, setOverview] = useState(null);
-  const [stats, setStats] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
-  const loadData = useCallback(() => {
-    setLoading(true);
-    setError("");
-    Promise.all([
+  const fetchAdminOverview = useCallback(async () => {
+    const [ovRes, stRes] = await Promise.all([
       adminApi.getOverview(),
       adminApi.getStats().catch(() => ({ data: null })),
-    ])
-      .then(([ovRes, stRes]) => {
-        setOverview(ovRes?.data || null);
-        setStats(stRes?.data || null);
-      })
-      .catch((err) => setError(getErrorMessage(err, "Could not load console overview")))
-      .finally(() => setLoading(false));
+    ]);
+    return {
+      overview: ovRes?.data || null,
+      stats: stRes?.data || null,
+    };
   }, []);
 
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
+  const {
+    data: adminData,
+    loading,
+    error,
+    refetch: loadData,
+  } = useCachedQuery("admin:overview", fetchAdminOverview, {
+    staleTime: 30000,
+    fallbackError: "Could not load console overview",
+  });
+
+  const overview = adminData?.overview || null;
+  const stats = adminData?.stats || null;
 
   const counts = overview?.counts || stats?.kpis || {};
   const series = stats?.series || {};

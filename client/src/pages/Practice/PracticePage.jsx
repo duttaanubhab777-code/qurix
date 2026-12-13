@@ -5,6 +5,7 @@ import { useToast } from "../../context/ToastContext.jsx";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { testApi } from "../../services/test.api.js";
 import { formatDuration, getErrorMessage } from "../../utils/format.js";
+import { useCachedQuery } from "../../utils/queryCache.js";
 import {
   Card,
   Badge,
@@ -121,12 +122,7 @@ export default function PracticePage() {
   const [tab, setTab] = useState(navState.tab === "custom" ? "custom" : "blueprints");
   const [step, setStep] = useState(1);
 
-  const [blueprints, setBlueprints] = useState([]);
-  const [exams, setExams] = useState([]);
-  const [subjects, setSubjects] = useState([]);
   const [chapters, setChapters] = useState([]);
-  const [loadingCatalogue, setLoadingCatalogue] = useState(true);
-  const [catalogueError, setCatalogueError] = useState("");
   const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState("");
 
@@ -147,30 +143,32 @@ export default function PracticePage() {
     return OBJECTIVE_TYPES;
   });
 
-  const loadCatalogue = useCallback(() => {
-    setLoadingCatalogue(true);
-    setCatalogueError("");
-    Promise.all([
+  const fetchCatalogue = useCallback(async () => {
+    const [bpRes, subRes, examRes] = await Promise.all([
       testApi.listBlueprints({ limit: 200 }),
       catalogueApi.listSubjects({ isActive: true, limit: 200 }),
       catalogueApi.listExams({ isActive: true, limit: 200 }),
-    ])
-      .then(([bpRes, subRes, examRes]) => {
-        setBlueprints(bpRes?.data?.blueprints || []);
-        setSubjects(subRes?.data?.subjects || []);
-        setExams(examRes?.data?.exams || []);
-      })
-      .catch((err) => {
-        setCatalogueError(
-          getErrorMessage(err, "Could not load practice catalogue. Please retry.")
-        );
-      })
-      .finally(() => setLoadingCatalogue(false));
+    ]);
+    return {
+      blueprints: bpRes?.data?.blueprints || [],
+      subjects: subRes?.data?.subjects || [],
+      exams: examRes?.data?.exams || [],
+    };
   }, []);
 
-  useEffect(() => {
-    loadCatalogue();
-  }, [loadCatalogue]);
+  const {
+    data: catalogueData,
+    loading: loadingCatalogue,
+    error: catalogueError,
+    refetch: loadCatalogue,
+  } = useCachedQuery("practice:catalogue", fetchCatalogue, {
+    staleTime: 120000,
+    fallbackError: "Could not load practice catalogue. Please retry.",
+  });
+
+  const blueprints = catalogueData?.blueprints || [];
+  const subjects = catalogueData?.subjects || [];
+  const exams = catalogueData?.exams || [];
 
   useEffect(() => {
     if (!subjectId) {

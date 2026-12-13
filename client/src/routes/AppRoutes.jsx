@@ -67,6 +67,22 @@ const AdminExamsBlueprintsPage = lazy(loadAdminExamsBlueprintsPage);
 const AdminPassagesPage = lazy(loadAdminPassagesPage);
 const CodeUploadDocsPage = lazy(loadCodeUploadDocsPage);
 
+
+const ROUTE_PREFETCHERS = {
+  "/dashboard": loadDashboardPage,
+  "/practice": loadPracticePage,
+  "/question-bank": loadQuestionBankPage,
+  "/results": loadResultsListPage,
+  "/leaderboards": loadLeaderboardPage,
+  "/profile": loadProfilePage,
+  "/admin": loadAdminConsoleLayout,
+};
+
+export function prefetchRoute(path) {
+  const loader = ROUTE_PREFETCHERS[path];
+  if (loader) loader().catch(() => {});
+}
+
 function RouteFrame({ children }) {
   const location = useLocation();
   return (
@@ -100,6 +116,9 @@ export default function AppRoutes() {
     const prefetch = () => {
       loadDashboardPage().catch(() => {});
       loadPracticePage().catch(() => {});
+      loadResultsListPage().catch(() => {});
+      loadLeaderboardPage().catch(() => {});
+      loadProfilePage().catch(() => {});
     };
     if (typeof window.requestIdleCallback === "function") {
       const id = window.requestIdleCallback(prefetch, { timeout: 2500 });

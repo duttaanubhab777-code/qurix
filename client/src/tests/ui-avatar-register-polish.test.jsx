@@ -9,6 +9,7 @@ import AppLayout from "../components/layout/AppLayout.jsx";
 import SplashScreen from "../components/ui/SplashScreen.jsx";
 import { ThemeProvider } from "../context/ThemeContext.jsx";
 import { authApi } from "../services/auth.api.js";
+import { useCachedQuery, clearAllCache, invalidateCache } from "../utils/queryCache.js";
 
 vi.mock("../context/AuthContext.jsx", () => ({
   useAuth: () => ({
@@ -145,5 +146,48 @@ describe("UI/UX, Avatar, Splash & Register Polish", () => {
     render(<SplashScreen forceShow durationMs={5000} />);
     const logo = screen.getByAltText(/Practice Smarter, Score Better/i);
     expect(logo).toBeTruthy();
+  });
+
+  it("useCachedQuery renders cached data instantaneously on revisit with zero loading flash and refreshes when invalidated", async () => {
+    clearAllCache();
+    let calls = 0;
+    const fetcher = vi.fn(async () => {
+      calls += 1;
+      return { value: `load-${calls}` };
+    });
+
+    function Probe() {
+      const { data, loading } = useCachedQuery("probe:key", fetcher, { staleTime: 60000 });
+      return (
+        <div>
+          <span data-testid="loading">{String(loading)}</span>
+          <span data-testid="val">{data?.value || "none"}</span>
+        </div>
+      );
+    }
+
+    const first = render(<Probe />);
+    expect(screen.getByTestId("loading").textContent).toBe("true");
+    await waitFor(() => {
+      expect(screen.getByTestId("val").textContent).toBe("load-1");
+      expect(screen.getByTestId("loading").textContent).toBe("false");
+    });
+    first.unmount();
+
+    // Second mount: instant from cache, zero loading flash, no extra fetch
+    const second = render(<Probe />);
+    expect(screen.getByTestId("loading").textContent).toBe("false");
+    expect(screen.getByTestId("val").textContent).toBe("load-1");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    second.unmount();
+
+    // After invalidation: still instant from stale cache, silently updates to load-2
+    invalidateCache("probe:");
+    render(<Probe />);
+    expect(screen.getByTestId("loading").textContent).toBe("false");
+    expect(screen.getByTestId("val").textContent).toBe("load-1");
+    await waitFor(() => {
+      expect(screen.getByTestId("val").textContent).toBe("load-2");
+    });
   });
 });

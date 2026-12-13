@@ -1,4 +1,5 @@
 import axios from "axios";
+import { clearAllCache, invalidateCache } from "../utils/queryCache.js";
 
 export const AUTH_EXPIRED_EVENT = "qurix:auth-expired";
 
@@ -37,7 +38,17 @@ const isAuthRejection = (err) => {
 };
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    const method = String(response?.config?.method || "get").toLowerCase();
+    const url = String(response?.config?.url || "");
+    if (url.includes("/auth/logout")) {
+      clearAllCache();
+    } else if (method !== "get" && !url.includes("/auth/refresh")) {
+      // Mark cached entries stale after any mutation so next revisit stays instant AND refreshes
+      invalidateCache();
+    }
+    return response;
+  },
   async (error) => {
     const originalRequest = error.config;
     if (
@@ -71,6 +82,7 @@ api.interceptors.response.use(
       } catch (refreshError) {
         processQueue(refreshError);
         if (isAuthRejection(refreshError)) {
+          clearAllCache();
           window.dispatchEvent(new CustomEvent(AUTH_EXPIRED_EVENT));
         }
         return Promise.reject(refreshError);

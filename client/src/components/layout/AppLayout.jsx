@@ -7,6 +7,7 @@ import qurixIcon from "../../assets/images/qurix-icon.png";
 import { ThemeToggle, Badge, Avatar } from "../ui/Primitives.jsx";
 import NotificationBell from "../ui/NotificationBell.jsx";
 import { useInstallPrompt } from "../../utils/pwa.js";
+import { prefetchRoute } from "../../routes/AppRoutes.jsx";
 import {
   HomeIcon,
   PlayIcon,
@@ -356,6 +357,8 @@ export default function AppLayout() {
             {isAuthenticated ? (
               <Link
                 to="/profile"
+                onMouseEnter={() => prefetchRoute("/profile")}
+                onTouchStart={() => prefetchRoute("/profile")}
                 aria-label="Open Profile Settings"
                 title="Profile & Settings"
                 className="inline-flex shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/40"
@@ -402,6 +405,8 @@ export default function AppLayout() {
               <NavLink
                 key={to}
                 to={to}
+                onMouseEnter={() => prefetchRoute(to)}
+                onTouchStart={() => prefetchRoute(to)}
                 className={({ isActive }) =>
                   `flex shrink-0 min-w-[74px] sm:flex-1 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-1.5 text-xs font-bold transition-colors ${
                     isActive

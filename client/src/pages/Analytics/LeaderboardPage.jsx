@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useCachedQuery } from "../../utils/queryCache.js";
 import { resultApi } from "../../services/result.api.js";
 import { getErrorMessage } from "../../utils/format.js";
 import {
@@ -49,29 +50,28 @@ function getNextWeeklyResetIST() {
 
 export default function LeaderboardPage() {
   const [board, setBoard] = useState("TOTAL");
-  const [entries, setEntries] = useState([]);
-  const [myRank, setMyRank] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-
   const weeklyResetText = useMemo(() => getNextWeeklyResetIST(), []);
 
-  const fetchBoard = useCallback(() => {
-    setLoading(true);
-    setError("");
-    resultApi
-      .getLeaderboard({ board, limit: 30 })
-      .then((res) => {
-        setEntries(res?.data?.entries || []);
-        setMyRank(res?.data?.myRank || null);
-      })
-      .catch((err) => setError(getErrorMessage(err, "Could not load leaderboard")))
-      .finally(() => setLoading(false));
+  const fetcher = useCallback(async () => {
+    const res = await resultApi.getLeaderboard({ board, limit: 30 });
+    return {
+      entries: res?.data?.entries || [],
+      myRank: res?.data?.myRank || null,
+    };
   }, [board]);
 
-  useEffect(() => {
-    fetchBoard();
-  }, [fetchBoard]);
+  const {
+    data: boardData,
+    loading,
+    error,
+    refetch: fetchBoard,
+  } = useCachedQuery(`leaderboard:${board}`, fetcher, {
+    staleTime: 60000,
+    fallbackError: "Could not load leaderboard",
+  });
+
+  const entries = boardData?.entries || [];
+  const myRank = boardData?.myRank || null;
 
   const topThree = entries.slice(0, 3);
 
