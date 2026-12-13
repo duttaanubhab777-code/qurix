@@ -9,6 +9,7 @@ import { AppSetting, getAppSettings } from "../models/app-setting.model.js";
 import { ROLES, USER_STATUSES, normalizeRole } from "../constants/roles.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { canManageUser } from "../utils/rbac.js";
+import { isSuperAdminBootstrapEmail } from "../config/env.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { recordAuditLog } from "../utils/audit.js";
 import { notifyUser } from "./notification.service.js";
@@ -180,7 +181,11 @@ export const listAdminUsers = async (query = {}, actor = null) => {
   ]);
 
   return {
-    users: users.map((u) => ({ ...u, role: normalizeRole(u.role) })),
+    users: users.map((u) => ({
+      ...u,
+      role: normalizeRole(u.role),
+      isProtectedSuperAdmin: isSuperAdminBootstrapEmail(u.email),
+    })),
     meta: buildPaginationMeta({ page, limit, total }),
   };
 };
@@ -222,6 +227,7 @@ export const getAdminUserDetail = async (targetUserId, actor) => {
       ...target,
       id: target._id.toString(),
       role: targetRole,
+      isProtectedSuperAdmin: isSuperAdminBootstrapEmail(target.email),
     },
     sessions,
     counts: { attemptsCount, questionsCount, resultsCount },
@@ -383,7 +389,7 @@ export const updateAdminUser = async (targetUserId, payload, actor, auditCtx = {
 };
 
 export const revokeAdminUserSessions = async (targetUserId, actor, auditCtx = {}) => {
-  const target = await User.findById(targetUserId).select("_id role username").lean();
+  const target = await User.findById(targetUserId).select("_id role username email").lean();
   if (!target) throw ApiError.notFound("User not found");
 
   const check = canManageUser(actor, target);

@@ -72,6 +72,7 @@ export default function AdminUsersPage() {
 
   const canManageTarget = (target) => {
     if (!target || String(target._id) === String(currentUser?._id)) return false;
+    if (target.isProtectedSuperAdmin) return false;
     if (isSuperAdmin) return true;
     const myRank = ROLE_RANK[actorRole] || 0;
     const targetRank = ROLE_RANK[target.role] || 0;
@@ -313,19 +314,26 @@ export default function AdminUsersPage() {
                         </button>
                       </td>
                       <td className="px-3 py-3">
-                        <Badge
-                          tone={
-                            u.role === "SUPER_ADMIN"
-                              ? "danger"
-                              : u.role === "ADMIN"
-                                ? "primary"
-                                : u.role === "TEACHER"
-                                  ? "success"
-                                  : "neutral"
-                          }
-                        >
-                          {u.role.replace("_", " ")}
-                        </Badge>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            tone={
+                              u.role === "SUPER_ADMIN"
+                                ? "danger"
+                                : u.role === "ADMIN"
+                                  ? "primary"
+                                  : u.role === "TEACHER"
+                                    ? "success"
+                                    : "neutral"
+                            }
+                          >
+                            {u.role.replace("_", " ")}
+                          </Badge>
+                          {u.isProtectedSuperAdmin && (
+                            <Badge tone="warning" title="Configured in SUPER_ADMIN_EMAILS (.env) — protected from role or status changes">
+                              ENV Protected
+                            </Badge>
+                          )}
+                        </div>
                       </td>
                       <td className="px-3 py-3">
                         <Badge tone={u.status === "SUSPENDED" ? "danger" : "success"}>

@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { testApi } from "../../services/test.api.js";
 import { uploadApi } from "../../services/upload.api.js";
 import { formatDuration, getErrorMessage } from "../../utils/format.js";
+import { formatPyqBadgeText, isPyqSource } from "../../utils/pyq.js";
 import MathText from "../../components/common/MathText.jsx";
 import CameraCaptureModal from "../../components/common/CameraCaptureModal.jsx";
 import DiagramImage from "../../components/ui/DiagramImage.jsx";
@@ -1132,6 +1133,11 @@ export default function TestRunnerPage() {
                   Q {activeIndex + 1} / {questions.length}
                 </span>
                 <Badge tone="neutral">{currentQuestion.type.replace(/_/g, " ")}</Badge>
+                {isPyqSource(currentQuestion.sourceSnapshot || currentQuestion.source) && (
+                  <span className="rounded-full border border-purple-300/60 bg-purple-500/15 px-2.5 py-0.5 text-xs font-extrabold text-purple-700 dark:text-purple-200">
+                    {formatPyqBadgeText(currentQuestion.sourceSnapshot || currentQuestion.source)}
+                  </span>
+                )}
                 <Badge tone="success">
                   +{currentQuestion.marksSnapshot?.positive ?? 4}
                   {currentQuestion.marksSnapshot?.negative

@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { resultApi } from "../../services/result.api.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import { formatDateIST, formatDuration, getErrorMessage, prettifySlug } from "../../utils/format.js";
+import { formatPyqBadgeText, isPyqSource } from "../../utils/pyq.js";
 import MathText from "../../components/common/MathText.jsx";
 import DiagramImage from "../../components/ui/DiagramImage.jsx";
 import {
@@ -311,6 +312,11 @@ export default function ResultDetailPage() {
                   </span>
                   <Badge tone="neutral">{item.type.replace(/_/g, " ")}</Badge>
                   <Badge tone="neutral">{item.difficulty}</Badge>
+                  {isPyqSource(item.source) && (
+                    <span className="rounded-full border border-purple-300/60 bg-purple-500/15 px-2.5 py-0.5 text-xs font-extrabold text-purple-700 dark:text-purple-200">
+                      {formatPyqBadgeText(item.source)}
+                    </span>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-2">

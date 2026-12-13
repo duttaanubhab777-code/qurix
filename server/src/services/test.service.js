@@ -116,6 +116,15 @@ const buildSnapshotsForQuestions = async ({
       contentSnapshot: q.content,
       optionsSnapshot,
       marksSnapshot,
+      sourceSnapshot: q.source
+        ? {
+            isPyq: Boolean(q.source.isPyq),
+            examCode: q.source.examCode || null,
+            year: q.source.year || null,
+            shift: q.source.shift || null,
+            reference: q.source.reference || "",
+          }
+        : { isPyq: false, examCode: null, year: null, shift: null, reference: "" },
       answerSnapshot: q.answer || {},
       solutionSnapshot: q.solution || { hint: "", content: { text: "", assets: [] } },
     });

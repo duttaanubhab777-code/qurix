@@ -104,6 +104,13 @@ const questionSnapshotSchema = new mongoose.Schema(
             }
         ],
         marksSnapshot: { type: markingSchema, required: true },
+        sourceSnapshot: {
+            isPyq: { type: Boolean, default: false },
+            examCode: { type: String, default: null },
+            year: { type: Number, default: null },
+            shift: { type: String, default: null },
+            reference: { type: String, default: "" }
+        },
 
         // সার্ভার-অনলি: লাইভ টেস্টে কখনো ফ্রন্টএন্ডে যাবে না
         answerSnapshot: {

@@ -1,8 +1,17 @@
 import { ROLES, ROLE_RANK, normalizeRole } from "../constants/roles.constants.js";
+import { isSuperAdminBootstrapEmail } from "../config/env.js";
 
 /**
  * Pure RBAC hierarchy guard for user management actions (role change, status change,
  * session revocation, subject assignment).
+ *
+ * Rules:
+ * 1. Nobody may modify their own role or account status through user management.
+ * 2. Root Super Admin accounts listed in `.env` (`SUPER_ADMIN_EMAILS`) are immutable —
+ *    nobody (not even another SUPER_ADMIN) may change their role, status, or revoke sessions.
+ * 3. SUPER_ADMIN holds highest authority and can manage any other non-protected user
+ *    (including promoting/demoting DB-assigned SUPER_ADMIN, ADMIN, TEACHER, or STUDENT).
+ * 4. ADMIN can only manage STUDENT and TEACHER (strictly lower rank) and assign STUDENT/TEACHER.
  *
  * Returns `{ allowed: boolean, reason?: string }`.
  */
@@ -19,6 +28,14 @@ export const canManageUser = (actor, target, { nextRole, nextStatus } = {}) => {
   // Nobody may change their own role, status, or admin state through user management
   if (actorId && targetId && actorId === targetId) {
     return { allowed: false, reason: "You cannot modify your own role or account status" };
+  }
+
+  // Root SUPER_ADMIN_EMAILS configured in .env are strictly protected from everyone
+  if (target.isProtectedSuperAdmin || isSuperAdminBootstrapEmail(target.email)) {
+    return {
+      allowed: false,
+      reason: "Protected Super Admin accounts configured in environment variables cannot be modified",
+    };
   }
 
   // Only ADMIN and SUPER_ADMIN can manage other users
@@ -49,7 +66,7 @@ export const canManageUser = (actor, target, { nextRole, nextStatus } = {}) => {
     }
   }
 
-  // SUPER_ADMIN can manage any other user (last-SUPER_ADMIN check is done in service against DB)
+  // SUPER_ADMIN can manage any non-protected user (last-SUPER_ADMIN check is done in service against DB)
   if (nextRole !== undefined) {
     const normalizedNext = normalizeRole(nextRole);
     if (![ROLES.STUDENT, ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(normalizedNext)) {

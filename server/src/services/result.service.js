@@ -80,6 +80,7 @@ export const getResultById = async (resultId, user) => {
         content: qSnap.contentSnapshot,
         options: qSnap.optionsSnapshot,
         marks: qSnap.marksSnapshot,
+        source: qSnap.sourceSnapshot || null,
         studentResponse: resp
           ? {
               selectedOptions: resp.selectedOptions,
