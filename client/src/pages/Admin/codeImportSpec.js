@@ -327,15 +327,26 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
       partial: Number(raw.marks?.partial ?? defaults.marks?.partial ?? profile.marks?.partial ?? 0),
     };
 
-    const rawPyq = raw.pyq || raw.source || defaults.pyq || null;
-    const pyq = rawPyq && (rawPyq.year || rawPyq.exam || rawPyq.examCode || rawPyq.isPyq)
+    const flatPyq =
+      raw.isPyq || raw.pyqYear || raw.year || raw.pyqExam || raw.examCode || raw.pyqShift || raw.pyqReference
+        ? {
+            isPyq: Boolean(raw.isPyq ?? true),
+            examCode: raw.pyqExam || raw.examCode || "",
+            year: raw.pyqYear ?? raw.year ?? null,
+            shift: raw.pyqShift || raw.shift || "",
+            reference: raw.pyqReference || raw.reference || "",
+          }
+        : null;
+    const rawPyq = raw.pyq || raw.source || flatPyq || defaults.pyq || null;
+    const pyq = rawPyq && (rawPyq.year || rawPyq.exam || rawPyq.examCode || rawPyq.isPyq || rawPyq.shift || rawPyq.reference)
       ? {
           isPyq: true,
           examCode: String(rawPyq.exam || rawPyq.examCode || profileId).toUpperCase(),
           year: rawPyq.year ? Number(rawPyq.year) : null,
           shift: String(rawPyq.shift || "").trim(),
+          reference: String(rawPyq.reference || "").trim(),
         }
-      : { isPyq: false, examCode: "", year: null, shift: "" };
+      : { isPyq: false, examCode: "", year: null, shift: "", reference: "" };
 
     const tags = Array.isArray(raw.tags)
       ? raw.tags.map((t) => String(t).trim()).filter(Boolean)
@@ -476,9 +487,10 @@ export const buildCodeItemPayload = (item, { subjectId, chapterId, topicSlug, st
     source: item.pyq?.isPyq
       ? {
           isPyq: true,
-          examCode: item.pyq.examCode || "",
-          year: item.pyq.year || undefined,
-          shift: item.pyq.shift || "",
+          examCode: item.pyq.examCode || null,
+          year: item.pyq.year || null,
+          shift: item.pyq.shift || null,
+          reference: item.pyq.reference || "",
         }
       : { isPyq: false },
   };

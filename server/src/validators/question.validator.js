@@ -36,6 +36,12 @@ const nullableObjectId = z
   .optional()
   .transform((v) => (v === "" || v === undefined ? null : v));
 
+const nullableIntInRange = (min, max) =>
+  z.preprocess(
+    (v) => (v === "" || v === null || v === undefined ? null : v),
+    z.coerce.number().int().min(min).max(max).nullable()
+  );
+
 const optionInputSchema = z.object({
   key: z.string().trim().toUpperCase().min(1).max(10),
   content: contentInputSchema,
@@ -112,7 +118,7 @@ const pyqSourceInputSchema = z
       .nullable()
       .optional()
       .transform((v) => (v === "" || v === undefined ? null : v)),
-    year: z.coerce.number().int().min(1950).max(2100).nullable().optional().default(null),
+    year: nullableIntInRange(1950, 2100).optional().default(null),
     shift: nullableTrimmed(80),
     reference: z.string().trim().max(200).optional().default(""),
   })
@@ -127,7 +133,7 @@ const baseQuestionBodyFields = {
   language: z.enum(LANGUAGE_VALUES).optional().default(LANGUAGES.EN),
   translationGroupId: nullableTrimmed(100),
   passageId: nullableObjectId,
-  passageOrder: z.coerce.number().int().min(1).nullable().optional().default(null),
+  passageOrder: nullableIntInRange(1, 10000).optional().default(null),
   topicSlug: z
     .string()
     .trim()
@@ -214,7 +220,7 @@ export const updateQuestionSchema = z.object({
       language: z.enum(LANGUAGE_VALUES).optional(),
       translationGroupId: nullableTrimmed(100),
       passageId: nullableObjectId,
-      passageOrder: z.coerce.number().int().min(1).nullable().optional(),
+      passageOrder: nullableIntInRange(1, 10000).optional(),
       topicSlug: z
         .string()
         .trim()
@@ -281,7 +287,7 @@ export const updateQuestionSchema = z.object({
             .nullable()
             .transform((v) => (v === "" ? null : v))
             .optional(),
-          year: z.coerce.number().int().min(1950).max(2100).nullable().optional(),
+          year: nullableIntInRange(1950, 2100).optional(),
           shift: nullableTrimmed(80),
           reference: z.string().trim().max(200).optional(),
         })

@@ -371,7 +371,9 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
     .limit(safeLimit)
     .populate("subjectId", "name slug code")
     .populate("chapterId", "title slug term")
-    .populate("passageId", "title language difficulty");
+    .populate("passageId", "title language difficulty")
+    .populate("academic.examIds", "name code category")
+    .populate("academic.boardIds", "name code category");
 
   if (includeAnswer) {
     itemsQuery = itemsQuery.select("+answer +solution");

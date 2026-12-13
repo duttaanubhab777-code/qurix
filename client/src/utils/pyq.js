@@ -9,6 +9,8 @@ export const PYQ_EXAM_OPTIONS = [
   { value: "CBSE_12", label: "CBSE Class 12" },
 ];
 
+export const PYQ_EXAM_SELECT_OPTIONS = PYQ_EXAM_OPTIONS.filter((opt) => opt.value);
+
 export const PYQ_EXAM_LABELS = {
   JEE_MAIN: "JEE Main",
   JEE_ADV: "JEE Advanced",
@@ -26,7 +28,14 @@ export function formatPyqExamName(examCode) {
 }
 
 export function isPyqSource(source) {
-  return Boolean(source && (source.isPyq || source.examCode || source.year));
+  return Boolean(
+    source &&
+      (source.isPyq ||
+        source.examCode ||
+        source.year ||
+        source.shift ||
+        source.reference)
+  );
 }
 
 export function formatPyqBadgeText(source) {
