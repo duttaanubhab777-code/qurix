@@ -450,3 +450,98 @@
   animation: none !important;
   transition-duration: 0.01ms !important;
 }
+
+
+/* ── Leaderboard celebration ─────────────────────────────────────────────── */
+@keyframes lbShine {
+  0% {
+    transform: translate3d(-160%, 0, 0) skewX(-18deg);
+  }
+  45%, 100% {
+    transform: translate3d(360%, 0, 0) skewX(-18deg);
+  }
+}
+
+@keyframes crownBob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-8deg);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) rotate(8deg);
+  }
+}
+
+@keyframes ringPulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+@keyframes podiumRise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 48px, 0) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes rankGlow {
+  0%, 100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+}
+
+@keyframes rowSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(-16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* backwards fill: hover/active transforms keep working after the intro ends */
+.animate-podium {
+  animation: podiumRise 640ms var(--ease-spring) backwards;
+  animation-delay: calc(var(--i, 0) * 140ms);
+}
+
+.animate-row {
+  animation: rowSlideIn 420ms var(--ease-out-expo) backwards;
+  animation-delay: calc(min(var(--i, 0), 12) * 45ms + 300ms);
+}
+
+:root[data-motion="lite"] .lb-gold::after,
+:root[data-motion="lite"] .lb-crown,
+:root[data-motion="lite"] .lb-gold .lb-avatar::before,
+:root[data-motion="lite"] .lb-me-rank.is-top {
+  animation: none;
+}
+
+:root[data-motion="lite"] .animate-podium,
+:root[data-motion="lite"] .animate-row {
+  animation-delay: 0ms;
+  animation-duration: 180ms;
+}
+
+:root[data-motion="off"] .lb-gold::after,
+:root[data-motion="off"] .lb-crown,
+:root[data-motion="off"] .lb-gold .lb-avatar::before,
+:root[data-motion="off"] .lb-me-rank.is-top,
+:root[data-motion="off"] .animate-podium,
+:root[data-motion="off"] .animate-row {
+  animation: none !important;
+}

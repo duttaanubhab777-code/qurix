@@ -72,22 +72,48 @@ export const getLeaderboard = async (query = {}, currentUserId = null, now = new
   let myRank = null;
   if (currentUserId) {
     const me = await User.findById(currentUserId)
-      .select("fullName username avatarUrl gamification")
+      .select("fullName username avatarUrl gamification role status leaderboardOptOut createdAt")
       .lean();
     if (me) {
       const myPoints = getNestedPoints(me, board, currentWeekKey);
-      const higherFilter = {
-        status: USER_STATUSES.ACTIVE,
-        role: ROLES.STUDENT,
-        leaderboardOptOut: { $ne: true },
-        [sortField]: { $gt: myPoints },
-      };
-      if (board === "WEEKLY") {
-        higherFilter["gamification.weekKey"] = currentWeekKey;
+
+      // The board only lists active, opted-in STUDENTS. A viewer outside that
+      // set (staff, opted-out, inactive, no weekly points) must NOT be given a
+      // rank computed against the list — that is what produced two "#1"s.
+      let notRankedReason = null;
+      if (me.role !== ROLES.STUDENT) notRankedReason = "STAFF";
+      else if (me.status !== USER_STATUSES.ACTIVE) notRankedReason = "INACTIVE";
+      else if (me.leaderboardOptOut === true) notRankedReason = "OPTED_OUT";
+      else if (
+        board === "WEEKLY" &&
+        (me.gamification?.weekKey !== currentWeekKey || myPoints <= 0)
+      ) {
+        notRankedReason = "NO_POINTS_THIS_WEEK";
       }
-      const higherCount = await User.countDocuments(higherFilter);
+
+      let rank = null;
+      if (!notRankedReason) {
+        // Same ordering as the list: points desc, then createdAt asc.
+        // Ties are broken by createdAt so the rank always matches the row.
+        const higherFilter = {
+          status: USER_STATUSES.ACTIVE,
+          role: ROLES.STUDENT,
+          leaderboardOptOut: { $ne: true },
+          $or: [
+            { [sortField]: { $gt: myPoints } },
+            { [sortField]: myPoints, createdAt: { $lt: me.createdAt } },
+          ],
+        };
+        if (board === "WEEKLY") {
+          higherFilter["gamification.weekKey"] = currentWeekKey;
+        }
+        rank = (await User.countDocuments(higherFilter)) + 1;
+      }
+
       myRank = {
-        rank: higherCount + 1,
+        rank,
+        ranked: rank !== null,
+        notRankedReason,
         userId: me._id.toString(),
         fullName: me.fullName,
         username: me.username,

@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { resultApi } from "../../services/result.api.js";
 import { testApi } from "../../services/test.api.js";
-import { formatDateIST, formatDuration, getErrorMessage } from "../../utils/format.js";
+import { formatDateIST, formatDuration, getErrorMessage, prettifySlug } from "../../utils/format.js";
 import {
   Card,
   Badge,
@@ -100,7 +100,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-6 animate-fade-up">
       {/* Hero Greeting + Streak */}
-      <section className="relative overflow-hidden rounded-3xl bg-brand p-6 text-brand-fg shadow-sm">
+      <section className="q-hero animate-fade-up rounded-3xl p-6 sm:p-8">
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
@@ -124,7 +124,7 @@ export default function DashboardPage() {
             <Button
               variant="secondary"
               size="md"
-              className="!bg-amber-400 !text-slate-950 !border-amber-400 hover:!bg-amber-300 font-bold"
+              className="!bg-amber-400 !text-slate-950 !border-amber-400 hover:!bg-amber-300 font-extrabold shadow-[0_10px_24px_-8px_rgb(245_158_11/0.7)]"
               leftIcon={<PlayIcon className="h-4 w-4" />}
             >
               Start New Test
@@ -439,7 +439,7 @@ export default function DashboardPage() {
                         state={{ tab: "custom", domain: "ACADEMIC" }}
                       >
                         <Badge tone="danger" className="hover:opacity-85 transition-opacity">
-                          {t.topicSlug} ({t.accuracyPercent}%)
+                          {prettifySlug(t.topicSlug)} ({t.accuracyPercent}%)
                         </Badge>
                       </Link>
                     ))}
@@ -458,7 +458,7 @@ export default function DashboardPage() {
                   <div className="flex flex-wrap gap-2">
                     {overview.strongTopics.map((t) => (
                       <Badge key={t.topicSlug} tone="success">
-                        {t.topicSlug} ({t.accuracyPercent}%)
+                        {prettifySlug(t.topicSlug)} ({t.accuracyPercent}%)
                       </Badge>
                     ))}
                   </div>

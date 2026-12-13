@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { resultApi } from "../../services/result.api.js";
 import { useToast } from "../../context/ToastContext.jsx";
-import { formatDateIST, formatDuration, getErrorMessage } from "../../utils/format.js";
+import { formatDateIST, formatDuration, getErrorMessage, prettifySlug } from "../../utils/format.js";
 import MathText from "../../components/common/MathText.jsx";
 import DiagramImage from "../../components/ui/DiagramImage.jsx";
 import {
@@ -49,7 +49,7 @@ function BreakdownBlock({ title, items }) {
               : total > 0
               ? Math.round((correct / total) * 100)
               : 0;
-          const label = row.label || row.name || row.subjectName || row.chapterName || row.topicSlug || row.key || `Group ${idx + 1}`;
+          const label = row.label || row.name || row.subjectName || row.chapterName || prettifySlug(row.topicSlug) || prettifySlug(row.key) || `Group ${idx + 1}`;
           return (
             <div
               key={row.key || row.subjectId || row.chapterId || row.topicSlug || idx}
