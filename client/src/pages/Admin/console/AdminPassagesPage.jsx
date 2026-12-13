@@ -482,8 +482,8 @@ export default function AdminPassagesPage() {
     }
   };
 
-  const handleSave = async (e) => {
-    e.preventDefault();
+  const handleSave = async (e, { openQuestionAfter = false } = {}) => {
+    if (e?.preventDefault) e.preventDefault();
     const trimmedText = form.bodyText.trim();
     if (!trimmedText && form.assets.length === 0) {
       toast.error("Please add passage text or at least one diagram image.");
@@ -519,15 +519,21 @@ export default function AdminPassagesPage() {
 
     setSaving(true);
     try {
+      let savedPassage = editing;
       if (editing) {
-        await passageApi.update(editing._id, payload);
+        const res = await passageApi.update(editing._id, payload);
+        savedPassage = res?.data?.passage || editing;
         toast.success("Passage updated.");
       } else {
-        await passageApi.create(payload);
+        const res = await passageApi.create(payload);
+        savedPassage = res?.data?.passage || null;
         toast.success("Passage created.");
       }
       setEditorOpen(false);
       loadPassages();
+      if (openQuestionAfter && savedPassage?._id) {
+        openAddQuestion(savedPassage);
+      }
     } catch (err) {
       toast.error(getErrorMessage(err, "Could not save passage"));
     } finally {
@@ -535,8 +541,8 @@ export default function AdminPassagesPage() {
     }
   };
 
-  const handleSavePassageQuestion = async (e) => {
-    e.preventDefault();
+  const handleSavePassageQuestion = async (e, { addAnother = false } = {}) => {
+    if (e?.preventDefault) e.preventDefault();
     if (!qTargetPassage) return;
 
     if (!qForm.subjectId || !qForm.chapterId) {
@@ -634,7 +640,7 @@ export default function AdminPassagesPage() {
         positive: Number(qForm.positiveMarks) || 4,
         negative: Number(qForm.negativeMarks) || 0,
         partial: 0,
-        scoringStrategy,
+        strategy: scoringStrategy,
       },
       solution: {
         hint: qForm.hint.trim(),
@@ -655,10 +661,30 @@ export default function AdminPassagesPage() {
     setSavingQuestion(true);
     try {
       await questionApi.create(payload);
-      toast.success("Question added to passage!");
       const passageId = qTargetPassage._id;
-      setQTargetPassage(null);
       setExpandedId(passageId);
+      if (addAnother) {
+        toast.success("Question added! Ready for the next question.");
+        const nextOrder = (Number(qForm.passageOrder) || 1) + 1;
+        setQForm((prev) => ({
+          ...createEmptyQuestionForm(qTargetPassage, nextOrder, isAdmin),
+          subjectId: prev.subjectId,
+          chapterId: prev.chapterId,
+          type: prev.type,
+          difficulty: prev.difficulty,
+          language: prev.language,
+          positiveMarks: prev.positiveMarks,
+          negativeMarks: prev.negativeMarks,
+          isPyq: prev.isPyq,
+          pyqExamCode: prev.pyqExamCode,
+          pyqYear: prev.pyqYear,
+          pyqShift: prev.pyqShift,
+          status: prev.status,
+        }));
+      } else {
+        toast.success("Question added to passage!");
+        setQTargetPassage(null);
+      }
       await Promise.all([loadPassages(), fetchLinkedQuestions(passageId)]);
     } catch (err) {
       toast.error(getErrorMessage(err, "Could not add question to passage"));
@@ -1239,12 +1265,21 @@ export default function AdminPassagesPage() {
             </Field>
           </div>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={handleCloseEditor} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" variant="primary" loading={saving}>
-              {editing ? "Save Changes" : "Create Passage"}
+            <Button type="submit" variant="secondary" loading={saving}>
+              {editing ? "Save Only" : "Create Only"}
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              leftIcon={<PlusIcon className="h-3.5 w-3.5" />}
+              loading={saving}
+              onClick={(e) => handleSave(e, { openQuestionAfter: true })}
+            >
+              {editing ? "Save & Add Question" : "Create & Add Question"}
             </Button>
           </div>
         </form>
@@ -1535,7 +1570,7 @@ export default function AdminPassagesPage() {
             />
           </Field>
 
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
             <Button
               variant="secondary"
               onClick={handleCloseQuestionSheet}
@@ -1543,8 +1578,17 @@ export default function AdminPassagesPage() {
             >
               Cancel
             </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              leftIcon={<PlusIcon className="h-3.5 w-3.5" />}
+              loading={savingQuestion}
+              onClick={(e) => handleSavePassageQuestion(e, { addAnother: true })}
+            >
+              Save &amp; Add Another
+            </Button>
             <Button type="submit" variant="primary" loading={savingQuestion}>
-              Add Question to Passage
+              Save Question
             </Button>
           </div>
         </form>
