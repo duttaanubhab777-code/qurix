@@ -120,6 +120,7 @@ export const uploadBufferToCloudinary = async ({
   tags = [],
   replacePublicId = "",
   uploadedBy = null,
+  transformation = [{ quality: "auto:good", fetch_format: "auto" }],
 }) => {
   if (!isCloudinaryConfigured()) {
     throw ApiError.badRequest(
@@ -133,7 +134,7 @@ export const uploadBufferToCloudinary = async ({
         folder,
         resource_type: "image",
         tags,
-        transformation: [{ quality: "auto:good", fetch_format: "auto" }],
+        transformation,
       },
       (err, result) => {
         if (err) return reject(err);

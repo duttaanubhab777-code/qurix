@@ -1,7 +1,10 @@
 import { ACCESS_TOKEN_TTL_MS, REFRESH_TOKEN_TTL_MS } from "../config/env.js";
+import { User } from "../models/user.model.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { getAuthCookieOptions } from "../utils/generateToken.js";
 import * as authService from "../services/auth.service.js";
+
+const USERNAME_REGEX = /^[a-z0-9_-]{3,30}$/;
 
 const setAuthCookies = (res, req, accessToken, refreshToken) => {
   res.cookie(
@@ -27,6 +30,26 @@ const getRequestMeta = (req) => ({
   userAgent: req.headers["user-agent"] || "",
   platform: req.body?.platform || "WEB",
 });
+
+export const checkUsername = async (req, res) => {
+  const raw = String(req.query?.username || "").trim().toLowerCase();
+  if (!USERNAME_REGEX.test(raw)) {
+    return ApiResponse.send(res, 200, "Username format checked", {
+      username: raw,
+      valid: false,
+      available: false,
+      reason: "Use 3–30 lowercase letters, numbers, underscores, or dashes.",
+    });
+  }
+
+  const existing = await User.exists({ username: raw });
+  return ApiResponse.send(res, 200, "Username availability checked", {
+    username: raw,
+    valid: true,
+    available: !existing,
+    reason: existing ? "This username is already taken" : "",
+  });
+};
 
 export const login = async (req, res) => {
   const result = await authService.loginUser(req.body, getRequestMeta(req));
@@ -78,7 +101,7 @@ export const getMe = async (req, res) => {
       role: req.user.role,
       permissions: req.user.permissions || [],
       assignedSubjectIds: req.user.assignedSubjectIds || [],
-      preferences: req.user.preferences || { theme: "system", language: "EN", motion: "auto" },
+      preferences: req.user.preferences || { theme: "light", language: "EN", motion: "auto" },
       leaderboardOptOut: Boolean(req.user.leaderboardOptOut),
       isEmailVerified: req.user.isEmailVerified,
       avatarUrl: req.user.avatarUrl,

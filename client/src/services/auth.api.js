@@ -3,6 +3,10 @@ import api from "./api.js";
 const fetchMe = () => api.get("/auth/me").then((r) => r.data);
 
 export const authApi = {
+  checkUsername: (username) =>
+    api
+      .get("/auth/check-username", { params: { username } })
+      .then((r) => r.data),
   register: (payload) => api.post("/auth/register", payload).then((r) => r.data),
   login: (payload) => api.post("/auth/login", payload).then((r) => r.data),
   refresh: () => api.post("/auth/refresh", {}).then((r) => r.data),

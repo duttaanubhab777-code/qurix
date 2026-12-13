@@ -10,11 +10,22 @@ export const registerSchema = z.object({
       .toLowerCase()
       .min(3, "Username must be at least 3 characters")
       .max(30)
-      .regex(/^[a-z0-9_]+$/, "Username can only contain lowercase letters, numbers, and _"),
+      .regex(
+        /^[a-z0-9_-]+$/,
+        "Username can only contain lowercase letters, numbers, underscores, and dashes"
+      ),
     email: z.string().trim().toLowerCase().email("Invalid email address"),
     phone: z
       .string()
       .trim()
+      .optional()
+      .nullable()
+      .transform((v) => (v === "" ? null : v)),
+    avatarUrl: z
+      .string()
+      .trim()
+      .url("Invalid avatar URL")
+      .max(1000)
       .optional()
       .nullable()
       .transform((v) => (v === "" ? null : v)),

@@ -14,6 +14,14 @@ import {
 
 const router = Router();
 
+// Profile / registration avatar upload (max 5MB image, rate-limited, usable during registration & profile edit)
+router.post(
+  "/avatar",
+  uploadRateLimiter,
+  uploadImageMiddleware,
+  uploadController.uploadAvatar
+);
+
 // Live camera answer sheet photo upload (auto-deletes after 7 days; C6 per-attempt/question bounds)
 router.post(
   "/answer-sheet",

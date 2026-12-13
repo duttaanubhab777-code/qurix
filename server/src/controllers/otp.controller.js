@@ -12,9 +12,20 @@ export const startRegisterOtpSchema = z.object({
       .toLowerCase()
       .min(3)
       .max(30)
-      .regex(/^[a-z0-9_]+$/, "Only lowercase letters, numbers, and underscores allowed"),
+      .regex(
+        /^[a-z0-9_-]+$/,
+        "Only lowercase letters, numbers, underscores, and dashes allowed"
+      ),
     email: z.string().trim().toLowerCase().email(),
     phone: z.string().trim().nullable().optional().default(null),
+    avatarUrl: z
+      .string()
+      .trim()
+      .url("Invalid avatar URL")
+      .max(1000)
+      .nullable()
+      .optional()
+      .default(null),
     password: z.string().min(8).max(128),
   }),
 });

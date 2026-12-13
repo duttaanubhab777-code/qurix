@@ -3,6 +3,26 @@ import { ApiError } from "../utils/ApiError.js";
 import { extractAuditContext } from "../utils/audit.js";
 import * as uploadService from "../services/upload.service.js";
 
+export const uploadAvatar = async (req, res) => {
+  if (!req.file) {
+    throw ApiError.badRequest("Please select a profile photo (max 5MB)");
+  }
+
+  const uploaded = await uploadService.uploadBufferToCloudinary({
+    buffer: req.file.buffer,
+    folder: "qurix/avatars",
+    tags: ["qurix_avatar", req.user?.id ? `user_${req.user.id}` : "guest_register"],
+    transformation: [
+      { width: 400, height: 400, crop: "fill", gravity: "face" },
+      { quality: "auto:good", fetch_format: "auto" },
+    ],
+  });
+
+  return ApiResponse.send(res, 201, "Avatar uploaded successfully", {
+    asset: uploaded,
+  });
+};
+
 export const uploadAnswerSheet = async (req, res) => {
   if (!req.file) {
     throw ApiError.badRequest("Please capture a live answer sheet photo");

@@ -143,7 +143,7 @@ describe("Phase 3 — Design System, Theming, Motion & Overlays (§6.1–6.4, §
     expect(meta.getAttribute("content")).toBe("#0b1020");
   });
 
-  it("ThemeProvider persists 3-state cycle (system -> light -> dark) and updates data-theme", () => {
+  it("ThemeProvider toggles strictly between light and dark (no auto/system mode) and updates data-theme", () => {
     function Probe() {
       const { theme, resolvedTheme, cycleTheme } = useTheme();
       return (
@@ -163,17 +163,17 @@ describe("Phase 3 — Design System, Theming, Motion & Overlays (§6.1–6.4, §
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("theme").textContent).toBe("system");
-
-    fireEvent.click(screen.getByText("Cycle")); // -> light
     expect(screen.getByTestId("theme").textContent).toBe("light");
-    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
-    expect(document.documentElement.dataset.theme).toBe("light");
 
     fireEvent.click(screen.getByText("Cycle")); // -> dark
     expect(screen.getByTestId("theme").textContent).toBe("dark");
     expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("dark");
     expect(document.documentElement.dataset.theme).toBe("dark");
+
+    fireEvent.click(screen.getByText("Cycle")); // -> light
+    expect(screen.getByTestId("theme").textContent).toBe("light");
+    expect(window.localStorage.getItem(THEME_STORAGE_KEY)).toBe("light");
+    expect(document.documentElement.dataset.theme).toBe("light");
   });
 
   it("useMotionMode resolves full / lite / off from reduced-motion and low-end heuristics", () => {

@@ -384,7 +384,13 @@ export function ProgressRing({
 }
 
 /* ── Avatar ──────────────────────────────────────────────────────────────── */
-export function Avatar({ name = "U", size = "md", className = "" }) {
+export function Avatar({ src = null, name = "U", size = "md", ring = false, className = "" }) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [src]);
+
   const initials = String(name || "U")
     .trim()
     .split(/\s+/)
@@ -393,12 +399,39 @@ export function Avatar({ name = "U", size = "md", className = "" }) {
     .join("");
 
   const dims =
-    size === "sm" ? "h-8 w-8 text-xs" : size === "lg" ? "h-12 w-12 text-base" : "h-10 w-10 text-sm";
+    size === "sm"
+      ? "h-9 w-9 text-xs"
+      : size === "lg"
+        ? "h-14 w-14 text-lg"
+        : size === "xl"
+          ? "h-20 w-20 text-2xl"
+          : "h-10 w-10 text-sm";
+
+  const ringClass = ring
+    ? "ring-2 ring-primary/35 ring-offset-2 ring-offset-surface qurix-avatar-ring"
+    : "";
+
+  if (src && !imgFailed) {
+    return (
+      <span
+        className={`relative inline-flex shrink-0 overflow-hidden rounded-full bg-surface-2 ${dims} ${ringClass} ${className}`}
+      >
+        <img
+          src={src}
+          alt={name || "User avatar"}
+          loading="lazy"
+          decoding="async"
+          onError={() => setImgFailed(true)}
+          className="h-full w-full object-cover"
+        />
+      </span>
+    );
+  }
 
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-primary/15 font-extrabold text-brand ${dims} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-primary/20 to-info/20 font-extrabold text-brand ${dims} ${ringClass} ${className}`}
     >
       {initials || "U"}
     </span>
@@ -445,26 +478,23 @@ export function ConfirmDialog({
   );
 }
 
-/* ── ThemeToggle (3-state: System / Light / Dark) ────────────────────────── */
-const THEME_LABELS = {
-  system: "Theme: System (tap to switch)",
-  light: "Theme: Light (tap to switch)",
-  dark: "Theme: Dark (tap to switch)",
-};
-
+/* ── ThemeToggle (2-state: Light / Dark only — no Auto mode) ─────────────── */
 export function ThemeToggle({ className = "" }) {
-  const { theme, cycleTheme } = useTheme();
-  const Icon = theme === "dark" ? MoonIcon : theme === "light" ? SunIcon : MonitorIcon;
+  const { resolvedTheme, isDark, cycleTheme } = useTheme();
+  const Icon = isDark ? MoonIcon : SunIcon;
+  const label = isDark
+    ? "Dark mode active (tap to switch to Light)"
+    : "Light mode active (tap to switch to Dark)";
 
   return (
     <button
       type="button"
       onClick={cycleTheme}
-      aria-label={THEME_LABELS[theme] || "Toggle theme"}
-      title={THEME_LABELS[theme] || "Toggle theme"}
-      className={`inline-flex h-10 w-10 items-center justify-center rounded-2xl border border-line bg-surface-2 text-fg transition-[transform,background-color,color] duration-150 hover:bg-surface-3 active:scale-95 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30 ${className}`}
+      aria-label={label}
+      title={label}
+      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-line bg-surface-2 text-fg transition-[transform,background-color,color] duration-150 hover:bg-surface-3 active:scale-95 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30 ${className}`}
     >
-      <Icon className="h-4.5 w-4.5 animate-nav-pop" key={theme} />
+      <Icon className="h-4.5 w-4.5 animate-nav-pop" key={resolvedTheme} />
     </button>
   );
 }

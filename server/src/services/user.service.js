@@ -15,6 +15,7 @@ export const updateUserProfile = async (userId, payload) => {
   const updates = {};
   if (payload.fullName !== undefined) updates.fullName = payload.fullName;
   if (payload.phone !== undefined) updates.phone = payload.phone || null;
+  if (payload.avatarUrl !== undefined) updates.avatarUrl = payload.avatarUrl || null;
   if (payload.classLevels !== undefined) updates.classLevels = payload.classLevels;
   if (payload.targetExamIds !== undefined) updates.targetExamIds = payload.targetExamIds;
   if (payload.leaderboardOptOut !== undefined) {

@@ -17,6 +17,7 @@ const pendingAuthSchema = new mongoose.Schema(
     fullName: { type: String, trim: true, default: "" },
     username: { type: String, lowercase: true, trim: true, default: "" },
     phone: { type: String, default: null },
+    avatarUrl: { type: String, default: null },
     // Security Checklist: পেন্ডিং টেবিলেও পাসওয়ার্ড সবসময় bcrypt হ্যাশ করে রাখা হয়
     passwordHash: { type: String, required: true },
     expiresAt: {

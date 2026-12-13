@@ -15,6 +15,9 @@ import {
 
 const router = Router();
 
+// Live username uniqueness check for registration form
+router.get("/check-username", authController.checkUsername);
+
 // Direct /register is intentionally removed (A2): registration requires verified OTP callback
 router.post("/login", authRateLimiter, validate(loginSchema), authController.login);
 router.post("/refresh", refreshRateLimiter, validate(refreshTokenSchema), authController.refresh);

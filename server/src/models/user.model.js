@@ -86,7 +86,7 @@ const userSchema = new mongoose.Schema(
       trim: true,
       minlength: 3,
       maxlength: 30,
-      match: /^[a-z0-9_]+$/,
+      match: /^[a-z0-9_-]+$/,
     },
     email: {
       type: String,

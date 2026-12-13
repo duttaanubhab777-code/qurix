@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useTheme } from "../../context/ThemeContext.jsx";
@@ -7,6 +7,7 @@ import { useMotionMode } from "../../hooks/useMotion.js";
 import { userApi } from "../../services/user.api.js";
 import { authApi } from "../../services/auth.api.js";
 import { catalogueApi } from "../../services/catalogue.api.js";
+import { uploadApi } from "../../services/upload.api.js";
 import { formatDateIST, getErrorMessage } from "../../utils/format.js";
 import {
   Card,
@@ -27,7 +28,8 @@ import {
   ShieldCheckIcon,
   SunIcon,
   MoonIcon,
-  MonitorIcon,
+  CameraIcon,
+  CloseIcon,
   LogOutIcon,
   SparklesIcon,
 } from "../../components/ui/Icons.jsx";
@@ -37,8 +39,10 @@ const LANGUAGE_OPTIONS = [
   { value: "BN", label: "বাংলা (BN)", sublabel: "Bengali questions & boards" },
 ];
 
+const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
+const ALLOWED_AVATAR_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
 const THEME_OPTIONS = [
-  { value: "system", label: "System" },
   { value: "light", label: "Light" },
   { value: "dark", label: "Dark" },
 ];
@@ -67,6 +71,9 @@ export default function ProfilePage() {
   const navigate = useNavigate();
 
   const [fullName, setFullName] = useState(user?.fullName || "");
+  const [avatarUrl, setAvatarUrl] = useState(user?.avatarUrl || null);
+  const [avatarUploading, setAvatarUploading] = useState(false);
+  const avatarInputRef = useRef(null);
   const [phone, setPhone] = useState(user?.phone || "");
   const [language, setLanguage] = useState(user?.preferences?.language || "EN");
   const [classLevels, setClassLevels] = useState(user?.classLevels || []);
@@ -106,6 +113,7 @@ export default function ProfilePage() {
         const u = res?.data?.user;
         if (u) {
           setFullName(u.fullName || "");
+          setAvatarUrl(u.avatarUrl || null);
           setPhone(u.phone || "");
           setLanguage(u.preferences?.language || "EN");
           setClassLevels(u.classLevels || []);
@@ -135,6 +143,50 @@ export default function ProfilePage() {
     setTargetExamIds((prev) =>
       prev.includes(id) ? prev.filter((e) => e !== id) : [...prev, id].slice(0, 10)
     );
+  };
+
+  const handleAvatarUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!ALLOWED_AVATAR_TYPES.has(file.type)) {
+      toast.error("Please select a JPG, PNG, or WEBP image.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > MAX_AVATAR_BYTES) {
+      toast.error("Profile photo must be 5MB or smaller.");
+      e.target.value = "";
+      return;
+    }
+    setAvatarUploading(true);
+    try {
+      const up = await uploadApi.uploadAvatar(file);
+      const nextUrl = up?.data?.asset?.secureUrl || up?.data?.asset?.url;
+      if (!nextUrl) throw new Error("Upload did not return an image URL.");
+      await userApi.updateProfile({ avatarUrl: nextUrl });
+      setAvatarUrl(nextUrl);
+      if (refreshUser) await refreshUser();
+      toast.success("Profile photo updated!");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not upload profile photo"));
+    } finally {
+      setAvatarUploading(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarUploading(true);
+    try {
+      await userApi.updateProfile({ avatarUrl: null });
+      setAvatarUrl(null);
+      if (refreshUser) await refreshUser();
+      toast.success("Profile photo removed.");
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not remove profile photo"));
+    } finally {
+      setAvatarUploading(false);
+    }
   };
 
   const handleThemeChange = (nextTheme) => {
@@ -204,10 +256,46 @@ export default function ProfilePage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6 animate-fade-up">
-      {/* Header */}
-      <div className="flex items-center gap-3.5">
-        <Avatar name={user?.fullName || "User"} size="lg" />
-        <div className="min-w-0">
+      {/* Header with Interactive Avatar Upload (max 5MB) */}
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => avatarInputRef.current?.click()}
+            disabled={avatarUploading}
+            aria-label="Change profile photo"
+            className="group relative rounded-full focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/40"
+          >
+            <Avatar
+              src={avatarUrl || user?.avatarUrl}
+              name={user?.fullName || "User"}
+              size="xl"
+              ring
+            />
+            <span className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full border-2 border-surface bg-primary text-primary-fg shadow-md transition-transform duration-150 group-hover:scale-110">
+              <CameraIcon className="h-3.5 w-3.5" />
+            </span>
+          </button>
+          {(avatarUrl || user?.avatarUrl) && !avatarUploading && (
+            <button
+              type="button"
+              onClick={handleRemoveAvatar}
+              aria-label="Remove profile photo"
+              title="Remove photo"
+              className="absolute -top-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border border-line bg-surface text-muted shadow-xs hover:bg-danger hover:text-white transition-colors"
+            >
+              <CloseIcon className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={handleAvatarUpload}
+            className="hidden"
+          />
+        </div>
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="truncate text-2xl font-extrabold text-fg sm:text-3xl">
               Account &amp; Profile
@@ -216,6 +304,9 @@ export default function ProfilePage() {
           </div>
           <p className="truncate text-sm text-fg-muted">
             @{user?.username} • {user?.email}
+          </p>
+          <p className="mt-1 text-xs text-subtle">
+            {avatarUploading ? "Uploading photo..." : "Tap your avatar to update photo (max 5MB)"}
           </p>
         </div>
       </div>
@@ -232,10 +323,8 @@ export default function ProfilePage() {
             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-fg-muted">
               {theme === "dark" ? (
                 <MoonIcon className="h-3.5 w-3.5" />
-              ) : theme === "light" ? (
-                <SunIcon className="h-3.5 w-3.5" />
               ) : (
-                <MonitorIcon className="h-3.5 w-3.5" />
+                <SunIcon className="h-3.5 w-3.5" />
               )}
               <span>Theme</span>
             </div>

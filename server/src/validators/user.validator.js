@@ -18,6 +18,13 @@ export const updateProfileSchema = z.object({
     .object({
       fullName: z.string().trim().min(2).max(80).optional(),
       phone: z.string().trim().nullable().optional(),
+      avatarUrl: z
+        .string()
+        .trim()
+        .url("Invalid avatar URL")
+        .max(1000)
+        .nullable()
+        .optional(),
       classLevels: z.array(z.string().trim().min(1).max(20)).max(5).optional(),
       targetExamIds: z.array(objectIdSchema).max(10).optional(),
       leaderboardOptOut: z.boolean().optional(),

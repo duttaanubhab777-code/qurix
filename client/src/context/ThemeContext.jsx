@@ -11,7 +11,7 @@ import { useAuth } from "./AuthContext.jsx";
 import { userApi } from "../services/user.api.js";
 
 export const THEME_STORAGE_KEY = "qurix-theme";
-export const VALID_THEMES = ["system", "light", "dark"];
+export const VALID_THEMES = ["light", "dark"];
 export const THEME_META_COLORS = {
   light: "#f4f7fb",
   dark: "#0b1020",
@@ -24,12 +24,19 @@ export const getSystemPrefersDark = () => {
   return window.matchMedia("(prefers-color-scheme: dark)").matches;
 };
 
+const normalizeThemeValue = (raw) => {
+  if (raw === "dark") return "dark";
+  if (raw === "light") return "light";
+  // Migrate any legacy "system" value once to an explicit light or dark mode
+  return getSystemPrefersDark() ? "dark" : "light";
+};
+
 export const readStoredTheme = () => {
   try {
     const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return VALID_THEMES.includes(raw) ? raw : "system";
+    return normalizeThemeValue(raw);
   } catch {
-    return "system";
+    return "light";
   }
 };
 
@@ -56,32 +63,17 @@ export const applyThemeToDocument = (resolvedTheme) => {
 export function ThemeProvider({ children }) {
   const { user, isAuthenticated } = useAuth();
   const [theme, setThemeState] = useState(() => readStoredTheme());
-  const [systemDark, setSystemDark] = useState(() => getSystemPrefersDark());
   const syncedUserIdRef = useRef(null);
 
   const resolvedTheme = useMemo(
-    () => resolveTheme(theme, systemDark),
-    [theme, systemDark]
+    () => (theme === "dark" ? "dark" : "light"),
+    [theme]
   );
 
   // Sync <html data-theme> and <meta name="theme-color">
   useEffect(() => {
     applyThemeToDocument(resolvedTheme);
   }, [resolvedTheme]);
-
-  // Listen to OS color-scheme changes when theme === "system"
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return undefined;
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = (e) => setSystemDark(Boolean(e.matches));
-    setSystemDark(mq.matches);
-    if (mq.addEventListener) {
-      mq.addEventListener("change", onChange);
-      return () => mq.removeEventListener("change", onChange);
-    }
-    mq.addListener(onChange);
-    return () => mq.removeListener(onChange);
-  }, []);
 
   // Sync <html lang> with user's preferred language
   useEffect(() => {
@@ -111,16 +103,16 @@ export function ThemeProvider({ children }) {
 
   const setTheme = useCallback(
     (nextTheme, { persistRemote = true } = {}) => {
-      if (!VALID_THEMES.includes(nextTheme)) return;
+      const normalized = nextTheme === "dark" ? "dark" : "light";
 
       const applyChange = () => {
-        setThemeState(nextTheme);
+        setThemeState(normalized);
         try {
-          window.localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+          window.localStorage.setItem(THEME_STORAGE_KEY, normalized);
         } catch {
           // ignore storage quota errors
         }
-        applyThemeToDocument(resolveTheme(nextTheme, getSystemPrefersDark()));
+        applyThemeToDocument(normalized);
       };
 
       const motionMode =
@@ -143,7 +135,7 @@ export function ThemeProvider({ children }) {
       }
 
       if (persistRemote && isAuthenticated) {
-        userApi.updateProfile({ preferences: { theme: nextTheme } }).catch(() => {
+        userApi.updateProfile({ preferences: { theme: normalized } }).catch(() => {
           // Non-blocking preference sync
         });
       }
@@ -152,20 +144,19 @@ export function ThemeProvider({ children }) {
   );
 
   const cycleTheme = useCallback(() => {
-    const order = ["system", "light", "dark"];
-    const next = order[(order.indexOf(theme) + 1) % order.length];
+    const next = resolvedTheme === "dark" ? "light" : "dark";
     setTheme(next);
-  }, [theme, setTheme]);
+  }, [resolvedTheme, setTheme]);
 
   const value = useMemo(
     () => ({
-      theme,
+      theme: resolvedTheme,
       resolvedTheme,
       isDark: resolvedTheme === "dark",
       setTheme,
       cycleTheme,
     }),
-    [theme, resolvedTheme, setTheme, cycleTheme]
+    [resolvedTheme, setTheme, cycleTheme]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
@@ -175,7 +166,7 @@ export const useTheme = () => {
   const ctx = useContext(ThemeContext);
   if (!ctx) {
     return {
-      theme: "system",
+      theme: "light",
       resolvedTheme: "light",
       isDark: false,
       setTheme: () => {},

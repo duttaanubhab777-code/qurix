@@ -6,6 +6,16 @@ const dataUrlToBlob = async (dataUrl) => {
 };
 
 export const uploadApi = {
+  uploadAvatar: (file) => {
+    const form = new FormData();
+    form.append("file", file);
+    return api
+      .post("/uploads/avatar", form, {
+        headers: { "Content-Type": undefined },
+      })
+      .then((r) => r.data);
+  },
+
   uploadAnswerSheetFromDataUrl: async (dataUrl, { attemptId, questionId } = {}) => {
     const blob = await dataUrlToBlob(dataUrl);
     const form = new FormData();
