@@ -10,6 +10,7 @@ const FOCUSABLE_SELECTOR =
  * Responsive Bottom Sheet on mobile, centered modal on desktop (§6.2 / §6.3):
  * - Drag-to-dismiss handle on mobile using pointer events + transform
  * - Focus trap + focus restore + reference-counted scroll lock + aria-labelledby
+ * - Keeps onClose in a ref so parent re-renders while typing never steal focus or dismiss mobile keyboards
  */
 export default function Sheet({
   open,
@@ -23,8 +24,13 @@ export default function Sheet({
   const titleId = useId();
   const sheetRef = useRef(null);
   const previousFocusRef = useRef(null);
+  const onCloseRef = useRef(onClose);
   const startYRef = useRef(null);
   const [dragY, setDragY] = useState(0);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -35,16 +41,14 @@ export default function Sheet({
     lockScroll();
 
     const node = sheetRef.current;
-    if (node) {
-      const focusables = node.querySelectorAll(FOCUSABLE_SELECTOR);
-      const target = focusables[0] || node;
-      if (typeof target.focus === "function") target.focus();
+    if (node && typeof node.focus === "function") {
+      node.focus({ preventScroll: true });
     }
 
     const onKeyDown = (e) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose?.();
+        onCloseRef.current?.();
         return;
       }
       if (e.key === "Tab" && sheetRef.current) {
@@ -75,7 +79,7 @@ export default function Sheet({
         previousFocusRef.current.focus();
       }
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const onHandlePointerDown = (e) => {
     startYRef.current = e.clientY;
@@ -88,7 +92,7 @@ export default function Sheet({
   const onHandlePointerUp = () => {
     if (startYRef.current === null) return;
     if (dragY > 88) {
-      onClose?.();
+      onCloseRef.current?.();
     } else {
       setDragY(0);
     }
@@ -103,7 +107,7 @@ export default function Sheet({
       aria-modal="true"
       aria-labelledby={title ? titleId : undefined}
       className="animate-backdrop-in fixed inset-0 z-[9999] flex items-end justify-center bg-black/55 sm:items-center sm:p-4"
-      onClick={() => onClose?.()}
+      onClick={() => onCloseRef.current?.()}
     >
       <div
         ref={sheetRef}
@@ -137,7 +141,7 @@ export default function Sheet({
           </div>
           <button
             type="button"
-            onClick={() => onClose?.()}
+            onClick={() => onCloseRef.current?.()}
             aria-label="Close sheet"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-muted transition-colors hover:bg-surface-3 hover:text-fg active:scale-95"
           >

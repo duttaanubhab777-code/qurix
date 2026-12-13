@@ -20,6 +20,8 @@ import {
   PlusIcon,
   CheckCircleIcon,
   AlertTriangleIcon,
+  EyeIcon,
+  EyeOffIcon,
 } from "../../components/ui/Icons.jsx";
 
 const PAGE_SIZE = 15;
@@ -57,6 +59,45 @@ const LANGUAGE_OPTIONS = [
   { value: "BN", label: "বাংলা (BN)" },
 ];
 
+const PYQ_EXAM_OPTIONS = [
+  { value: "", label: "All PYQ Exams" },
+  { value: "JEE_MAIN", label: "JEE Main" },
+  { value: "JEE_ADV", label: "JEE Advanced" },
+  { value: "WBJEE", label: "WBJEE" },
+  { value: "NEET_UG", label: "NEET UG" },
+  { value: "WBCHSE_11", label: "WBCHSE Class 11" },
+  { value: "WBCHSE_12", label: "WBCHSE Class 12" },
+  { value: "CBSE_12", label: "CBSE Class 12" },
+];
+
+const PYQ_EXAM_LABELS = {
+  JEE_MAIN: "JEE Main",
+  JEE_ADV: "JEE Advanced",
+  WBJEE: "WBJEE",
+  NEET_UG: "NEET UG",
+  WBCHSE_11: "WBCHSE Class 11",
+  WBCHSE_12: "WBCHSE Class 12",
+  CBSE_12: "CBSE Class 12",
+};
+
+function formatPyqExamName(examCode) {
+  if (!examCode) return "";
+  const upper = String(examCode).trim().toUpperCase();
+  return PYQ_EXAM_LABELS[upper] || upper.replace(/_/g, " ");
+}
+
+function formatPyqBadgeText(source) {
+  if (!source) return "";
+  const examName = formatPyqExamName(source.examCode);
+  const year = source.year ? String(source.year) : "";
+  const shift = source.shift ? String(source.shift).trim() : "";
+  const primary = [examName, year].filter(Boolean).join(" ");
+  if (primary && shift) return `PYQ • ${primary} (${shift})`;
+  if (primary) return `PYQ • ${primary}`;
+  if (shift) return `PYQ • ${shift}`;
+  return "PYQ";
+}
+
 const STATUS_BADGE = {
   APPROVED: "bg-emerald-50 text-emerald-700 border-emerald-200",
   DRAFT: "bg-slate-100 text-slate-700 border-slate-200",
@@ -73,6 +114,8 @@ const EMPTY_FILTERS = {
   language: "",
   search: "",
   isPyq: "",
+  examCode: "",
+  pyqYear: "",
 };
 
 export default function QuestionBankPage() {
@@ -82,6 +125,7 @@ export default function QuestionBankPage() {
   const [subjects, setSubjects] = useState([]);
   const [chapters, setChapters] = useState([]);
   const [questions, setQuestions] = useState([]);
+  const [revealedIds, setRevealedIds] = useState(() => new Set());
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -135,6 +179,7 @@ export default function QuestionBankPage() {
   );
 
   const debouncedSearch = useDebounce(filters.search, 350);
+  const debouncedPyqYear = useDebounce(filters.pyqYear, 350);
 
   const updateFilter = (patch) => {
     setPage(1);
@@ -146,8 +191,29 @@ export default function QuestionBankPage() {
     setFilters(EMPTY_FILTERS);
   };
 
+  const toggleRevealAnswer = (id) => {
+    setRevealedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const allRevealedOnPage =
+    questions.length > 0 && questions.every((q) => revealedIds.has(q._id));
+
+  const toggleRevealAllOnPage = () => {
+    if (allRevealedOnPage) {
+      setRevealedIds(new Set());
+    } else {
+      setRevealedIds(new Set(questions.map((q) => q._id)));
+    }
+  };
+
   const fetchQuestions = useCallback(() => {
     setLoading(true);
+    setRevealedIds(new Set());
     const params = { page, limit: PAGE_SIZE, includeAnswer: true };
     if (filters.subjectId) params.subjectId = filters.subjectId;
     if (filters.chapterId) params.chapterId = filters.chapterId;
@@ -157,6 +223,11 @@ export default function QuestionBankPage() {
     if (filters.language) params.language = filters.language;
     if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
     if (filters.isPyq === "true") params.isPyq = true;
+    if (filters.examCode) params.examCode = filters.examCode;
+    const parsedYear = Number(debouncedPyqYear);
+    if (Number.isInteger(parsedYear) && parsedYear >= 1950 && parsedYear <= 2100) {
+      params.pyqYear = parsedYear;
+    }
 
     questionApi
       .list(params)
@@ -190,6 +261,8 @@ export default function QuestionBankPage() {
     filters.difficulty,
     filters.language,
     filters.isPyq,
+    filters.examCode,
+    debouncedPyqYear,
     debouncedSearch,
   ]);
 
@@ -254,7 +327,7 @@ export default function QuestionBankPage() {
             )}
           </div>
           <p className="mt-1 text-sm text-slate-600">
-            Admin-only bank with aggregate pagination, live filtered counts, answers, and instant edit/delete.
+            Browse questions with PYQ exam &amp; year tags; tap Show Answer on any question to reveal its solution.
           </p>
         </div>
 
@@ -333,7 +406,13 @@ export default function QuestionBankPage() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => updateFilter({ isPyq: filters.isPyq === "true" ? "" : "true" })}
+              onClick={() =>
+                updateFilter(
+                  filters.isPyq === "true"
+                    ? { isPyq: "", examCode: "", pyqYear: "" }
+                    : { isPyq: "true" }
+                )
+              }
               className={`flex-1 rounded-2xl border px-3 py-3 text-xs font-extrabold transition-all ${
                 filters.isPyq === "true"
                   ? "border-purple-600 bg-purple-600 text-white shadow-xs"
@@ -353,6 +432,27 @@ export default function QuestionBankPage() {
           </div>
         </div>
 
+        {/* Extra PYQ Exam & Year Filters when PYQ Only is enabled */}
+        {filters.isPyq === "true" && (
+          <div className="grid gap-3 rounded-2xl border border-purple-200/80 bg-purple-50/40 p-3 sm:grid-cols-2">
+            <PopupSelect
+              value={filters.examCode}
+              onChange={(val) => updateFilter({ examCode: val })}
+              options={PYQ_EXAM_OPTIONS}
+              placeholder="Filter by PYQ Exam"
+            />
+            <input
+              type="number"
+              min={1950}
+              max={2100}
+              value={filters.pyqYear}
+              onChange={(e) => updateFilter({ pyqYear: e.target.value })}
+              placeholder="Filter by PYQ Year (e.g. 2024)"
+              className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-purple-600 focus:ring-3 focus:ring-purple-100"
+            />
+          </div>
+        )}
+
         {/* Live Filtered Count & Page Summary Strip */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs font-semibold text-slate-600">
           <div className="flex flex-wrap items-center gap-2">
@@ -368,15 +468,36 @@ export default function QuestionBankPage() {
             )}
           </div>
 
-          {pagination.hasActiveFilters && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors"
-            >
-              Clear All Filters
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {questions.length > 0 && (
+              <button
+                type="button"
+                onClick={toggleRevealAllOnPage}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+              >
+                {allRevealedOnPage ? (
+                  <>
+                    <EyeOffIcon className="h-3.5 w-3.5" />
+                    Hide All Answers
+                  </>
+                ) : (
+                  <>
+                    <EyeIcon className="h-3.5 w-3.5" />
+                    Show All Answers
+                  </>
+                )}
+              </button>
+            )}
+            {pagination.hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearFilters}
+                className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200 transition-colors"
+              >
+                Clear All Filters
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
@@ -398,13 +519,23 @@ export default function QuestionBankPage() {
         <>
           <div className="space-y-4">
             {questions.map((q) => {
+              const isRevealed = revealedIds.has(q._id);
               const correctKeys = q.answer?.correctOptions || [];
+              const hasNumericAnswer =
+                (q.type === "NUMERICAL" || q.type === "INTEGER") && Boolean(q.answer);
               const hasSolution =
                 q.solution?.content?.text ||
                 q.solution?.content?.assets?.length > 0 ||
                 q.solution?.hint ||
                 q.answer?.textAnswer ||
                 q.answer?.modelAnswerText;
+              const hasAnyAnswer =
+                correctKeys.length > 0 || hasNumericAnswer || Boolean(hasSolution);
+
+              const isPyqQuestion = Boolean(
+                q.source?.isPyq || q.source?.examCode || q.source?.year
+              );
+              const pyqBadgeText = isPyqQuestion ? formatPyqBadgeText(q.source) : "";
 
               return (
                 <div
@@ -448,9 +579,17 @@ export default function QuestionBankPage() {
                       {q.chapterId?.title && (
                         <span className="text-slate-400 font-medium">• {q.chapterId.title}</span>
                       )}
-                      {q.source?.isPyq && (
-                        <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-purple-700">
-                          PYQ {q.source.examCode || ""} {q.source.year || ""}
+                      {isPyqQuestion && (
+                        <span
+                          className="rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-purple-800"
+                          title={q.source?.reference || pyqBadgeText}
+                        >
+                          {pyqBadgeText}
+                        </span>
+                      )}
+                      {q.source?.reference && (
+                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600 font-semibold">
+                          Ref: {q.source.reference}
                         </span>
                       )}
                       {q.translationGroupId && (
@@ -520,11 +659,11 @@ export default function QuestionBankPage() {
                   {q.options?.length > 0 && (
                     <div className="grid gap-2.5 sm:grid-cols-2 pt-1">
                       {q.options.map((opt) => {
-                        const isCorrect = correctKeys.includes(opt.key);
+                        const isCorrect = isRevealed && correctKeys.includes(opt.key);
                         return (
                           <div
                             key={opt.key}
-                            className={`rounded-2xl border px-3.5 py-2.5 text-sm space-y-2 ${
+                            className={`rounded-2xl border px-3.5 py-2.5 text-sm space-y-2 transition-colors ${
                               isCorrect
                                 ? "border-emerald-300 bg-emerald-50/70 text-emerald-950"
                                 : "border-slate-200 bg-slate-50/70 text-slate-700"
@@ -561,59 +700,103 @@ export default function QuestionBankPage() {
                     </div>
                   )}
 
-                  {(q.type === "NUMERICAL" || q.type === "INTEGER") && q.answer && (() => {
-                    const numVal = q.answer.numericValue ?? q.answer.numericalValue;
-                    const rMin = q.answer.numericRange?.min ?? q.answer.rangeMin;
-                    const rMax = q.answer.numericRange?.max ?? q.answer.rangeMax;
-                    const displayVal =
-                      numVal !== null && numVal !== undefined
-                        ? String(numVal)
-                        : rMin !== null && rMin !== undefined && rMax !== null && rMax !== undefined
-                        ? `${rMin} – ${rMax}`
-                        : "—";
-                    return (
-                      <div className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 border border-emerald-200">
-                        <span>
-                          Answer: {displayVal}
-                          {q.answer.tolerance ? ` (±${q.answer.tolerance})` : ""}
-                          {q.answer.unit ? ` ${q.answer.unit}` : ""}
-                        </span>
-                      </div>
-                    );
-                  })()}
+                  {/* Per-question Answer Reveal Toggle */}
+                  {hasAnyAnswer && (
+                    <div className="pt-1 space-y-3">
+                      <button
+                        type="button"
+                        onClick={() => toggleRevealAnswer(q._id)}
+                        aria-expanded={isRevealed}
+                        className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition-all active:scale-95 ${
+                          isRevealed
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                            : "border-slate-300 bg-slate-50 text-slate-800 hover:border-blue-300 hover:bg-blue-50 hover:text-blue-800"
+                        }`}
+                      >
+                        {isRevealed ? (
+                          <>
+                            <EyeOffIcon className="h-4 w-4" />
+                            <span>Hide Answer</span>
+                          </>
+                        ) : (
+                          <>
+                            <EyeIcon className="h-4 w-4" />
+                            <span>Show Answer</span>
+                          </>
+                        )}
+                      </button>
 
-                  {hasSolution && (
-                    <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-2 text-sm">
-                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-blue-800">
-                        Model Solution
-                      </p>
-                      {(q.answer?.textAnswer || q.answer?.modelAnswerText) && (
-                        <div className="q-rich text-fg">
-                          <MathText text={q.answer.textAnswer || q.answer.modelAnswerText} />
+                      {isRevealed && (
+                        <div className="space-y-3">
+                          {correctKeys.length > 0 && (
+                            <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800">
+                              <CheckCircleIcon className="h-4 w-4 text-emerald-600" />
+                              <span>
+                                Correct Answer:{" "}
+                                {correctKeys.length === 1
+                                  ? `Option ${correctKeys[0]}`
+                                  : `Options ${correctKeys.join(", ")}`}
+                              </span>
+                            </div>
+                          )}
+
+                          {hasNumericAnswer && (() => {
+                            const numVal = q.answer.numericValue ?? q.answer.numericalValue;
+                            const rMin = q.answer.numericRange?.min ?? q.answer.rangeMin;
+                            const rMax = q.answer.numericRange?.max ?? q.answer.rangeMax;
+                            const displayVal =
+                              numVal !== null && numVal !== undefined
+                                ? String(numVal)
+                                : rMin !== null && rMin !== undefined && rMax !== null && rMax !== undefined
+                                ? `${rMin} – ${rMax}`
+                                : "—";
+                            return (
+                              <div className="inline-flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 border border-emerald-200">
+                                <span>
+                                  Answer: {displayVal}
+                                  {q.answer.tolerance ? ` (±${q.answer.tolerance})` : ""}
+                                  {q.answer.unit ? ` ${q.answer.unit}` : ""}
+                                </span>
+                              </div>
+                            );
+                          })()}
+
+                          {hasSolution && (
+                            <div className="rounded-2xl border border-blue-200/80 bg-blue-50/40 p-3.5 space-y-2 text-sm">
+                              <p className="text-[11px] font-extrabold uppercase tracking-wider text-blue-800">
+                                Model Solution
+                              </p>
+                              {(q.answer?.textAnswer || q.answer?.modelAnswerText) && (
+                                <div className="q-rich text-fg">
+                                  <MathText text={q.answer.textAnswer || q.answer.modelAnswerText} />
+                                </div>
+                              )}
+                              {q.solution?.content?.text && (
+                                <div className="text-slate-700 leading-relaxed">
+                                  <MathText text={q.solution.content.text} />
+                                </div>
+                              )}
+                              {q.solution?.content?.assets?.length > 0 && (
+                                <div className="space-y-3 pt-1">
+                                  {q.solution.content.assets.map((asset, i) => (
+                                    <DiagramImage
+                                      key={asset.publicId || i}
+                                      src={asset.secureUrl || asset.url}
+                                      alt={asset.altText || `Solution diagram ${i + 1}`}
+                                      variant="full"
+                                      className="border-blue-200/90"
+                                    />
+                                  ))}
+                                </div>
+                              )}
+                              {q.solution?.hint && (
+                                <p className="text-xs text-slate-600">
+                                  <b>Hint:</b> <MathText text={q.solution.hint} />
+                                </p>
+                              )}
+                            </div>
+                          )}
                         </div>
-                      )}
-                      {q.solution?.content?.text && (
-                        <div className="text-slate-700 leading-relaxed">
-                          <MathText text={q.solution.content.text} />
-                        </div>
-                      )}
-                      {q.solution?.content?.assets?.length > 0 && (
-                        <div className="space-y-3 pt-1">
-                          {q.solution.content.assets.map((asset, i) => (
-                            <DiagramImage
-                              key={asset.publicId || i}
-                              src={asset.secureUrl || asset.url}
-                              alt={asset.altText || `Solution diagram ${i + 1}`}
-                              variant="full"
-                              className="border-blue-200/90"
-                            />
-                          ))}
-                        </div>
-                      )}
-                      {q.solution?.hint && (
-                        <p className="text-xs text-slate-600">
-                          <b>Hint:</b> <MathText text={q.solution.hint} />
-                        </p>
                       )}
                     </div>
                   )}

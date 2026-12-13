@@ -6,7 +6,9 @@ import * as passageService from "../services/passage.service.js";
 const isPrivilegedUser = (user) =>
   Boolean(
     user &&
-      [ROLES.REVIEWER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(user.role)
+      [ROLES.TEACHER, ROLES.REVIEWER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(
+        user.role
+      )
   );
 
 export const listPassages = async (req, res) => {
