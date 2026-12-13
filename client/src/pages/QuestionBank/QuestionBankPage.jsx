@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useDebounce } from "../../hooks/useDebounce.js";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { questionApi } from "../../services/question.api.js";
 import { getErrorMessage } from "../../utils/format.js";
-import { PYQ_EXAM_OPTIONS, PYQ_EXAM_SELECT_OPTIONS, formatPyqBadgeText, isPyqSource } from "../../utils/pyq.js";
+import { PYQ_EXAM_OPTIONS, formatPyqBadgeText, isPyqSource } from "../../utils/pyq.js";
 import MathText from "../../components/common/MathText.jsx";
 import PopupSelect from "../../components/ui/PopupSelect.jsx";
 import Button from "../../components/ui/Button.jsx";
@@ -88,6 +88,8 @@ export default function QuestionBankPage() {
 
   const [subjects, setSubjects] = useState([]);
   const [chapters, setChapters] = useState([]);
+  const [exams, setExams] = useState([]);
+  const requestIdRef = useRef(0);
   const [questions, setQuestions] = useState([]);
   const [revealedIds, setRevealedIds] = useState(() => new Set());
   const [page, setPage] = useState(1);
@@ -106,21 +108,16 @@ export default function QuestionBankPage() {
   const [notice, setNotice] = useState({ type: "", text: "" });
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  const [pyqTarget, setPyqTarget] = useState(null);
-  const [pyqForm, setPyqForm] = useState({
-    isPyq: true,
-    examCode: "JEE_MAIN",
-    year: String(new Date().getFullYear()),
-    shift: "",
-    reference: "",
-  });
-  const [savingPyq, setSavingPyq] = useState(false);
   const [filters, setFilters] = useState(EMPTY_FILTERS);
 
   useEffect(() => {
     catalogueApi
       .listSubjects({ isActive: true, limit: 100 })
       .then((res) => setSubjects(res?.data?.subjects || []))
+      .catch(() => {});
+    catalogueApi
+      .listExams({ isActive: true, limit: 100 })
+      .then((res) => setExams(res?.data?.exams || []))
       .catch(() => {});
   }, []);
 
@@ -150,6 +147,18 @@ export default function QuestionBankPage() {
     ],
     [chapters, filters.subjectId]
   );
+
+  const pyqExamOptions = useMemo(() => {
+    const seen = new Set(PYQ_EXAM_OPTIONS.map((o) => o.value));
+    const merged = [...PYQ_EXAM_OPTIONS];
+    for (const ex of exams) {
+      const code = String(ex?.code || "").trim().toUpperCase();
+      if (!code || seen.has(code)) continue;
+      seen.add(code);
+      merged.push({ value: code, label: ex.name || code });
+    }
+    return merged;
+  }, [exams]);
 
   const debouncedSearch = useDebounce(filters.search, 350);
   const debouncedPyqYear = useDebounce(filters.pyqYear, 350);
@@ -185,26 +194,33 @@ export default function QuestionBankPage() {
   };
 
   const fetchQuestions = useCallback(() => {
+    const reqId = ++requestIdRef.current;
     setLoading(true);
     setRevealedIds(new Set());
     const params = { page, limit: PAGE_SIZE, includeAnswer: true };
     if (filters.subjectId) params.subjectId = filters.subjectId;
-    if (filters.chapterId) params.chapterId = filters.chapterId;
+    if (filters.subjectId && filters.chapterId) params.chapterId = filters.chapterId;
     if (filters.type) params.type = filters.type;
     if (filters.status) params.status = filters.status;
     if (filters.difficulty) params.difficulty = filters.difficulty;
     if (filters.language) params.language = filters.language;
     if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
-    if (filters.isPyq === "true") params.isPyq = true;
-    if (filters.examCode) params.examCode = filters.examCode;
     const parsedYear = Number(debouncedPyqYear);
-    if (Number.isInteger(parsedYear) && parsedYear >= 1950 && parsedYear <= 2100) {
-      params.pyqYear = parsedYear;
+    const hasValidYear =
+      Boolean(String(debouncedPyqYear || "").trim()) &&
+      Number.isInteger(parsedYear) &&
+      parsedYear >= 1950 &&
+      parsedYear <= 2100;
+    if (filters.isPyq === "true" || filters.examCode || hasValidYear) {
+      params.isPyq = true;
     }
+    if (filters.examCode) params.examCode = filters.examCode;
+    if (hasValidYear) params.pyqYear = parsedYear;
 
     questionApi
       .list(params)
       .then((res) => {
+        if (reqId !== requestIdRef.current) return;
         const list = res?.data?.questions || [];
         const meta = res?.meta || {};
         setQuestions(list);
@@ -221,10 +237,13 @@ export default function QuestionBankPage() {
         });
       })
       .catch((err) => {
+        if (reqId !== requestIdRef.current) return;
         setQuestions([]);
         setNotice({ type: "error", text: getErrorMessage(err, "Could not load questions") });
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (reqId === requestIdRef.current) setLoading(false);
+      });
   }, [
     page,
     filters.subjectId,
@@ -247,67 +266,6 @@ export default function QuestionBankPage() {
     if (nextPage < 1 || nextPage > pagination.totalPages || nextPage === page) return;
     setPage(nextPage);
     window.scrollTo({ top: 0, behavior: "smooth" });
-  };
-
-  const openPyqModal = (q) => {
-    setPyqTarget(q);
-    setPyqForm({
-      isPyq: isPyqSource(q.source) ? Boolean(q.source?.isPyq ?? true) : true,
-      examCode: q.source?.examCode || q.academic?.examIds?.[0]?.code || "JEE_MAIN",
-      year: q.source?.year ? String(q.source.year) : "",
-      shift: q.source?.shift || "",
-      reference: q.source?.reference || "",
-    });
-  };
-
-  const handleSavePyq = async () => {
-    if (!pyqTarget) return;
-    const parsedYear = pyqForm.year ? Number(pyqForm.year) : null;
-    if (
-      pyqForm.isPyq &&
-      pyqForm.year &&
-      (!Number.isInteger(parsedYear) || parsedYear < 1950 || parsedYear > 2100)
-    ) {
-      setNotice({ type: "error", text: "PYQ year must be between 1950 and 2100." });
-      return;
-    }
-
-    setSavingPyq(true);
-    try {
-      const nextSource = pyqForm.isPyq
-        ? {
-            isPyq: true,
-            examCode: pyqForm.examCode || null,
-            year: parsedYear,
-            shift: pyqForm.shift.trim() || null,
-            reference: pyqForm.reference.trim(),
-          }
-        : {
-            isPyq: false,
-            examCode: null,
-            year: null,
-            shift: null,
-            reference: "",
-          };
-
-      const res = await questionApi.update(pyqTarget._id, { source: nextSource });
-      const updatedSource = res?.data?.question?.source || nextSource;
-
-      setQuestions((prev) =>
-        prev.map((item) =>
-          item._id === pyqTarget._id ? { ...item, source: updatedSource } : item
-        )
-      );
-      setNotice({
-        type: "success",
-        text: nextSource.isPyq ? "PYQ exam & year tag saved." : "PYQ tag removed.",
-      });
-      setPyqTarget(null);
-    } catch (err) {
-      setNotice({ type: "error", text: getErrorMessage(err, "Failed to update PYQ tag") });
-    } finally {
-      setSavingPyq(false);
-    }
   };
 
   const handleConfirmDelete = async () => {
@@ -348,19 +306,19 @@ export default function QuestionBankPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl sm:text-3xl font-extrabold text-[#0B1A4A]">
-              Admin Question Bank
+            <h1 className="text-2xl sm:text-3xl font-extrabold text-fg">
+              Question Bank
             </h1>
-            <span className="rounded-full bg-[#0B1A4A] px-3 py-0.5 text-xs font-extrabold text-white">
+            <span className="rounded-full bg-primary px-3 py-0.5 text-xs font-extrabold text-white">
               {pagination.totalInBank} Total in Bank
             </span>
             {pagination.hasActiveFilters && (
-              <span className="rounded-full bg-blue-50 border border-blue-200 px-3 py-0.5 text-xs font-extrabold text-blue-700">
+              <span className="rounded-full border border-emerald-400/50 bg-emerald-500/15 px-3 py-0.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
                 {pagination.filteredTotal} Matching Filters
               </span>
             )}
           </div>
-          <p className="mt-1 text-sm text-slate-600">
+          <p className="mt-1 text-sm text-muted">
             Browse questions with PYQ exam &amp; year tags; tap Show Answer on any question to reveal its solution.
           </p>
         </div>
@@ -468,11 +426,11 @@ export default function QuestionBankPage() {
 
         {/* Extra PYQ Exam & Year Filters when PYQ Only is enabled */}
         {filters.isPyq === "true" && (
-          <div className="grid gap-3 rounded-2xl border border-purple-200/80 bg-purple-50/40 p-3 sm:grid-cols-2">
+          <div className="grid gap-3 rounded-2xl border border-purple-400/40 bg-purple-500/10 p-3 sm:grid-cols-2">
             <PopupSelect
               value={filters.examCode}
               onChange={(val) => updateFilter({ examCode: val })}
-              options={PYQ_EXAM_OPTIONS}
+              options={pyqExamOptions}
               placeholder="Filter by PYQ Exam"
             />
             <input
@@ -482,22 +440,22 @@ export default function QuestionBankPage() {
               value={filters.pyqYear}
               onChange={(e) => updateFilter({ pyqYear: e.target.value })}
               placeholder="Filter by PYQ Year (e.g. 2024)"
-              className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm outline-none focus:border-purple-600 focus:ring-3 focus:ring-purple-100"
+              className="w-full rounded-2xl border border-line-strong bg-surface px-4 py-2.5 text-sm text-fg placeholder:text-subtle outline-none focus:border-purple-500 focus:ring-3 focus:ring-purple-500/20"
             />
           </div>
         )}
 
         {/* Live Filtered Count & Page Summary Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs font-semibold text-slate-600">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-xs font-semibold text-muted">
           <div className="flex flex-wrap items-center gap-2">
-            <span>
-              Showing <strong className="text-slate-900">{startIdx}–{endIdx}</strong> of{" "}
-              <strong className="text-blue-700">{pagination.filteredTotal}</strong>{" "}
+            <span className="rounded-xl bg-surface-2 px-2.5 py-1 text-fg">
+              Showing <strong className="font-extrabold">{startIdx}–{endIdx}</strong> of{" "}
+              <strong className="font-extrabold text-primary">{pagination.filteredTotal}</strong>{" "}
               {pagination.hasActiveFilters ? "matching questions" : "questions"}
             </span>
             {pagination.hasActiveFilters && (
-              <span className="text-slate-400">
-                (out of <strong className="text-slate-700">{pagination.totalInBank}</strong> total in bank)
+              <span className="text-muted">
+                (out of <strong className="text-fg">{pagination.totalInBank}</strong> total in bank)
               </span>
             )}
           </div>
@@ -613,7 +571,7 @@ export default function QuestionBankPage() {
                       )}
                       {isPyqQuestion && (
                         <span
-                          className="rounded-full border border-purple-200 bg-purple-50 px-2.5 py-0.5 text-purple-800"
+                          className="rounded-full border border-purple-400/50 bg-purple-500/15 px-2.5 py-0.5 text-purple-700 dark:text-purple-200"
                           title={q.source?.reference || pyqBadgeText}
                         >
                           {pyqBadgeText}
@@ -670,19 +628,10 @@ export default function QuestionBankPage() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      {q.domain !== "NON_ACADEMIC" && (
-                        <button
-                          type="button"
-                          onClick={() => openPyqModal(q)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-purple-200 bg-purple-50/80 px-3 py-1.5 text-xs font-bold text-purple-800 hover:bg-purple-100 transition-colors active:scale-95"
-                        >
-                          {isPyqQuestion ? "Edit PYQ" : "+ PYQ Tag"}
-                        </button>
-                      )}
                       <button
                         type="button"
                         onClick={() => navigate(`/admin?edit=${q._id}`)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition-colors active:scale-95"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-400/40 bg-blue-500/15 px-3 py-1.5 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-500/25 transition-colors active:scale-95"
                       >
                         <EditIcon className="h-3.5 w-3.5" />
                         Edit
@@ -691,7 +640,7 @@ export default function QuestionBankPage() {
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(q)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50/70 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 transition-colors active:scale-95"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-red-400/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-red-700 dark:text-red-300 hover:bg-red-500/25 transition-colors active:scale-95"
                         >
                           <TrashIcon className="h-3.5 w-3.5" />
                           Delete
@@ -912,95 +861,6 @@ export default function QuestionBankPage() {
           )}
         </>
       )}
-
-      {/* Quick PYQ Tag modal */}
-      <Modal
-        open={Boolean(pyqTarget)}
-        onClose={() => !savingPyq && setPyqTarget(null)}
-        title="PYQ Exam & Year Tag"
-        subtitle="Tag which exam and year this question appeared in."
-        footer={
-          <>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setPyqTarget(null)}
-              disabled={savingPyq}
-            >
-              Cancel
-            </Button>
-            <Button
-              size="sm"
-              loading={savingPyq}
-              loadingText="Saving..."
-              onClick={handleSavePyq}
-            >
-              Save PYQ
-            </Button>
-          </>
-        }
-      >
-        <div className="space-y-3.5">
-          <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-bold text-slate-800">
-            <input
-              type="checkbox"
-              checked={pyqForm.isPyq}
-              onChange={(e) => setPyqForm((prev) => ({ ...prev, isPyq: e.target.checked }))}
-              className="h-4 w-4 rounded accent-purple-600"
-            />
-            <span>Mark as Previous Year Question (PYQ)</span>
-          </label>
-
-          {pyqForm.isPyq && (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <PopupSelect
-                label="Exam"
-                value={pyqForm.examCode}
-                onChange={(val) => setPyqForm((prev) => ({ ...prev, examCode: val }))}
-                options={PYQ_EXAM_SELECT_OPTIONS}
-              />
-              <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">
-                  Year
-                </label>
-                <input
-                  type="number"
-                  min={1950}
-                  max={2100}
-                  value={pyqForm.year}
-                  onChange={(e) => setPyqForm((prev) => ({ ...prev, year: e.target.value }))}
-                  placeholder="e.g. 2023"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">
-                  Shift / Paper (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={pyqForm.shift}
-                  onChange={(e) => setPyqForm((prev) => ({ ...prev, shift: e.target.value }))}
-                  placeholder="e.g. Jan 27 Shift 1"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs font-bold uppercase tracking-wide text-slate-600">
-                  Reference (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={pyqForm.reference}
-                  onChange={(e) => setPyqForm((prev) => ({ ...prev, reference: e.target.value }))}
-                  placeholder="e.g. Paper 1 Q12"
-                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500"
-                />
-              </div>
-            </div>
-          )}
-        </div>
-      </Modal>
 
       {/* Delete confirmation modal */}
       <Modal

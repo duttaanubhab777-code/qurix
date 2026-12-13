@@ -341,28 +341,77 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   if (query.categorySlug) filter.categorySlug = query.categorySlug;
   if (query.tag) filter.tags = query.tag;
 
-  // PYQ ফিল্টারিং
-  if (typeof query.isPyq === "boolean") {
-    filter["source.isPyq"] = query.isPyq;
+  const andConditions = [];
+
+  // PYQ ফিল্টারিং (isPyq, examCode alias-safe, year)
+  if (query.isPyq === true) {
+    andConditions.push({
+      $or: [
+        { "source.isPyq": true },
+        { "source.year": { $ne: null } },
+        { "source.examCode": { $nin: [null, ""] } },
+      ],
+    });
+  } else if (query.isPyq === false) {
+    filter["source.isPyq"] = false;
   }
+
   if (query.examCode) {
-    filter["source.examCode"] = query.examCode;
+    const normCode = String(query.examCode).trim().toUpperCase();
+    const EXAM_CODE_ALIASES = {
+      JEE_MAIN: ["JEE_MAIN", "JEE MAIN", "JEE-MAIN", "JEEMAIN"],
+      JEE_ADV: ["JEE_ADV", "JEE ADV", "JEE-ADV", "JEE_ADVANCED", "JEE ADVANCED", "JEE-ADVANCED", "IIT_JEE", "IIT-JEE", "IIT JEE"],
+      NEET_UG: ["NEET_UG", "NEET UG", "NEET-UG", "NEET"],
+      WBJEE: ["WBJEE"],
+      WBCHSE_11: ["WBCHSE_11", "WBCHSE 11", "WBCHSE-11"],
+      WBCHSE_12: ["WBCHSE_12", "WBCHSE 12", "WBCHSE-12"],
+      CBSE_12: ["CBSE_12", "CBSE 12", "CBSE-12"],
+    };
+    const aliases = EXAM_CODE_ALIASES[normCode] || [
+      normCode,
+      normCode.replace(/_/g, " "),
+      normCode.replace(/_/g, "-"),
+    ];
+    andConditions.push({
+      "source.examCode": {
+        $in: aliases.map((a) => new RegExp(`^${escapeRegex(a)}$`, "i")),
+      },
+    });
   }
+
   if (query.pyqYear) {
-    filter["source.year"] = query.pyqYear;
+    filter["source.year"] = Number(query.pyqYear);
   } else if (query.minYear || query.maxYear) {
     filter["source.year"] = {};
-    if (query.minYear) filter["source.year"].$gte = query.minYear;
-    if (query.maxYear) filter["source.year"].$lte = query.maxYear;
+    if (query.minYear) filter["source.year"].$gte = Number(query.minYear);
+    if (query.maxYear) filter["source.year"].$lte = Number(query.maxYear);
   }
 
   if (query.search) {
-    const regex = new RegExp(escapeRegex(query.search), "i");
-    filter.$or = [{ "content.text": regex }, { tags: regex }, { topicSlug: regex }];
+    const trimmedSearch = String(query.search).trim();
+    const regex = new RegExp(escapeRegex(trimmedSearch), "i");
+    const searchOr = [
+      { "content.text": regex },
+      { tags: regex },
+      { topicSlug: regex },
+      { "source.examCode": regex },
+      { "source.shift": regex },
+      { "source.reference": regex },
+    ];
+    if (/^(19|20)\d{2}$/.test(trimmedSearch)) {
+      searchOr.push({ "source.year": Number(trimmedSearch) });
+    }
+    andConditions.push({ $or: searchOr });
+  }
+
+  if (andConditions.length > 0) {
+    filter.$and = andConditions;
   }
 
   const includeAnswer = Boolean(isPrivileged && query.includeAnswer === true);
-  const hasActiveFilters = Object.keys(filter).length > Object.keys(baseScope).length;
+  const hasActiveFilters =
+    andConditions.length > 0 ||
+    Object.keys(filter).filter((k) => k !== "$and").length > Object.keys(baseScope).length;
 
   const safeLimit = Math.min(limit, 100);
   let itemsQuery = Question.find(filter)
@@ -382,11 +431,7 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   const [items, filteredTotal, totalInBank] = await Promise.all([
     itemsQuery.lean(),
     Question.countDocuments(filter),
-    !hasActiveFilters
-      ? Promise.resolve(null)
-      : isPrivileged
-        ? Question.estimatedDocumentCount()
-        : Question.countDocuments(baseScope),
+    !hasActiveFilters ? Promise.resolve(null) : Question.countDocuments(baseScope),
   ]);
 
   const resolvedTotalInBank = totalInBank === null ? filteredTotal : totalInBank;
