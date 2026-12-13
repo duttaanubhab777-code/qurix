@@ -93,6 +93,7 @@ export const TINT_CLASSES = {
 };
 
 export const FUN_CATEGORIES = [
+  { value: "marvel-studios", label: "MARVEL STUDIOS" },
   { value: "pop-culture-fun", label: "Pop Culture & Fun" },
   { value: "general-knowledge", label: "General Knowledge" },
   { value: "science-tech", label: "Science & Tech" },

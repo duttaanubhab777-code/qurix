@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
+import { FUN_CATEGORIES } from "../Admin/questionProfiles.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { testApi } from "../../services/test.api.js";
@@ -554,16 +555,37 @@ export default function PracticePage() {
                     </div>
                   </div>
                 ) : (
-                  <Field label="Category Slug" htmlFor="fun-category-slug">
-                    <Input
-                      id="fun-category-slug"
-                      type="text"
-                      required
-                      value={categorySlug}
-                      onChange={(e) => setCategorySlug(e.target.value)}
-                      placeholder="pop-culture-fun, marvel-comics, anime"
-                    />
-                  </Field>
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap gap-2">
+                      {FUN_CATEGORIES.map((cat) => {
+                        const active = categorySlug === cat.value;
+                        return (
+                          <button
+                            key={cat.value}
+                            type="button"
+                            onClick={() => setCategorySlug(cat.value)}
+                            className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors active:scale-95 ${
+                              active
+                                ? "border-primary bg-primary text-white"
+                                : "border-line bg-surface-2 text-fg hover:border-primary/50"
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <Field label="Category Slug (or custom)" htmlFor="fun-category-slug">
+                      <Input
+                        id="fun-category-slug"
+                        type="text"
+                        required
+                        value={categorySlug}
+                        onChange={(e) => setCategorySlug(e.target.value)}
+                        placeholder="marvel-studios, pop-culture-fun, anime"
+                      />
+                    </Field>
+                  </div>
                 )}
               </div>
             )}
