@@ -313,7 +313,7 @@ export default function QuestionBankPage() {
               {pagination.totalInBank} Total in Bank
             </span>
             {pagination.hasActiveFilters && (
-              <span className="rounded-full border border-emerald-400/50 bg-emerald-500/15 px-3 py-0.5 text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-3 py-0.5 text-xs font-extrabold text-emerald-700">
                 {pagination.filteredTotal} Matching Filters
               </span>
             )}
@@ -571,7 +571,7 @@ export default function QuestionBankPage() {
                       )}
                       {isPyqQuestion && (
                         <span
-                          className="rounded-full border border-purple-400/60 bg-purple-600/15 px-3 py-0.5 font-extrabold text-purple-700 dark:text-purple-200"
+                          className="rounded-full border border-purple-200 bg-purple-50 px-3 py-0.5 font-extrabold text-purple-800"
                           title={q.source?.reference || pyqBadgeText}
                         >
                           {pyqBadgeText}
@@ -609,7 +609,7 @@ export default function QuestionBankPage() {
                       <button
                         type="button"
                         onClick={() => navigate(`/admin?edit=${q._id}`)}
-                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-400/40 bg-blue-500/15 px-3 py-1.5 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-500/25 transition-colors active:scale-95"
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 transition-colors active:scale-95"
                       >
                         <EditIcon className="h-3.5 w-3.5" />
                         Edit
@@ -618,7 +618,7 @@ export default function QuestionBankPage() {
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(q)}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-red-400/40 bg-red-500/15 px-3 py-1.5 text-xs font-bold text-red-700 dark:text-red-300 hover:bg-red-500/25 transition-colors active:scale-95"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-700 hover:bg-red-100 transition-colors active:scale-95"
                         >
                           <TrashIcon className="h-3.5 w-3.5" />
                           Delete
