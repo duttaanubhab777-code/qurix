@@ -1,5 +1,7 @@
 import { Blueprint } from "../models/blueprint.model.js";
 import { Exam } from "../models/exam.model.js";
+import { Subject } from "../models/subject.model.js";
+import { Chapter } from "../models/chapter.model.js";
 import { Question } from "../models/question.model.js";
 import { QUESTION_DOMAINS, QUESTION_STATUSES } from "../constants/question.constants.js";
 import { BLUEPRINT_STATUSES } from "../constants/pattern.constants.js";
@@ -154,13 +156,50 @@ const assertEnoughApprovedQuestionsForBlueprint = async (blueprint) => {
   }
 };
 
-export const createBlueprint = async (payload, auditCtx = {}) => {
-  if (payload.examId) {
-    const examExists = await Exam.exists({ _id: payload.examId });
+const validateBlueprintReferences = async ({ examId, sections } = {}) => {
+  if (examId) {
+    const examExists = await Exam.exists({ _id: examId });
     if (!examExists) {
       throw ApiError.notFound("Referenced exam not found");
     }
   }
+
+  if (Array.isArray(sections) && sections.length > 0) {
+    const subjectIdSet = new Set();
+    const chapterIdSet = new Set();
+
+    for (const sec of sections) {
+      for (const sid of sec.selectionRules?.subjectIds || []) {
+        subjectIdSet.add(String(sid));
+      }
+      for (const cid of sec.selectionRules?.chapterIds || []) {
+        chapterIdSet.add(String(cid));
+      }
+    }
+
+    if (subjectIdSet.size > 0) {
+      const subjectIds = [...subjectIdSet];
+      const foundSubjects = await Subject.countDocuments({ _id: { $in: subjectIds } });
+      if (foundSubjects !== subjectIds.length) {
+        throw ApiError.badRequest("One or more referenced subjects do not exist");
+      }
+    }
+
+    if (chapterIdSet.size > 0) {
+      const chapterIds = [...chapterIdSet];
+      const foundChapters = await Chapter.countDocuments({ _id: { $in: chapterIds } });
+      if (foundChapters !== chapterIds.length) {
+        throw ApiError.badRequest("One or more referenced chapters do not exist");
+      }
+    }
+  }
+};
+
+export const createBlueprint = async (payload, auditCtx = {}) => {
+  await validateBlueprintReferences({
+    examId: payload.examId,
+    sections: payload.sections,
+  });
 
   const existing = await Blueprint.findOne({
     code: payload.code,
@@ -206,6 +245,11 @@ export const updateBlueprint = async (id, payload, auditCtx = {}) => {
   if (!blueprint) {
     throw ApiError.notFound("Blueprint not found");
   }
+
+  await validateBlueprintReferences({
+    examId: payload.examId,
+    sections: payload.sections,
+  });
 
   const nextSections = payload.sections ?? blueprint.sections;
   const nextTotalMarks = payload.totalMarks ?? blueprint.totalMarks;

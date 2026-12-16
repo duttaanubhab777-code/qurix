@@ -31,6 +31,11 @@ const nullableObjectId = z
   .optional()
   .transform((v) => (v === "" || v === undefined ? null : v));
 
+const optionalNullableObjectId = z
+  .union([objectIdSchema, z.literal(""), z.null()])
+  .transform((v) => (v === "" ? null : v))
+  .optional();
+
 const optionalNullableTrimmed = (max = 80) =>
   z
     .string()
@@ -171,6 +176,7 @@ export const updateBlueprintSchema = z.object({
   params: z.object({ id: objectIdSchema }),
   body: z
     .object({
+      examId: optionalNullableObjectId,
       title: z.string().trim().min(3).max(180).optional(),
       term: optionalNullableTrimmed(40),
       durationSeconds: z.coerce.number().int().min(60).max(21600).optional(),
