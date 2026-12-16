@@ -42,15 +42,51 @@ const NOISE_LINE_PATTERNS = [
   /^\s*space for rough work\s*$/i,
   /^\s*rough work\s*$/i,
   /^\s*(?:www\.|https?:\/\/)\S+\s*$/i,
+  /^\s*master\s+ncert\s+with\s+pw\s+books\s+app(?:\s+(?:jee|neet))?\s*$/i,
+  /^\s*(?:physics\s+wallah|pw\s+books\s+app|scan\s+qr|join\s+telegram)\b.*$/i,
 ];
 
+const INLINE_WATERMARK_PATTERNS = [
+  /\bMaster\s+NCERT\s+with\s+PW\s+Books\s+APP(?:\s+(?:JEE|NEET))?\b/gi,
+  /\bPW\s+Books\s+APP(?:\s+(?:JEE|NEET))?\b/gi,
+  /\bDownload\s+(?:the\s+)?(?:PW|Physics\s+Wallah|Allen|Unacademy)\s+App\b/gi,
+];
+
+const fixPdfLigaturesAndSpacing = (text = "") =>
+  String(text)
+    .replace(/ﬁ/g, "fi")
+    .replace(/ﬂ/g, "fl")
+    .replace(/ﬀ/g, "ff")
+    .replace(/ﬃ/g, "ffi")
+    .replace(/ﬄ/g, "ffl")
+    .replace(/\bfl\s+ux\b/gi, "flux")
+    .replace(/\bfi\s+eld\b/gi, "field")
+    .replace(/\bfl\s+uid\b/gi, "fluid")
+    .replace(/\bfl\s+ow\b/gi, "flow")
+    .replace(/\bdi\s+ff/gi, "diff")
+    .replace(/\bef\s+fi\s+c/gi, "effic")
+    .replace(/\bco\s+ef\s+fi/gi, "coeffi")
+    .replace(/\bP\s+a\b/g, "Pa");
+
 export const cleanRawText = (rawText = "") => {
-  const lines = String(rawText)
+  let normalized = fixPdfLigaturesAndSpacing(rawText)
     .replace(/\r\n?/g, "\n")
     .replace(/\u00ad/g, "") // soft hyphen
     .replace(/[\u200b\u200c\u200d\ufeff]/g, "")
     .replace(/[“”]/g, '"')
-    .replace(/[‘’]/g, "'")
+    .replace(/[‘’]/g, "'");
+
+  for (const re of INLINE_WATERMARK_PATTERNS) {
+    normalized = normalized.replace(re, " ");
+  }
+
+  // Split inline "Q13 In an..." / "Q.14 The..." markers onto their own line so single-line PDF dumps split cleanly
+  normalized = normalized.replace(
+    /([^\n\s])([ \t]+)(Q(?:uestion)?\.?[ \t]*\d{1,3}[ \t]*[\.):\-]?[ \t]+(?=[A-Z0-9(\[\"']|Match|Find|In|The|A|An|If|Two|Which|What|When|Calculate|Determine))/g,
+    "$1\n$3"
+  );
+
+  const lines = normalized
     .split("\n")
     .map((l) => l.replace(/[ \t\u00a0]+/g, " ").trimEnd());
 
@@ -125,9 +161,11 @@ const pickSequentialChain = (markers) => {
     const chain = [first];
     let expected = first.number + 1;
     for (let i = start + 1; i < markers.length; i += 1) {
-      if (markers[i].number === expected) {
+      const num = markers[i].number;
+      const maxJump = markers[i].styleId === "q-prefix" ? 3 : 1;
+      if (num >= expected && num <= expected + maxJump) {
         chain.push(markers[i]);
-        expected += 1;
+        expected = num + 1;
       }
     }
 
@@ -347,6 +385,9 @@ const detectOptionRun = (text) => {
     },
   ];
 
+  const MATRIX_PAIR_FOLLOW_RE =
+    /^[ \t]*(?:[-–—→=:]+[ \t]*\(?(?:I{1,3}|IV|V|VI|P|Q|R|S)\)?|[-–—→=:]+[ \t]*\([1-6]\)|[ \t]+[-–—→=:]+[ \t]+[1-6])(?=\b|[\s,;.)]|$)/i;
+
   for (const style of styles) {
     const found = [];
     let m;
@@ -354,7 +395,13 @@ const detectOptionRun = (text) => {
     while ((m = style.re.exec(text)) !== null) {
       const key = style.map(m[1]);
       const markerStart = m.index + (m[0].length - m[0].trimStart().length);
-      found.push({ key, index: markerStart, end: m.index + m[0].length });
+      const markerEnd = m.index + m[0].length;
+      const after = text.slice(markerEnd, markerEnd + 24);
+      // Skip inner Matrix Match pair markers like "(B) - (I)," or "(C) - (II)"
+      if (style.seq === letterSeq && MATRIX_PAIR_FOLLOW_RE.test(after)) {
+        continue;
+      }
+      found.push({ key, index: markerStart, end: markerEnd });
     }
     if (found.length < 2) continue;
 
@@ -466,13 +513,127 @@ const detectType = ({ stem, options, letters, numeric, marks, hasAnswerRaw }) =>
   return "SHORT_ANSWER";
 };
 
+
+/* ------------------------------------------------------------------ */
+/* 5b. PYQ tag extraction & Physics auto-LaTeX normalization          */
+/* ------------------------------------------------------------------ */
+
+const PYQ_EXAM_MAP = [
+  { re: /\bjee[\s-]*main(?:s)?\b/i, code: "JEE_MAIN" },
+  { re: /\bjee[\s-]*adv(?:anced|\.)?\b/i, code: "JEE_ADVANCED" },
+  { re: /\bwbjee\b/i, code: "WBJEE" },
+  { re: /\bneet(?:\s*\(ug\))?\b/i, code: "NEET" },
+  { re: /\bbitsat\b/i, code: "BITSAT" },
+  { re: /\bgate\b/i, code: "GATE" },
+  { re: /\bcbse\b/i, code: "CBSE" },
+  { re: /\bwbchse\b/i, code: "WBCHSE" },
+  { re: /\bmht[\s-]*cet\b/i, code: "MHT_CET" },
+  { re: /\bcomedk\b/i, code: "COMEDK" },
+  { re: /\bcuet\b/i, code: "CUET" },
+  { re: /\bkvpy\b/i, code: "KVPY" },
+  { re: /\bnda\b/i, code: "NDA" },
+];
+
+const PYQ_EXAM_PREFIX =
+  "(?:JEE[\\s-]*(?:Main(?:s)?|Adv(?:anced|\\.)?)|WBJEE|NEET(?:\\s*\\(UG\\))?|BITSAT|GATE|CBSE|WBCHSE|MHT[\\s-]*CET|COMEDK|CUET|KVPY|NDA)";
+
+const PYQ_BRACKET_RE = new RegExp(
+  `\\[\\s*(${PYQ_EXAM_PREFIX}[^\\]\\n]{0,60}?\\b(19[89]\\d|20\\d\\d)\\b[^\\]\\n]{0,60}?)\\s*\\]`,
+  "i"
+);
+const PYQ_PAREN_RE = new RegExp(
+  `\\(\\s*(${PYQ_EXAM_PREFIX}[^)\\n]{0,60}?\\b(19[89]\\d|20\\d\\d)\\b[^)\\n]{0,60}?)\\s*\\)`,
+  "i"
+);
+
+const extractPyqMetadata = (text = "") => {
+  const m = String(text).match(PYQ_BRACKET_RE) || String(text).match(PYQ_PAREN_RE);
+  if (!m) {
+    return { cleanedText: text, pyq: { isPyq: false } };
+  }
+
+  const reference = collapse(m[1]);
+  const year = Number(m[2]);
+  let examCode = null;
+  for (const entry of PYQ_EXAM_MAP) {
+    if (entry.re.test(reference)) {
+      examCode = entry.code;
+      break;
+    }
+  }
+
+  const afterYearIdx = reference.indexOf(String(year));
+  let shift = null;
+  if (afterYearIdx >= 0) {
+    const tail = reference
+      .slice(afterYearIdx + 4)
+      .replace(/^[,;:\-–—\s]+/, "")
+      .replace(/[()]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (tail) shift = tail.slice(0, 60);
+  }
+
+  const cleanedText = (text.slice(0, m.index) + " " + text.slice(m.index + m[0].length))
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+
+  return {
+    cleanedText,
+    pyq: {
+      isPyq: true,
+      examCode,
+      year: Number.isFinite(year) ? year : null,
+      shift,
+      reference,
+    },
+  };
+};
+
+const formatPhysicsAndMathLatex = (text = "") => {
+  if (!text) return "";
+  let s = String(text);
+
+  // Convert PDF-flattened dimensional formulas like "M L -1 T -2", "M -1 L 3 T -2", "M L 2 T -3 A -1"
+  s = s.replace(
+    /\b(M(?:\s*[-−+]?\s*\d+)?)\s+(L(?:\s*[-−+]?\s*\d+)?)\s+(T(?:\s*[-−+]?\s*\d+)?)(?:\s+([AIK](?:\s*[-−+]?\s*\d+)?))?\b/g,
+    (full, mPart, lPart, tPart, extraPart) => {
+      const parts = [mPart, lPart, tPart, extraPart].filter(Boolean);
+      const hasExponent = parts.some((pt) => /[-−+]?\d+/.test(pt));
+      if (!hasExponent) return full;
+      const fmt = (pt) => {
+        const mm = pt.match(/^([MLTAIK])\s*([-−+]?\s*\d+)?$/);
+        if (!mm) return pt;
+        if (!mm[2]) return mm[1];
+        const exp = mm[2].replace(/\s+/g, "").replace("−", "-");
+        return `${mm[1]}^{${exp}}`;
+      };
+      return `$${parts.map(fmt).join(" ")}$`;
+    }
+  );
+
+  // Convert spaced SI unit negative exponents like "N sm -2", "N s m -2", "m s -2", "kg m -3"
+  s = s.replace(/\bN\s*s\s*m\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
+  s = s.replace(/\bN\s*sm\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
+  s = s.replace(/\bkg\s*m\s*[-−]\s*(\d+)\b/g, "$kg\\,m^{-$1}$");
+  s = s.replace(/\bm\s*s\s*[-−]\s*(\d+)\b/g, "$m\\,s^{-$1}$");
+
+  return s;
+};
+
+const MISSING_PDF_FORMULA_RE =
+  /\(\s*[A-Za-z]\s*[+\-−]\s*\)|\bdimension\s+of\s+(?:is|are|,)\b|\bvalue\s+of\s+(?:is|are|,)\b|\bhas\s+dimension\s+of\s*,/i;
+
 /* ------------------------------------------------------------------ */
 /* 6. Block → candidate                                                */
 /* ------------------------------------------------------------------ */
 
 const buildCandidate = (block, idx) => {
   const warnings = [];
-  const { stemAndOptions, answerRaw, solutionText } = extractAnswerAndSolution(block.body);
+  const { stemAndOptions: rawStemAndOptions, answerRaw, solutionText } = extractAnswerAndSolution(
+    block.body
+  );
+  const { cleanedText: stemAndOptions, pyq } = extractPyqMetadata(rawStemAndOptions);
   const answer = parseAnswerRaw(answerRaw);
 
   const detected = detectOptionRun(stemAndOptions);
@@ -484,6 +645,9 @@ const buildCandidate = (block, idx) => {
     stem = collapse(built.stem.replace(/\n+/g, " "));
     options = built.options;
   }
+
+  stem = formatPhysicsAndMathLatex(stem);
+  options = options.map((o) => ({ ...o, text: formatPhysicsAndMathLatex(o.text) }));
 
   const marks = detectMarks(stemAndOptions);
   const language = detectLanguage(`${stem} ${options.map((o) => o.text).join(" ")}`);
@@ -551,6 +715,7 @@ const buildCandidate = (block, idx) => {
 
   if (stem.length < 12) warnings.push("Question text looks very short — OCR may have missed a part.");
   if (/[�□■]|(?:\b\w\b\s){6,}/.test(stem)) warnings.push("Possible OCR noise detected — double-check the text.");
+  if (MISSING_PDF_FORMULA_RE.test(stem)) warnings.push("Possible missing PDF formula/symbol — check original PDF and edit if needed.");
 
   const needsAttention = [];
   if (stem.length < 12 || /[□■]|(?:\b\w\b\s){6,}/.test(stem)) {
@@ -600,6 +765,7 @@ const buildCandidate = (block, idx) => {
     number: block.number,
     type,
     language,
+    pyq,
     stem,
     options,
     correctOptions,
