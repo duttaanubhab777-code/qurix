@@ -1,9 +1,0 @@
-eda34b4 feat(questions): add flag-only image-vs-text duplicate check via Tesseract OCR
-3ee1c4f fix(client): send valid blueprint code, selectionRules, and marking on create
-f8c8571 fix(client): align admin exam category options and default with server enum
-e56b556 fix(client): add blueprint publish/archive/edit/delete controls and fix test status badge
-966b0c9 fix(tests): apply blueprint examId, marksFilter, pyqMix, mistakeRevisionRatio, fallback, and translation dedup
-42f4ea6 fix(blueprints): validate section integrity on save/publish and version published edits
-f9801ed fix(attempts): enforce section attemptLimit and sectionTimeLimitSec on server and show in runner
-f4c1a3e fix(grading): recalculate points after manual grading, scope teacher queue/access, and block self-grading
-041339f fix(ops): persist OCR jobs and bulk idempotency in MongoDB TTL collections, require attemptId on answer-sheet quota, and tighten avatar upload rate limit
