@@ -96,4 +96,11 @@ describe("Question Parser — PYQ extraction, Matrix Match options, inline Q-spl
     ]);
     expect(parsed[2].pyq).toMatchObject({ isPyq: true, examCode: "JEE_MAIN", year: 2025, shift: "7 Apr Shift 2" });
   });
+
+  it("does not wipe out single-line PDF pages that start with a coaching header like Physics Wallah", () => {
+    const raw = `Physics Wallah JEE Main PYQ 1. Find the dimension of force. (A) M L T -2 (B) M L 2 T -2 (C) M L -1 T -2 (D) M T -2 2. Find the SI unit of pressure. (A) N m -2 (B) N m (C) J s (D) W`;
+    const parsed = parseCandidateQuestionsFromText(raw);
+    expect(parsed.length).toBeGreaterThanOrEqual(1);
+    expect(parsed[0].stem).toContain("dimension of force");
+  });
 });

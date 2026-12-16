@@ -422,7 +422,13 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
   let pagesTruncated = false;
   const warnings = [];
 
-  if (file.mimetype === "application/pdf") {
+  const isPdfFile =
+    file.mimetype === "application/pdf" ||
+    file.mimetype === "application/x-pdf" ||
+    /\.pdf$/i.test(file.originalname || "") ||
+    (Buffer.isBuffer(file.buffer) && file.buffer.subarray(0, 5).toString("ascii") === "%PDF-");
+
+  if (isPdfFile) {
     onProgress?.(15);
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
     const loadingTask = pdfjs.getDocument({ data: new Uint8Array(file.buffer) });

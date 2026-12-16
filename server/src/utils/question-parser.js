@@ -43,12 +43,15 @@ const NOISE_LINE_PATTERNS = [
   /^\s*rough work\s*$/i,
   /^\s*(?:www\.|https?:\/\/)\S+\s*$/i,
   /^\s*master\s+ncert\s+with\s+pw\s+books\s+app(?:\s+(?:jee|neet))?\s*$/i,
-  /^\s*(?:physics\s+wallah|pw\s+books\s+app|scan\s+qr|join\s+telegram)\b.*$/i,
+  /^\s*(?:physics\s+wallah|pw\s+books\s+app|scan\s+qr(?:\s+code)?|join\s+telegram(?:\s+channel)?)\s*$/i,
 ];
 
 const INLINE_WATERMARK_PATTERNS = [
   /\bMaster\s+NCERT\s+with\s+PW\s+Books\s+APP(?:\s+(?:JEE|NEET))?\b/gi,
   /\bPW\s+Books\s+APP(?:\s+(?:JEE|NEET))?\b/gi,
+  /\bPhysics\s+Wallah(?:\s+App)?\b/gi,
+  /\bScan\s+QR(?:\s+Code)?\b/gi,
+  /\bJoin\s+Telegram(?:\s+Channel)?\b/gi,
   /\bDownload\s+(?:the\s+)?(?:PW|Physics\s+Wallah|Allen|Unacademy)\s+App\b/gi,
 ];
 

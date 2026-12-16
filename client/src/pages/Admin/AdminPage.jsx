@@ -1159,7 +1159,7 @@ export default function AdminPage() {
         type: data?.candidateCount ? "success" : "error",
         text: data?.candidateCount
           ? `Found ${data.candidateCount} questions in ${file.name}. Review them below.`
-          : "No questions detected. Try a clearer photo or a text-based PDF.",
+          : data?.warnings?.[0] || "No questions detected. Try a clearer photo or a text-based PDF.",
       });
     } catch (err) {
       setNotice({ type: "error", text: getErrorMessage(err, "OCR extraction failed") });
