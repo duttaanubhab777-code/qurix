@@ -102,6 +102,28 @@ const convertPlainSegment = (plain = "") => {
   if (!plain) return "";
   let s = plain;
 
+  // 0. PDF-flattened physics dimensional formulas (e.g. "M L -1 T -2", "M -1 L 3 T -2") & spaced SI exponents
+  s = s.replace(
+    /\b(M(?:\s*[-−+]?\s*\d+)?)\s+(L(?:\s*[-−+]?\s*\d+)?)\s+(T(?:\s*[-−+]?\s*\d+)?)(?:\s+([AIK](?:\s*[-−+]?\s*\d+)?))?\b/g,
+    (full, mPart, lPart, tPart, extraPart) => {
+      const parts = [mPart, lPart, tPart, extraPart].filter(Boolean);
+      const hasExponent = parts.some((pt) => /[-−+]?\d+/.test(pt));
+      if (!hasExponent) return full;
+      const fmt = (pt) => {
+        const mm = pt.match(/^([MLTAIK])\s*([-−+]?\s*\d+)?$/);
+        if (!mm) return pt;
+        if (!mm[2]) return mm[1];
+        const exp = mm[2].replace(/\s+/g, "").replace("−", "-");
+        return `${mm[1]}^{${exp}}`;
+      };
+      return `$${parts.map(fmt).join(" ")}$`;
+    }
+  );
+  s = s.replace(/\bN\s*s\s*m\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
+  s = s.replace(/\bN\s*sm\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
+  s = s.replace(/\bkg\s*m\s*[-−]\s*(\d+)\b/g, "$kg\\,m^{-$1}$");
+  s = s.replace(/\bm\s*s\s*[-−]\s*(\d+)\b/g, "$m\\,s^{-$1}$");
+
   // 1. Unicode superscripts & subscripts attached to a base token: x², 10⁻³, H₂O
   s = s.replace(
     /([A-Za-z0-9]+|[)\]])([⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ]+)/g,

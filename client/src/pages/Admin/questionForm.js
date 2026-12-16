@@ -352,6 +352,13 @@ export const candidateToFormPatch = (cand) => {
   patch.solutionText = cand.solutionText || "";
   if (cand.language === "BN" || cand.language === "EN") patch.language = cand.language;
   if (cand.marks && cand.marks > 0) patch.positiveMarks = cand.marks;
+  if (cand.pyq?.isPyq) {
+    patch.isPyq = true;
+    if (cand.pyq.examCode) patch.pyqExamCode = cand.pyq.examCode;
+    if (cand.pyq.year) patch.pyqYear = String(cand.pyq.year);
+    if (cand.pyq.shift) patch.pyqShift = cand.pyq.shift;
+    if (cand.pyq.reference) patch.pyqReference = cand.pyq.reference;
+  }
 
   return patch;
 };

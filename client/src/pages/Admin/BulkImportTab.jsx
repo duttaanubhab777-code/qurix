@@ -1,5 +1,6 @@
 import { useState } from "react";
 import MathText from "../../components/common/MathText.jsx";
+import { convertNaturalMathToLatex } from "../../utils/mathAutoConvert.js";
 import Button from "../../components/ui/Button.jsx";
 import PopupSelect from "../../components/ui/PopupSelect.jsx";
 import Spinner from "../../components/ui/Spinner.jsx";
@@ -45,6 +46,19 @@ function InlineCandidateEditor({ cand, onSave, onCancel }) {
   );
   const [unit, setUnit] = useState(cand.unit || "");
   const [solutionText, setSolutionText] = useState(cand.solutionText || "");
+  const [isPyq, setIsPyq] = useState(Boolean(cand.pyq?.isPyq));
+  const [pyqExamCode, setPyqExamCode] = useState(cand.pyq?.examCode || "");
+  const [pyqYear, setPyqYear] = useState(cand.pyq?.year ? String(cand.pyq.year) : "");
+  const [pyqShift, setPyqShift] = useState(cand.pyq?.shift || "");
+  const [pyqReference, setPyqReference] = useState(cand.pyq?.reference || "");
+
+  const handleAutoLatex = () => {
+    setStem((prev) => convertNaturalMathToLatex(prev));
+    setOptions((prev) =>
+      prev.map((o) => ({ ...o, text: convertNaturalMathToLatex(o.text) }))
+    );
+    setSolutionText((prev) => convertNaturalMathToLatex(prev));
+  };
 
   const toggleCorrect = (key) => {
     if (SINGLE_CHOICE_TYPES.has(type)) {
@@ -82,6 +96,17 @@ function InlineCandidateEditor({ cand, onSave, onCancel }) {
       numericValue: Number.isFinite(parsedNum) ? parsedNum : null,
       unit: unit.trim(),
       solutionText: solutionText.trim(),
+      pyq: isPyq
+        ? {
+            isPyq: true,
+            examCode: pyqExamCode.trim().toUpperCase() || null,
+            year: pyqYear.trim() ? Number(pyqYear.trim()) : null,
+            shift: pyqShift.trim() || null,
+            reference:
+              pyqReference.trim() ||
+              [pyqExamCode.trim(), pyqYear.trim(), pyqShift.trim()].filter(Boolean).join(" "),
+          }
+        : { isPyq: false },
       warnings: [],
     });
   };
@@ -125,21 +150,80 @@ function InlineCandidateEditor({ cand, onSave, onCancel }) {
         )}
       </div>
 
-      <Field label="Question Text">
+      <div className="space-y-1.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-bold uppercase tracking-wide text-slate-600">
+            Question Text
+          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleAutoLatex}
+              className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100"
+            >
+              Auto-LaTeX
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsPyq((v) => !v)}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                isPyq
+                  ? "border-purple-300 bg-purple-100 text-purple-800"
+                  : "border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {isPyq ? "PYQ: ON" : "Mark PYQ"}
+            </button>
+          </div>
+        </div>
         <textarea
           rows={3}
           value={stem}
           onChange={(e) => setStem(e.target.value)}
           className={inputCls}
         />
-      </Field>
+      </div>
+
+      {isPyq && (
+        <div className="grid grid-cols-1 gap-2 rounded-xl border border-purple-200 bg-purple-50/50 p-2.5 sm:grid-cols-3">
+          <Field label="PYQ Exam Code">
+            <input
+              type="text"
+              value={pyqExamCode}
+              onChange={(e) => setPyqExamCode(e.target.value.toUpperCase())}
+              placeholder="JEE_MAIN / WBJEE"
+              className={inputCls}
+            />
+          </Field>
+          <Field label="Year">
+            <input
+              type="number"
+              min={1980}
+              max={2099}
+              value={pyqYear}
+              onChange={(e) => setPyqYear(e.target.value)}
+              placeholder="2025"
+              className={inputCls}
+            />
+          </Field>
+          <Field label="Shift / Paper">
+            <input
+              type="text"
+              value={pyqShift}
+              onChange={(e) => setPyqShift(e.target.value)}
+              placeholder="29 Jan Shift 1"
+              className={inputCls}
+            />
+          </Field>
+        </div>
+      )}
 
       {stem.trim() && (
         <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-800">
           <span className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-400">
             Preview
           </span>
-          <MathText text={stem} />
+          <MathText text={convertNaturalMathToLatex(stem)} />
         </div>
       )}
 
@@ -437,6 +521,11 @@ export default function BulkImportTab({
                         <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-600">
                           {cand.language}
                         </span>
+                        {cand.pyq?.isPyq && (
+                          <span className="rounded-full bg-purple-100 px-2.5 py-0.5 text-purple-800">
+                            PYQ • {cand.pyq.reference || [cand.pyq.examCode, cand.pyq.year, cand.pyq.shift].filter(Boolean).join(" ")}
+                          </span>
+                        )}
                         <span className={`rounded-full px-2.5 py-0.5 ${confTone}`}>
                           {Math.round((cand.confidence || 0) * 100)}% sure
                         </span>
@@ -473,7 +562,7 @@ export default function BulkImportTab({
                       ) : (
                         <>
                           <div className="break-words text-sm text-slate-900">
-                            <MathText text={cand.stem} />
+                            <MathText text={convertNaturalMathToLatex(cand.stem)} />
                           </div>
 
                           {cand.options?.length > 0 && (
@@ -491,7 +580,7 @@ export default function BulkImportTab({
                                   >
                                     <span className="font-extrabold">{o.key}.</span>
                                     <span className="min-w-0 break-words">
-                                      <MathText text={o.text} />
+                                      <MathText text={convertNaturalMathToLatex(o.text)} />
                                     </span>
                                   </li>
                                 );
