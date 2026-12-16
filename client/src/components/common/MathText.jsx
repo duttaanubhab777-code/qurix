@@ -175,7 +175,7 @@ const renderTableBlock = (headerLine, bodyLines) => {
     })
     .join("");
 
-  return `<div class="my-2.5 w-full overflow-x-auto rounded-2xl border border-line bg-surface shadow-2xs"><table class="w-full border-collapse text-left"><thead><tr style="background:var(--grad-header)">${thHtml}</tr></thead><tbody>${tbodyHtml}</tbody></table></div>`;
+  return `<div class="my-2.5 w-full overflow-x-auto rounded-2xl border border-line bg-surface shadow-2xs"><table class="qx-math-table w-full border-collapse text-left"><thead><tr style="background:var(--grad-header)">${thHtml}</tr></thead><tbody>${tbodyHtml}</tbody></table></div>`;
 };
 
 const renderSegment = (rawText = "") => {

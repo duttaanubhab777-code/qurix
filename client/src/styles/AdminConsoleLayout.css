@@ -36,9 +36,11 @@
 
 /* Tables stack into cards on small screens: no sideways scrolling */
 @media (max-width: 767px) {
-  .qx-admin table, .qx-admin tbody, .qx-admin td { display: block; width: 100%; }
-  .qx-admin thead { display: none; }
-  .qx-admin tr { display: block; padding: 0.5rem 0; }
-  .qx-admin td { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .qx-admin table:not(.qx-math-table),
+  .qx-admin table:not(.qx-math-table) tbody,
+  .qx-admin table:not(.qx-math-table) td { display: block; width: 100%; }
+  .qx-admin table:not(.qx-math-table) thead { display: none; }
+  .qx-admin table:not(.qx-math-table) tr { display: block; padding: 0.5rem 0; }
+  .qx-admin table:not(.qx-math-table) td { text-align: left; white-space: normal; overflow-wrap: anywhere; }
   .qx-admin pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 }

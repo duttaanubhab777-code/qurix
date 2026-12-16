@@ -189,6 +189,7 @@ describe("Bulk Import PYQ extraction, Auto-LaTeX & inline PYQ editing", () => {
 
     const table = container.querySelector("table");
     expect(table).toBeTruthy();
+    expect(table.classList.contains("qx-math-table")).toBe(true);
     expect(table.textContent).toContain("List - I");
     expect(table.textContent).toContain("Young's Modulus");
     expect(container.querySelector(".katex")).toBeTruthy();
