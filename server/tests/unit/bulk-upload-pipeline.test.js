@@ -130,4 +130,19 @@ describe("Bulk Upload Pipeline — Middleware, PDF extraction & Parser", () => {
     expect(parsed[2].number).toBe(3);
     expect(parsed[2].numericValue).toBe(3);
   });
+
+  it("converts bracketed, variable-exponent, and reordered dimensional formulas to clean LaTeX", () => {
+    const raw = [
+      "Q1. The measured quantity has dimension of [ M a L b T c ] and [ M 0 L 2 T -2 ].",
+      "(A) L -2 M 1 T 0 (B) M L 2 T -3 A -1 (C) M P L Q T R A S (D) [ M 0 L 1 T -2 ]",
+    ].join("\n");
+    const parsed = parseCandidateQuestionsFromText(raw);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].stem).toContain("$[M^{a} L^{b} T^{c}]$");
+    expect(parsed[0].stem).toContain("$[M^{0} L^{2} T^{-2}]$");
+    expect(parsed[0].options[0].text).toContain("$L^{-2} M^{1} T^{0}$");
+    expect(parsed[0].options[1].text).toContain("$M L^{2} T^{-3} A^{-1}$");
+    expect(parsed[0].options[2].text).toContain("$M^{P} L^{Q} T^{R} A^{S}$");
+    expect(parsed[0].options[3].text).toContain("$[M^{0} L^{1} T^{-2}]$");
+  });
 });

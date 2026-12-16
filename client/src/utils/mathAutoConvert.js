@@ -1,3 +1,29 @@
+const DIM_FORMULA_RE =
+  /(\[\s*)?((?:[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?)(?:\s+[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?){1,4})(\s*\])?/g;
+
+const formatDimensionalFormulas = (s) =>
+  s.replace(DIM_FORMULA_RE, (full, openB, body, closeB) => {
+    const tokens = body.trim().match(/[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?/g) || [];
+    if (tokens.length < 2) return full;
+    const hasNumericExp = tokens.some((t) => /[-−+]?\s*\d+/.test(t));
+    const hasBracket = Boolean(openB && closeB);
+    const has3VarExp = tokens.length >= 3 && tokens.every((t) => /^[MLTAIK]\s*[a-zP-S]$/.test(t));
+    if (!hasNumericExp && !(hasBracket && tokens.some((t) => /[a-zP-S]$/.test(t))) && !has3VarExp) {
+      return full;
+    }
+    const formatted = tokens
+      .map((t) => {
+        const mm = t.match(/^([MLTAIK])\s*([-−+]?\s*\d+|[a-zP-S])?$/);
+        if (!mm) return t;
+        if (!mm[2]) return mm[1];
+        const exp = mm[2].replace(/\s+/g, "").replace("−", "-");
+        return `${mm[1]}^{${exp}}`;
+      })
+      .join(" ");
+    const inner = hasBracket ? `[${formatted}]` : formatted;
+    return `$${inner}$`;
+  });
+
 const SUPERSCRIPT_MAP = {
   "⁰": "0",
   "¹": "1",
@@ -66,6 +92,12 @@ const UNICODE_SYMBOLS = [
   ["÷", "\\div"],
   ["→", "\\to"],
   ["⇒", "\\Rightarrow"],
+  ["ϵ", "\\epsilon"],
+  ["ε", "\\varepsilon"],
+  ["ρ", "\\rho"],
+  ["τ", "\\tau"],
+  ["η", "\\eta"],
+  ["ν", "\\nu"],
   ["∫", "\\int"],
   ["°", "^{\\circ}"],
 ];
@@ -102,23 +134,8 @@ const convertPlainSegment = (plain = "") => {
   if (!plain) return "";
   let s = plain;
 
-  // 0. PDF-flattened physics dimensional formulas (e.g. "M L -1 T -2", "M -1 L 3 T -2") & spaced SI exponents
-  s = s.replace(
-    /\b(M(?:\s*[-−+]?\s*\d+)?)\s+(L(?:\s*[-−+]?\s*\d+)?)\s+(T(?:\s*[-−+]?\s*\d+)?)(?:\s+([AIK](?:\s*[-−+]?\s*\d+)?))?\b/g,
-    (full, mPart, lPart, tPart, extraPart) => {
-      const parts = [mPart, lPart, tPart, extraPart].filter(Boolean);
-      const hasExponent = parts.some((pt) => /[-−+]?\d+/.test(pt));
-      if (!hasExponent) return full;
-      const fmt = (pt) => {
-        const mm = pt.match(/^([MLTAIK])\s*([-−+]?\s*\d+)?$/);
-        if (!mm) return pt;
-        if (!mm[2]) return mm[1];
-        const exp = mm[2].replace(/\s+/g, "").replace("−", "-");
-        return `${mm[1]}^{${exp}}`;
-      };
-      return `$${parts.map(fmt).join(" ")}$`;
-    }
-  );
+  // 0. PDF-flattened physics dimensional formulas (any order, optional [...], numeric or var exponents)
+  s = formatDimensionalFormulas(s);
   s = s.replace(/\bN\s*s\s*m\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
   s = s.replace(/\bN\s*sm\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
   s = s.replace(/\bkg\s*m\s*[-−]\s*(\d+)\b/g, "$kg\\,m^{-$1}$");

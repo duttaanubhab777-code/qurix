@@ -375,36 +375,50 @@ const recognizeWithReusableWorker = async (buffer, lang) => {
   return result?.data?.text || "";
 };
 
-const extractPdfPageLines = (items = []) => {
-  const lines = [];
-  let currentLine = "";
-  let lastY = null;
+const extractPdfPageLines = (items = [], pageWidth = 612) => {
+  const positioned = items
+    .map((it) => ({
+      str: it?.str ?? "",
+      x: Array.isArray(it?.transform) ? it.transform[4] : 0,
+      y: Array.isArray(it?.transform) ? it.transform[5] : 0,
+    }))
+    .filter((it) => it.str.length > 0);
 
-  for (const item of items) {
-    const str = item?.str ?? "";
-    const y = Array.isArray(item?.transform) ? Math.round(item.transform[5]) : null;
+  if (positioned.length === 0) return "";
 
-    if (lastY !== null && y !== null && Math.abs(y - lastY) > 6) {
-      if (currentLine.trim()) lines.push(currentLine.trim());
-      currentLine = str;
-    } else {
-      currentLine +=
-        currentLine && str && !currentLine.endsWith(" ") && !str.startsWith(" ")
-          ? ` ${str}`
-          : str;
+  const midX = pageWidth / 2;
+  const leftItems = positioned.filter((it) => it.x < midX - 15);
+  const rightItems = positioned.filter((it) => it.x >= midX - 15);
+  const isTwoColumn = leftItems.length >= 10 && rightItems.length >= 10;
+
+  const buildLines = (colItems) => {
+    const sorted = [...colItems].sort((a, b) => b.y - a.y || a.x - b.x);
+    const lineGroups = [];
+    for (const it of sorted) {
+      const last = lineGroups[lineGroups.length - 1];
+      if (last && Math.abs(last.y - it.y) <= 6) {
+        last.items.push(it);
+      } else {
+        lineGroups.push({ y: it.y, items: [it] });
+      }
     }
+    return lineGroups
+      .map((g) => {
+        g.items.sort((a, b) => a.x - b.x);
+        let line = "";
+        for (const it of g.items) {
+          const s = it.str;
+          line += line && s && !line.endsWith(" ") && !s.startsWith(" ") ? ` ${s}` : s;
+        }
+        return line.replace(/[ \t]+/g, " ").trim();
+      })
+      .filter(Boolean);
+  };
 
-    if (item?.hasEOL) {
-      if (currentLine.trim()) lines.push(currentLine.trim());
-      currentLine = "";
-      lastY = null;
-    } else if (y !== null) {
-      lastY = y;
-    }
+  if (!isTwoColumn) {
+    return buildLines(positioned).join("\n");
   }
-
-  if (currentLine.trim()) lines.push(currentLine.trim());
-  return lines.join("\n");
+  return [...buildLines(leftItems), ...buildLines(rightItems)].join("\n");
 };
 
 const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) => {
@@ -463,8 +477,9 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
 
     for (let p = 1; p <= maxPages; p += 1) {
       const page = await pdfDoc.getPage(p);
+      const vp = typeof page.getViewport === "function" ? page.getViewport({ scale: 1 }) : null;
       const content = await page.getTextContent();
-      pages.push(extractPdfPageLines(content.items));
+      pages.push(extractPdfPageLines(content.items, vp?.width || 612));
       onProgress?.(15 + Math.round((p / maxPages) * 70));
     }
     extractedText = pages.join("\n\n");

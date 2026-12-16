@@ -619,27 +619,35 @@ const extractPyqMetadata = (text = "") => {
   };
 };
 
-const formatPhysicsAndMathLatex = (text = "") => {
-  if (!text) return "";
-  let s = String(text);
+const DIM_FORMULA_RE =
+  /(\[\s*)?((?:[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?)(?:\s+[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?){1,4})(\s*\])?/g;
 
-  // Convert PDF-flattened dimensional formulas like "M L -1 T -2", "M -1 L 3 T -2", "M L 2 T -3 A -1"
-  s = s.replace(
-    /\b(M(?:\s*[-−+]?\s*\d+)?)\s+(L(?:\s*[-−+]?\s*\d+)?)\s+(T(?:\s*[-−+]?\s*\d+)?)(?:\s+([AIK](?:\s*[-−+]?\s*\d+)?))?\b/g,
-    (full, mPart, lPart, tPart, extraPart) => {
-      const parts = [mPart, lPart, tPart, extraPart].filter(Boolean);
-      const hasExponent = parts.some((pt) => /[-−+]?\d+/.test(pt));
-      if (!hasExponent) return full;
-      const fmt = (pt) => {
-        const mm = pt.match(/^([MLTAIK])\s*([-−+]?\s*\d+)?$/);
-        if (!mm) return pt;
+const formatDimensionalFormulas = (s) =>
+  s.replace(DIM_FORMULA_RE, (full, openB, body, closeB) => {
+    const tokens = body.trim().match(/[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?/g) || [];
+    if (tokens.length < 2) return full;
+    const hasNumericExp = tokens.some((t) => /[-−+]?\s*\d+/.test(t));
+    const hasBracket = Boolean(openB && closeB);
+    const has3VarExp = tokens.length >= 3 && tokens.every((t) => /^[MLTAIK]\s*[a-zP-S]$/.test(t));
+    if (!hasNumericExp && !(hasBracket && tokens.some((t) => /[a-zP-S]$/.test(t))) && !has3VarExp) {
+      return full;
+    }
+    const formatted = tokens
+      .map((t) => {
+        const mm = t.match(/^([MLTAIK])\s*([-−+]?\s*\d+|[a-zP-S])?$/);
+        if (!mm) return t;
         if (!mm[2]) return mm[1];
         const exp = mm[2].replace(/\s+/g, "").replace("−", "-");
         return `${mm[1]}^{${exp}}`;
-      };
-      return `$${parts.map(fmt).join(" ")}$`;
-    }
-  );
+      })
+      .join(" ");
+    const inner = hasBracket ? `[${formatted}]` : formatted;
+    return `$${inner}$`;
+  });
+
+const formatPhysicsAndMathLatex = (text = "") => {
+  if (!text) return "";
+  let s = formatDimensionalFormulas(String(text));
 
   // Convert spaced SI unit negative exponents like "N sm -2", "N s m -2", "m s -2", "kg m -3"
   s = s.replace(/\bN\s*s\s*m\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");

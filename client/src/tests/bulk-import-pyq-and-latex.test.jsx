@@ -127,4 +127,11 @@ describe("Bulk Import PYQ extraction, Auto-LaTeX & inline PYQ editing", () => {
     expect(updated.stem).toContain("$M L^{-1} T^{-2}$");
     expect(updated.pyq).toMatchObject({ isPyq: true, examCode: "JEE_MAIN", year: 2025 });
   });
+
+  it("auto-converts bracketed, variable-exponent, and reordered dimensional formulas plus Greek symbols", () => {
+    expect(convertNaturalMathToLatex("[ M 0 L 2 T -2 ]")).toBe("$[M^{0} L^{2} T^{-2}]$");
+    expect(convertNaturalMathToLatex("[ M a L b T c ]")).toBe("$[M^{a} L^{b} T^{c}]$");
+    expect(convertNaturalMathToLatex("L -2 M 1 T 0")).toBe("$L^{-2} M^{1} T^{0}$");
+    expect(convertNaturalMathToLatex("ϵ")).toContain("\\epsilon");
+  });
 });
