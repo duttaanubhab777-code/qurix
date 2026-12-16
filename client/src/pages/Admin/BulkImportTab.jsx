@@ -345,6 +345,25 @@ export default function BulkImportTab({
         </label>
       </SectionCard>
 
+      {ocrResult?.warnings?.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+            <div className="space-y-1">
+              <p className="font-extrabold">Import warning</p>
+              <ul className="list-disc space-y-1 pl-4 text-xs font-medium text-amber-900">
+                {ocrResult.warnings.map((w) => (
+                  <li key={w}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
+
       {candidates.length > 0 && (
         <SectionCard
           step={lockedBar ? 2 : 3}

@@ -38,7 +38,7 @@ const STANDARD_ASSERTION_REASON_OPTIONS = [
 
 const NOISE_LINE_PATTERNS = [
   /^\s*page\s+\d+(\s+of\s+\d+)?\s*$/i,
-  /^\s*-?\s*\d{1,3}\s*-?\s*$/, // শুধু পেজ নম্বর
+  /^\s*[-–—]\s*\d{1,3}\s*[-–—]\s*$/, // স্পষ্ট পেজ মার্কার (যেমন "- 12 -")
   /^\s*space for rough work\s*$/i,
   /^\s*rough work\s*$/i,
   /^\s*(?:www\.|https?:\/\/)\S+\s*$/i,
@@ -85,6 +85,7 @@ const findMarkers = (lines, style) => {
         lineIdx,
         number: Number(toAsciiDigits(m[1])),
         length: m[0].length,
+        styleId: style.id,
       });
     }
   });
@@ -92,26 +93,59 @@ const findMarkers = (lines, style) => {
 };
 
 /**
- * 1,2,3... ক্রমে বাড়ছে এমন সবচেয়ে লম্বা চেইন বেছে নেয়, যাতে অপশনের
- * "1) 2) 3)" বা সংখ্যার লাইন ভুল করে প্রশ্ন না ধরে।
+ * Checks whether a candidate marker chain looks like a tightly-packed numeric
+ * option list (e.g. "1) Mercury\n2) Venus\n3) Earth\n4) Mars") rather than
+ * actual question headers.
  */
-const pickSequentialChain = (markers) => {
-  const chain = [];
-  let expected = null;
-  for (const marker of markers) {
-    if (expected === null) {
-      if (marker.number <= 3) {
-        chain.push(marker);
-        expected = marker.number + 1;
-      }
-      continue;
-    }
-    if (marker.number === expected) {
-      chain.push(marker);
-      expected += 1;
+const looksLikeNumericOptionList = (chain) => {
+  if (chain.length < 2 || chain.length > 6) return false;
+  if (chain.some((m) => m.styleId === "q-prefix")) return false;
+  if (chain[0].number > 4) return false;
+  let singleLineGaps = 0;
+  for (let i = 1; i < chain.length; i += 1) {
+    if (chain[i].lineIdx - chain[i - 1].lineIdx === 1) {
+      singleLineGaps += 1;
     }
   }
-  return chain;
+  return singleLineGaps === chain.length - 1;
+};
+
+/**
+ * যেকোনো নম্বর (যেমন ১ বা ৩১) থেকে ক্রমে বাড়ছে এমন সবচেয়ে ভালো চেইন বেছে নেয়,
+ * যাতে ৩-এর ওপর থেকে শুরু হওয়া পেপার ঠিকভাবে ভাগ হয় কিন্তু অপশনের "1) 2) 3) 4)"
+ * ভুল করে প্রশ্ন হিসেবে ধরা না পড়ে।
+ */
+const pickSequentialChain = (markers) => {
+  let best = [];
+
+  for (let start = 0; start < markers.length; start += 1) {
+    const first = markers[start];
+    if (first.number < 1) continue;
+
+    const chain = [first];
+    let expected = first.number + 1;
+    for (let i = start + 1; i < markers.length; i += 1) {
+      if (markers[i].number === expected) {
+        chain.push(markers[i]);
+        expected += 1;
+      }
+    }
+
+    // ৩-এর ওপর থেকে শুরু হলে (q-prefix ছাড়া) অন্তত ২টি ক্রমিক প্রশ্ন থাকতে হবে
+    if (chain.length === 1 && first.number > 3 && first.styleId !== "q-prefix") {
+      continue;
+    }
+
+    if (looksLikeNumericOptionList(chain)) {
+      continue;
+    }
+
+    if (chain.length > best.length) {
+      best = chain;
+    }
+  }
+
+  return best;
 };
 
 const mergeMarkersByLine = (lines, styles) => {
@@ -166,10 +200,10 @@ export const splitIntoQuestionBlocks = (text) => {
 /* ------------------------------------------------------------------ */
 
 const ANSWER_LINE_RE =
-  /(?:^|\n)[ \t]*(?:correct[ \t]+(?:answer|option|choice)|answer[ \t]*key|answer|ans|উত্তর|সঠিক[ \t]+উত্তর)[ \t]*[:.\-–=]?[ \t]*([^\n]+)/i;
+  /(?:^|\n)[ \t]*(?:correct[ \t]+(?:answer|option|choice)|answer[ \t]*key|answer|ans|উত্তর|সঠিক[ \t]+উত্তর)[ \t]*[:.\-–=][ \t]*([^\n]+)/i;
 
 const SOLUTION_START_RE =
-  /(?:^|\n)[ \t]*(?:solution|sol|explanation|hint|সমাধান|ব্যাখ্যা)[ \t]*[:.\-–]?[ \t]*/i;
+  /(?:^|\n)[ \t]*(?:(?:solution|sol|explanation|hint|সমাধান|ব্যাখ্যা)[ \t]*[:.\-–][ \t]*|(?:solution|explanation|সমাধান|ব্যাখ্যা)[ \t]*(?=\n|$))/i;
 
 const normalizeAnswerToken = (token = "") => {
   const t = toAsciiDigits(String(token).trim());

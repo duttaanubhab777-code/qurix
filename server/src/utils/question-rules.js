@@ -32,15 +32,22 @@ export const SUBJECTIVE_TYPES = new Set([
 ]);
 
 const LEADING_Q_NUM_RE =
-  /^(?:q(?:uestion)?\.?\s*|প্রশ্ন\s*)?\(?[0-9০-৯]{1,3}\)?[\.\):।\-]\s*/i;
+  /^(?:q(?:uestion)?\.?\s*|প্রশ্ন\s*)?\(?[0-9০-৯]{1,3}\)?[\.\):।\-]\s+/i;
 
 /**
- * LaTeX ডেলিমিটার, প্রশ্ন নম্বর, অতিরিক্ত স্পেস ও ইউনিকোড চিহ্ন নরমালাইজ করে
+ * LaTeX ডেলিমিটার, (ঐচ্ছিকভাবে স্টেমের) প্রশ্ন নম্বর, অতিরিক্ত স্পেস ও ইউনিকোড চিহ্ন নরমালাইজ করে
  * যাতে `x^2 + 3x` আর `$x^2 + 3x$` বা `Q1. x^2 + 3x` একই হ্যাশ তৈরি করে।
+ * দশমিক সংখ্যা (যেমন `2.5`) ও গ্রুপিং ব্রেস (`{}`) অক্ষত রাখে।
  */
-export const normalizeMathAndText = (text = "") =>
-  String(text || "")
-    .replace(LEADING_Q_NUM_RE, "")
+export const normalizeMathAndText = (
+  text = "",
+  { stripLeadingQuestionNumber = false } = {}
+) => {
+  let out = String(text || "");
+  if (stripLeadingQuestionNumber) {
+    out = out.replace(LEADING_Q_NUM_RE, "");
+  }
+  return out
     .replace(/\$\$|\$|\\\(|\\\)|\\\[|\\\]/g, "")
     .replace(/\\(?:left|right|displaystyle|textstyle|mathrm|text|mathbf)\b/g, "")
     .replace(/\\[,;:! ]/g, " ")
@@ -52,13 +59,15 @@ export const normalizeMathAndText = (text = "") =>
     .replace(/≠|\\ne\b|\\neq\b/g, "!=")
     .replace(/π|\\pi\b/g, "pi")
     .replace(/θ|\\theta\b/g, "theta")
-    .replace(/\\[\{\}]|[\{\}]/g, "")
     .replace(/\s+/g, " ")
     .trim()
     .toLowerCase();
+};
 
-const normalizeContentForHash = (content = {}) => {
-  const text = normalizeMathAndText(content?.text || "");
+const normalizeContentForHash = (content = {}, { isStem = false } = {}) => {
+  const text = normalizeMathAndText(content?.text || "", {
+    stripLeadingQuestionNumber: isStem,
+  });
   const assets = Array.isArray(content?.assets)
     ? content.assets
         .map((a) => String(a?.sha256 || a?.publicId || a?.secureUrl || a?.url || "").trim())
@@ -67,8 +76,7 @@ const normalizeContentForHash = (content = {}) => {
     : [];
   return {
     text,
-    // টেক্সট থাকলে টেক্সটই মূল ফিঙ্গারপ্রিন্ট; ছবি-ভিত্তিক প্রশ্নে অ্যাসেট ফিঙ্গারপ্রিন্ট ব্যবহার হয়
-    assets: text.length >= 12 ? [] : assets,
+    assets,
   };
 };
 
@@ -86,7 +94,7 @@ export const computeQuestionContentHash = ({
     ? options
         .map((opt) => ({
           key: String(opt?.key || "").trim().toUpperCase(),
-          content: normalizeContentForHash(opt?.content),
+          content: normalizeContentForHash(opt?.content, { isStem: false }),
         }))
         .sort((a, b) => a.key.localeCompare(b.key))
     : [];
@@ -95,7 +103,7 @@ export const computeQuestionContentHash = ({
     domain: String(domain || "ACADEMIC").toUpperCase(),
     type: String(type || "SINGLE_CORRECT").toUpperCase(),
     language: String(language || "EN").toUpperCase(),
-    content: normalizeContentForHash(content),
+    content: normalizeContentForHash(content, { isStem: true }),
     options: canonicalOptions,
   });
 
@@ -118,13 +126,34 @@ export const computeOptionsSignature = (options = []) => {
 /**
  * ফাজি নিয়ার-ডুপ্লিকেট (Jaccard token similarity) গণনা করে।
  */
+export const PHASH_SIMILARITY_THRESHOLD = 10;
+
+/**
+ * Computes Hamming distance between two 64-bit hexadecimal perceptual hashes (Cloudinary phash).
+ * Returns Infinity if either hash is missing or malformed.
+ */
+export const computePhashDistance = (hashA = "", hashB = "") => {
+  const a = String(hashA || "").trim().toLowerCase();
+  const b = String(hashB || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{16}$/.test(a) || !/^[a-f0-9]{16}$/.test(b)) {
+    return Infinity;
+  }
+  let xor = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
+  let dist = 0;
+  while (xor > 0n) {
+    dist += Number(xor & 1n);
+    xor >>= 1n;
+  }
+  return dist;
+};
+
 export const computeTokenSimilarity = (textA = "", textB = "") => {
   const tokenize = (s) =>
     new Set(
-      normalizeMathAndText(s)
+      normalizeMathAndText(s, { stripLeadingQuestionNumber: true })
         .replace(/[^a-z0-9\u0980-\u09ff]+/g, " ")
         .split(" ")
-        .filter((w) => w.length >= 2)
+        .filter((w) => w.length >= 2 || /^[0-9০-৯]$/.test(w))
     );
   const a = tokenize(textA);
   const b = tokenize(textB);

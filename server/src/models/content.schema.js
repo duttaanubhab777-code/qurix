@@ -32,6 +32,18 @@ export const assetSchema = new mongoose.Schema(
             type: String,
             trim: true,
             default: ""
+        },
+        sha256: {
+            type: String,
+            trim: true,
+            lowercase: true,
+            default: null
+        },
+        phash: {
+            type: String,
+            trim: true,
+            lowercase: true,
+            default: null
         }
     },
     { _id: false }

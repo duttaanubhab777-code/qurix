@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import crypto from "crypto";
 import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
 import { env } from "../config/env.js";
@@ -5,6 +6,7 @@ import { TestAttempt } from "../models/attempt.model.js";
 import { Result } from "../models/result.model.js";
 import { Question } from "../models/question.model.js";
 import { Passage } from "../models/passage.model.js";
+import { Test } from "../models/test.model.js";
 import { UploadAsset } from "../models/upload.model.js";
 import { ROLES, normalizeRole } from "../constants/roles.constants.js";
 import { ApiError } from "../utils/ApiError.js";
@@ -38,7 +40,7 @@ export const assertCanDeleteQuestionAsset = async (publicId, actor = null) => {
     );
   }
 
-  const [inQuestion, inPassage] = await Promise.all([
+  const [inQuestion, inPassage, inTestSnapshot] = await Promise.all([
     Question.exists({
       $or: [
         { "content.assets.publicId": id },
@@ -47,11 +49,19 @@ export const assertCanDeleteQuestionAsset = async (publicId, actor = null) => {
       ],
     }),
     Passage.exists({ "content.assets.publicId": id }),
+    Test.exists({
+      $or: [
+        { "questionSnapshots.contentSnapshot.assets.publicId": id },
+        { "questionSnapshots.optionsSnapshot.content.assets.publicId": id },
+        { "questionSnapshots.solutionSnapshot.content.assets.publicId": id },
+        { "passageSnapshots.contentSnapshot.assets.publicId": id },
+      ],
+    }),
   ]);
 
-  if (inQuestion || inPassage) {
+  if (inQuestion || inPassage || inTestSnapshot) {
     throw ApiError.conflict(
-      "Cannot delete asset while it is still referenced by a question or passage"
+      "Cannot delete asset while it is still referenced by a question, passage, or test snapshot"
     );
   }
 
@@ -132,6 +142,8 @@ export const uploadBufferToCloudinary = async ({
     );
   }
 
+  const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
+
   const uploaded = await new Promise((resolve, reject) => {
     const stream = cloudinary.uploader.upload_stream(
       {
@@ -139,6 +151,7 @@ export const uploadBufferToCloudinary = async ({
         resource_type: "image",
         tags,
         transformation,
+        phash: true,
       },
       (err, result) => {
         if (err) return reject(err);
@@ -161,6 +174,8 @@ export const uploadBufferToCloudinary = async ({
       resourceType: "IMAGE",
       format: uploaded.format || "",
       bytes: uploaded.bytes || 0,
+      sha256,
+      phash: uploaded.phash ? String(uploaded.phash).trim().toLowerCase() : null,
     }).catch(() => {});
   }
 
@@ -177,6 +192,8 @@ export const uploadBufferToCloudinary = async ({
     height: uploaded.height,
     bytes: uploaded.bytes,
     format: uploaded.format,
+    sha256,
+    phash: uploaded.phash ? String(uploaded.phash).trim().toLowerCase() : null,
   };
 };
 
@@ -386,8 +403,11 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
     ? String(lang).trim()
     : "eng";
   let extractedText = "";
+  const PDF_MAX_PAGES = 25;
   let scannedPdfDetected = false;
   let totalPages = 1;
+  let pagesProcessed = 1;
+  let pagesTruncated = false;
   const warnings = [];
 
   if (file.mimetype === "application/pdf") {
@@ -396,7 +416,14 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
     const loadingTask = pdfjs.getDocument({ data: new Uint8Array(file.buffer) });
     const pdfDoc = await loadingTask.promise;
     totalPages = pdfDoc.numPages;
-    const maxPages = Math.min(pdfDoc.numPages, 25);
+    const maxPages = Math.min(pdfDoc.numPages, PDF_MAX_PAGES);
+    pagesProcessed = maxPages;
+    if (totalPages > PDF_MAX_PAGES) {
+      pagesTruncated = true;
+      warnings.push(
+        `This PDF has ${totalPages} pages, but only the first ${PDF_MAX_PAGES} pages were processed. Split the remaining ${totalPages - PDF_MAX_PAGES} page(s) into a separate file to import them.`
+      );
+    }
     const pages = [];
 
     for (let p = 1; p <= maxPages; p += 1) {
@@ -430,6 +457,8 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
     mimeType: file.mimetype,
     lang: ocrLang,
     totalPages,
+    pagesProcessed,
+    pagesTruncated,
     scannedPdfDetected,
     warnings,
     rawText: extractedText.trim(),

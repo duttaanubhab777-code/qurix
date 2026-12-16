@@ -1,0 +1,1783 @@
+diff --git a/client/src/pages/Admin/BulkImportTab.jsx b/client/src/pages/Admin/BulkImportTab.jsx
+index 01567a2..dc21346 100644
+--- a/client/src/pages/Admin/BulkImportTab.jsx
++++ b/client/src/pages/Admin/BulkImportTab.jsx
+@@ -345,6 +345,25 @@ export default function BulkImportTab({
+         </label>
+       </SectionCard>
+ 
++      {ocrResult?.warnings?.length > 0 && (
++        <div
++          role="alert"
++          className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
++        >
++          <div className="flex items-start gap-2.5">
++            <AlertTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
++            <div className="space-y-1">
++              <p className="font-extrabold">Import warning</p>
++              <ul className="list-disc space-y-1 pl-4 text-xs font-medium text-amber-900">
++                {ocrResult.warnings.map((w) => (
++                  <li key={w}>{w}</li>
++                ))}
++              </ul>
++            </div>
++          </div>
++        </div>
++      )}
++
+       {candidates.length > 0 && (
+         <SectionCard
+           step={lockedBar ? 2 : 3}
+diff --git a/server/scripts/recompute-content-hash.js b/server/scripts/recompute-content-hash.js
+new file mode 100644
+index 0000000..e8d1841
+--- /dev/null
++++ b/server/scripts/recompute-content-hash.js
+@@ -0,0 +1,95 @@
++#!/usr/bin/env node
++/**
++ * Recomputes contentHash for all Question documents using the updated
++ * computeQuestionContentHash() algorithm.
++ *
++ * Defaults to --dry-run (reads only, never writes). Pass --apply to persist.
++ *
++ * Usage:
++ *   node server/scripts/recompute-content-hash.js           # dry-run (default)
++ *   node server/scripts/recompute-content-hash.js --dry-run # dry-run
++ *   node server/scripts/recompute-content-hash.js --apply   # apply updates
++ */
++import "dotenv/config";
++import mongoose from "mongoose";
++import { Question } from "../src/models/question.model.js";
++import { computeQuestionContentHash } from "../src/utils/question-rules.js";
++
++const args = new Set(process.argv.slice(2));
++const applyChanges = args.has("--apply") && !args.has("--dry-run");
++
++const main = async () => {
++  const mongoUri = process.env.MONGODB_URI;
++  if (!mongoUri) {
++    console.error("MONGODB_URI is required in environment.");
++    process.exit(1);
++  }
++
++  await mongoose.connect(mongoUri);
++  console.log(
++    `Connected to MongoDB. Mode: ${applyChanges ? "APPLY (writing updates)" : "DRY-RUN (no writes)"}`
++  );
++
++  const cursor = Question.find({})
++    .select("_id domain type language content options contentHash")
++    .lean()
++    .cursor();
++
++  let scanned = 0;
++  let changed = 0;
++  let updated = 0;
++  const seenKeyToId = new Map();
++  const collisions = [];
++
++  for await (const q of cursor) {
++    scanned += 1;
++    const nextHash = computeQuestionContentHash({
++      domain: q.domain,
++      type: q.type,
++      language: q.language,
++      content: q.content,
++      options: q.options,
++    });
++
++    const uniqueKey = `${q.domain}|${q.language}|${nextHash}`;
++    if (seenKeyToId.has(uniqueKey)) {
++      collisions.push({
++        existingId: seenKeyToId.get(uniqueKey),
++        duplicateId: q._id.toString(),
++        contentHash: nextHash,
++      });
++    } else {
++      seenKeyToId.set(uniqueKey, q._id.toString());
++    }
++
++    if (q.contentHash !== nextHash) {
++      changed += 1;
++      if (applyChanges) {
++        await Question.updateOne({ _id: q._id }, { $set: { contentHash: nextHash } });
++        updated += 1;
++      }
++    }
++  }
++
++  console.log(
++    JSON.stringify(
++      {
++        mode: applyChanges ? "apply" : "dry-run",
++        scanned,
++        changed,
++        updated,
++        collisionsCount: collisions.length,
++        collisions: collisions.slice(0, 20),
++      },
++      null,
++      2
++    )
++  );
++
++  await mongoose.disconnect();
++};
++
++main().catch((err) => {
++  console.error("Failed to recompute contentHash:", err);
++  process.exit(1);
++});
+diff --git a/server/src/controllers/test.controller.js b/server/src/controllers/test.controller.js
+index 48c24fc..fd876bd 100644
+--- a/server/src/controllers/test.controller.js
++++ b/server/src/controllers/test.controller.js
+@@ -14,7 +14,8 @@ export const generateAutoTest = async (req, res) => {
+ export const createManualTest = async (req, res) => {
+   const test = await testService.createManualTest(
+     req.validated.body,
+-    extractAuditContext(req)
++    extractAuditContext(req),
++    req.user
+   );
+   return ApiResponse.send(res, 201, "Manual test created successfully", { test });
+ };
+diff --git a/server/src/models/content.schema.js b/server/src/models/content.schema.js
+index 1a40889..311ffc8 100644
+--- a/server/src/models/content.schema.js
++++ b/server/src/models/content.schema.js
+@@ -32,6 +32,18 @@ export const assetSchema = new mongoose.Schema(
+             type: String,
+             trim: true,
+             default: ""
++        },
++        sha256: {
++            type: String,
++            trim: true,
++            lowercase: true,
++            default: null
++        },
++        phash: {
++            type: String,
++            trim: true,
++            lowercase: true,
++            default: null
+         }
+     },
+     { _id: false }
+diff --git a/server/src/models/upload.model.js b/server/src/models/upload.model.js
+index 5ef155c..c9c0c28 100644
+--- a/server/src/models/upload.model.js
++++ b/server/src/models/upload.model.js
+@@ -86,6 +86,8 @@ const uploadAssetSchema = new mongoose.Schema(
+     },
+     format: { type: String, default: "" },
+     bytes: { type: Number, default: 0 },
++    sha256: { type: String, trim: true, lowercase: true, default: null, index: true },
++    phash: { type: String, trim: true, lowercase: true, default: null, index: true },
+     order: { type: Number, default: 0 },
+     processingStatus: {
+       type: String,
+diff --git a/server/src/services/cloudinary.service.js b/server/src/services/cloudinary.service.js
+index 4a7abf5..3f3f484 100644
+--- a/server/src/services/cloudinary.service.js
++++ b/server/src/services/cloudinary.service.js
+@@ -2,6 +2,7 @@ import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
+ import { logger } from "../config/logger.js";
+ import { Question } from "../models/question.model.js";
+ import { Passage } from "../models/passage.model.js";
++import { Test } from "../models/test.model.js";
+ 
+ const collectContentPublicIds = (content, targetSet) => {
+   if (!content || !Array.isArray(content.assets)) return;
+@@ -61,11 +62,25 @@ export const filterUnreferencedPublicIds = async (
+     pFilter._id = { $ne: excludePassageId };
+   }
+ 
+-  const [referencingQuestions, referencingPassages] = await Promise.all([
++  const tFilter = {
++    $or: [
++      { "questionSnapshots.contentSnapshot.assets.publicId": { $in: uniqueIds } },
++      { "questionSnapshots.optionsSnapshot.content.assets.publicId": { $in: uniqueIds } },
++      { "questionSnapshots.solutionSnapshot.content.assets.publicId": { $in: uniqueIds } },
++      { "passageSnapshots.contentSnapshot.assets.publicId": { $in: uniqueIds } },
++    ],
++  };
++
++  const [referencingQuestions, referencingPassages, referencingTests] = await Promise.all([
+     Question.find(qFilter)
+       .select("content.assets.publicId options.content.assets.publicId +solution")
+       .lean(),
+     Passage.find(pFilter).select("content.assets.publicId").lean(),
++    Test.find(tFilter)
++      .select(
++        "questionSnapshots.contentSnapshot.assets.publicId questionSnapshots.optionsSnapshot.content.assets.publicId +questionSnapshots.solutionSnapshot passageSnapshots.contentSnapshot.assets.publicId"
++      )
++      .lean(),
+   ]);
+ 
+   const stillReferenced = new Set();
+@@ -79,6 +94,26 @@ export const filterUnreferencedPublicIds = async (
+       stillReferenced.add(id);
+     }
+   }
++  for (const t of referencingTests) {
++    if (Array.isArray(t.questionSnapshots)) {
++      for (const qs of t.questionSnapshots) {
++        collectContentPublicIds(qs?.contentSnapshot, stillReferenced);
++        if (Array.isArray(qs?.optionsSnapshot)) {
++          for (const opt of qs.optionsSnapshot) {
++            collectContentPublicIds(opt?.content, stillReferenced);
++          }
++        }
++        if (qs?.solutionSnapshot?.content) {
++          collectContentPublicIds(qs.solutionSnapshot.content, stillReferenced);
++        }
++      }
++    }
++    if (Array.isArray(t.passageSnapshots)) {
++      for (const ps of t.passageSnapshots) {
++        collectContentPublicIds(ps?.contentSnapshot, stillReferenced);
++      }
++    }
++  }
+ 
+   return uniqueIds.filter((id) => !stillReferenced.has(id));
+ };
+diff --git a/server/src/services/question.service.js b/server/src/services/question.service.js
+index 097e4b5..51e20af 100644
+--- a/server/src/services/question.service.js
++++ b/server/src/services/question.service.js
+@@ -22,6 +22,8 @@ import { recordAuditLog } from "../utils/audit.js";
+ import {
+   computeQuestionContentHash,
+   computeOptionsSignature,
++  computePhashDistance,
++  PHASH_SIMILARITY_THRESHOLD,
+   computeTokenSimilarity,
+   normalizeMathAndText,
+   normalizeNumericConfig,
+@@ -34,6 +36,7 @@ import {
+   filterUnreferencedPublicIds,
+ } from "./cloudinary.service.js";
+ import { syncPassageQuestionCount } from "./passage.service.js";
++import { createQuestionBodySchema } from "../validators/question.validator.js";
+ 
+ const isAdminRole = (role) => role === ROLES.ADMIN || role === ROLES.SUPER_ADMIN;
+ 
+@@ -117,6 +120,34 @@ const validatePassageReference = async (passageId) => {
+   }
+ };
+ 
++const extractAssetPhashes = (doc = {}) => {
++  const phashes = [];
++  const pushFrom = (c) => {
++    if (!c || !Array.isArray(c.assets)) return;
++    for (const a of c.assets) {
++      if (a?.phash && typeof a.phash === "string") {
++        phashes.push(a.phash.trim().toLowerCase());
++      }
++    }
++  };
++  pushFrom(doc.content);
++  if (Array.isArray(doc.options)) {
++    for (const o of doc.options) pushFrom(o?.content);
++  }
++  return [...new Set(phashes)];
++};
++
++const findMinPhashDistance = (phashesA = [], phashesB = []) => {
++  let minDist = Infinity;
++  for (const a of phashesA) {
++    for (const b of phashesB) {
++      const d = computePhashDistance(a, b);
++      if (d < minDist) minDist = d;
++    }
++  }
++  return minDist;
++};
++
+ export const checkDuplicateQuestion = async (payload) => {
+   const contentHash = computeQuestionContentHash(payload);
+   const existing = await Question.findOne({
+@@ -127,8 +158,42 @@ export const checkDuplicateQuestion = async (payload) => {
+     .select("_id domain type language status content.text createdAt")
+     .lean();
+ 
++  const possibleImageDuplicates = [];
++  if (!existing) {
++    const incomingPhashes = extractAssetPhashes(payload);
++    if (incomingPhashes.length > 0) {
++      const candidates = await Question.find({
++        domain: payload.domain,
++        $or: [
++          { "content.assets.phash": { $nin: [null, ""] } },
++          { "options.content.assets.phash": { $nin: [null, ""] } },
++        ],
++      })
++        .sort({ createdAt: -1 })
++        .limit(300)
++        .select("_id domain type language status content.text content.assets.phash options.content.assets.phash createdAt")
++        .lean();
++
++      for (const cand of candidates) {
++        const candPhashes = extractAssetPhashes(cand);
++        const dist = findMinPhashDistance(incomingPhashes, candPhashes);
++        if (dist <= PHASH_SIMILARITY_THRESHOLD) {
++          possibleImageDuplicates.push({
++            questionId: cand._id.toString(),
++            phashDistance: dist,
++            similarity: Math.round(((64 - dist) / 64) * 100),
++            preview: String(cand.content?.text || "").slice(0, 110) || "(Image-based question)",
++            reason: "Possible duplicate image (similar perceptual hash; review manually)",
++          });
++        }
++      }
++    }
++  }
++
+   return {
+     isDuplicate: Boolean(existing),
++    possibleDuplicate: possibleImageDuplicates.length > 0,
++    possibleImageDuplicates,
+     contentHash,
+     existingQuestion: existing || null,
+   };
+@@ -168,6 +233,7 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items
+       text: item.content?.text || "",
+       normText: normalizeMathAndText(item.content?.text || ""),
+       hasImage: Boolean(item.content?.assets?.length > 0 || item.hasDiagram),
++      phashes: extractAssetPhashes(item),
+     };
+   });
+ 
+@@ -188,12 +254,13 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items
+     .setOptions({ strictQuery: false })
+     .sort({ createdAt: -1 })
+     .limit(400)
+-    .select("_id content.text options source status")
++    .select("_id content.text content.assets.phash options source status")
+     .lean();
+ 
+   const dbPoolPrepared = dbPool.map((doc) => ({
+     id: doc._id.toString(),
+     text: doc.content?.text || "",
++    phashes: extractAssetPhashes(doc),
+     optionSig: computeOptionsSignature(doc.options || []),
+     pyqKey:
+       doc.source?.isPyq && doc.source?.year
+@@ -249,6 +316,21 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items
+             };
+           }
+         }
++        if (item.phashes.length > 0 && dbDoc.phashes.length > 0) {
++          const dist = findMinPhashDistance(item.phashes, dbDoc.phashes);
++          if (dist <= PHASH_SIMILARITY_THRESHOLD) {
++            const simPct = Math.round(((64 - dist) / 64) * 100);
++            if (!bestMatch || simPct > bestMatch.similarity) {
++              bestMatch = {
++                status: "POSSIBLE_IMAGE_DUPLICATE",
++                similarity: simPct,
++                id: dbDoc.id,
++                preview: dbDoc.text.slice(0, 110) || "(Image-based question)",
++                reason: `Possible duplicate image (${simPct}% perceptual similarity; review manually)`,
++              };
++            }
++          }
++        }
+       }
+ 
+       if (bestMatch) {
+@@ -289,7 +371,12 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items
+   }
+ 
+   const exact = results.filter((r) => r.status === "EXACT_DB" || r.status === "EXACT_BATCH" || r.status === "PYQ_MATCH").length;
+-  const near = results.filter((r) => r.status === "NEAR_DB" || r.status === "NEAR_BATCH").length;
++  const near = results.filter(
++    (r) =>
++      r.status === "NEAR_DB" ||
++      r.status === "NEAR_BATCH" ||
++      r.status === "POSSIBLE_IMAGE_DUPLICATE"
++  ).length;
+ 
+   return {
+     results,
+@@ -568,11 +655,34 @@ export const createQuestion = async (payload, auditCtx = {}, actorRole = ROLES.R
+     }
+   }
+ 
+-  // শুধু ADMIN / SUPER_ADMIN সরাসরি APPROVED স্ট্যাটাসে প্রশ্ন বানাতে পারবে
++  // Unified role-aware status rules on create:
++  // - Non-admin (TEACHER): only DRAFT or PENDING_REVIEW (APPROVED downgrades to PENDING_REVIEW; ARCHIVED/REJECTED forbidden)
++  // - ADMIN: APPROVED requires settings.allowSelfApprove (otherwise PENDING_REVIEW)
++  // - SUPER_ADMIN: allowed to set any valid status
++  const normActorRole = normalizeRole(actorRole || auditCtx.actorRole);
+   let resolvedStatus = QUESTION_STATUSES.DRAFT;
+   if (payload.status) {
+-    if (payload.status === QUESTION_STATUSES.APPROVED && !isAdminRole(actorRole)) {
+-      resolvedStatus = QUESTION_STATUSES.PENDING_REVIEW;
++    if (!isAdminRole(normActorRole)) {
++      if (
++        payload.status === QUESTION_STATUSES.ARCHIVED ||
++        payload.status === QUESTION_STATUSES.REJECTED
++      ) {
++        throw ApiError.forbidden(
++          `Role "${normActorRole}" cannot create a question with status "${payload.status}"`
++        );
++      }
++      resolvedStatus =
++        payload.status === QUESTION_STATUSES.APPROVED
++          ? QUESTION_STATUSES.PENDING_REVIEW
++          : payload.status;
++    } else if (
++      payload.status === QUESTION_STATUSES.APPROVED &&
++      normActorRole === ROLES.ADMIN
++    ) {
++      const settings = await getAppSettings();
++      resolvedStatus = settings.allowSelfApprove
++        ? QUESTION_STATUSES.APPROVED
++        : QUESTION_STATUSES.PENDING_REVIEW;
+     } else {
+       resolvedStatus = payload.status;
+     }
+@@ -801,9 +911,17 @@ export const updateQuestion = async (id, payload, auditCtx = {}, actor = null) =
+     if (payload.metadata) question.metadata = payload.metadata;
+   }
+ 
+-  // B2: Role-aware status updates on edit
++  // B2: Unified role-aware status updates on edit
+   if (payload.status) {
+-    if (actorRole === ROLES.TEACHER) {
++    if (!isAdminRole(actorRole)) {
++      if (
++        payload.status === QUESTION_STATUSES.ARCHIVED ||
++        payload.status === QUESTION_STATUSES.REJECTED
++      ) {
++        throw ApiError.forbidden(
++          `Teachers cannot set question status to "${payload.status}" via PATCH`
++        );
++      }
+       question.status =
+         payload.status === QUESTION_STATUSES.APPROVED
+           ? QUESTION_STATUSES.PENDING_REVIEW
+@@ -828,13 +946,29 @@ export const updateQuestion = async (id, payload, auditCtx = {}, actor = null) =
+     }
+   }
+ 
+-  // Approved question edits: bump version; if edited by a teacher, return to PENDING_REVIEW (A4/B2)
+-  if (
+-    question.status === QUESTION_STATUSES.APPROVED &&
+-    (payload.content || payload.options || payload.answer || payload.solution)
+-  ) {
++  // Approved question edits: bump version; if a teacher modifies any substantive field
++  // (content, options, answer, solution, marks, type, difficulty, subject/chapter, academic,
++  // nature, numericConfig, language, passage, or categorySlug), force re-review.
++  const hasSubstantiveEdit = Boolean(
++    payload.content !== undefined ||
++      payload.options !== undefined ||
++      payload.answer !== undefined ||
++      payload.solution !== undefined ||
++      payload.marks !== undefined ||
++      payload.type !== undefined ||
++      payload.difficulty !== undefined ||
++      payload.subjectId !== undefined ||
++      payload.chapterId !== undefined ||
++      payload.academic !== undefined ||
++      payload.nature !== undefined ||
++      payload.numericConfig !== undefined ||
++      payload.language !== undefined ||
++      payload.passageId !== undefined ||
++      payload.categorySlug !== undefined
++  );
++  if (question.status === QUESTION_STATUSES.APPROVED && hasSubstantiveEdit) {
+     question.version = (question.version || 1) + 1;
+-    if (actorRole === ROLES.TEACHER) {
++    if (!isAdminRole(actorRole)) {
+       question.status = QUESTION_STATUSES.PENDING_REVIEW;
+     }
+   }
+@@ -1164,8 +1298,23 @@ export const bulkCreateQuestions = async (
+ 
+   for (let i = 0; i < capped.length; i += 1) {
+     const rawItem = capped[i];
++    const parsed = createQuestionBodySchema.safeParse(rawItem);
++    if (!parsed.success) {
++      const fieldErrors = parsed.error.issues.map((issue) => ({
++        path: issue.path.join("."),
++        message: issue.message,
++      }));
++      errors += 1;
++      results.push({
++        index: i,
++        status: "ERROR",
++        error: fieldErrors.map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join("; "),
++        fieldErrors,
++      });
++      continue;
++    }
+     try {
+-      const sanitizedItem = { ...rawItem };
++      const sanitizedItem = { ...parsed.data };
+       if (!isAdminRole(normRole)) {
+         sanitizedItem.status =
+           sanitizedItem.status === QUESTION_STATUSES.PENDING_REVIEW
+diff --git a/server/src/services/test.service.js b/server/src/services/test.service.js
+index 21541c7..70fca14 100644
+--- a/server/src/services/test.service.js
++++ b/server/src/services/test.service.js
+@@ -426,7 +426,9 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
+ /**
+  * অ্যাডমিন হাতে প্রশ্ন বেছে Curated Manual Test বানাবে
+  */
+-export const createManualTest = async (payload, auditCtx = {}) => {
++export const createManualTest = async (payload, auditCtx = {}, user = null) => {
++  const actorRole = user?.role || auditCtx?.actorRole;
++  const allowPublic = isAdminRole(actorRole);
+   const allIds = [
+     ...new Set(payload.sections.flatMap((s) => s.questionIds.map(String))),
+   ];
+@@ -499,7 +501,7 @@ export const createManualTest = async (payload, auditCtx = {}) => {
+     questionSnapshots,
+     durationSeconds: payload.durationSeconds,
+     totalMarks: Math.max(1, totalMarks),
+-    isPublic: payload.isPublic ?? true,
++    isPublic: allowPublic ? (payload.isPublic ?? true) : false,
+     status: BLUEPRINT_STATUSES.PUBLISHED,
+     createdBy: auditCtx.actorId,
+   });
+diff --git a/server/src/services/upload.service.js b/server/src/services/upload.service.js
+index 70edbd0..1c5015e 100644
+--- a/server/src/services/upload.service.js
++++ b/server/src/services/upload.service.js
+@@ -1,3 +1,4 @@
++import crypto from "node:crypto";
+ import crypto from "crypto";
+ import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
+ import { env } from "../config/env.js";
+@@ -5,6 +6,7 @@ import { TestAttempt } from "../models/attempt.model.js";
+ import { Result } from "../models/result.model.js";
+ import { Question } from "../models/question.model.js";
+ import { Passage } from "../models/passage.model.js";
++import { Test } from "../models/test.model.js";
+ import { UploadAsset } from "../models/upload.model.js";
+ import { ROLES, normalizeRole } from "../constants/roles.constants.js";
+ import { ApiError } from "../utils/ApiError.js";
+@@ -38,7 +40,7 @@ export const assertCanDeleteQuestionAsset = async (publicId, actor = null) => {
+     );
+   }
+ 
+-  const [inQuestion, inPassage] = await Promise.all([
++  const [inQuestion, inPassage, inTestSnapshot] = await Promise.all([
+     Question.exists({
+       $or: [
+         { "content.assets.publicId": id },
+@@ -47,11 +49,19 @@ export const assertCanDeleteQuestionAsset = async (publicId, actor = null) => {
+       ],
+     }),
+     Passage.exists({ "content.assets.publicId": id }),
++    Test.exists({
++      $or: [
++        { "questionSnapshots.contentSnapshot.assets.publicId": id },
++        { "questionSnapshots.optionsSnapshot.content.assets.publicId": id },
++        { "questionSnapshots.solutionSnapshot.content.assets.publicId": id },
++        { "passageSnapshots.contentSnapshot.assets.publicId": id },
++      ],
++    }),
+   ]);
+ 
+-  if (inQuestion || inPassage) {
++  if (inQuestion || inPassage || inTestSnapshot) {
+     throw ApiError.conflict(
+-      "Cannot delete asset while it is still referenced by a question or passage"
++      "Cannot delete asset while it is still referenced by a question, passage, or test snapshot"
+     );
+   }
+ 
+@@ -132,6 +142,8 @@ export const uploadBufferToCloudinary = async ({
+     );
+   }
+ 
++  const sha256 = crypto.createHash("sha256").update(buffer).digest("hex");
++
+   const uploaded = await new Promise((resolve, reject) => {
+     const stream = cloudinary.uploader.upload_stream(
+       {
+@@ -139,6 +151,7 @@ export const uploadBufferToCloudinary = async ({
+         resource_type: "image",
+         tags,
+         transformation,
++        phash: true,
+       },
+       (err, result) => {
+         if (err) return reject(err);
+@@ -161,6 +174,8 @@ export const uploadBufferToCloudinary = async ({
+       resourceType: "IMAGE",
+       format: uploaded.format || "",
+       bytes: uploaded.bytes || 0,
++      sha256,
++      phash: uploaded.phash ? String(uploaded.phash).trim().toLowerCase() : null,
+     }).catch(() => {});
+   }
+ 
+@@ -177,6 +192,8 @@ export const uploadBufferToCloudinary = async ({
+     height: uploaded.height,
+     bytes: uploaded.bytes,
+     format: uploaded.format,
++    sha256,
++    phash: uploaded.phash ? String(uploaded.phash).trim().toLowerCase() : null,
+   };
+ };
+ 
+@@ -386,8 +403,11 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
+     ? String(lang).trim()
+     : "eng";
+   let extractedText = "";
++  const PDF_MAX_PAGES = 25;
+   let scannedPdfDetected = false;
+   let totalPages = 1;
++  let pagesProcessed = 1;
++  let pagesTruncated = false;
+   const warnings = [];
+ 
+   if (file.mimetype === "application/pdf") {
+@@ -396,7 +416,14 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
+     const loadingTask = pdfjs.getDocument({ data: new Uint8Array(file.buffer) });
+     const pdfDoc = await loadingTask.promise;
+     totalPages = pdfDoc.numPages;
+-    const maxPages = Math.min(pdfDoc.numPages, 25);
++    const maxPages = Math.min(pdfDoc.numPages, PDF_MAX_PAGES);
++    pagesProcessed = maxPages;
++    if (totalPages > PDF_MAX_PAGES) {
++      pagesTruncated = true;
++      warnings.push(
++        `This PDF has ${totalPages} pages, but only the first ${PDF_MAX_PAGES} pages were processed. Split the remaining ${totalPages - PDF_MAX_PAGES} page(s) into a separate file to import them.`
++      );
++    }
+     const pages = [];
+ 
+     for (let p = 1; p <= maxPages; p += 1) {
+@@ -430,6 +457,8 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
+     mimeType: file.mimetype,
+     lang: ocrLang,
+     totalPages,
++    pagesProcessed,
++    pagesTruncated,
+     scannedPdfDetected,
+     warnings,
+     rawText: extractedText.trim(),
+diff --git a/server/src/utils/question-parser.js b/server/src/utils/question-parser.js
+index 141e459..cbca131 100644
+--- a/server/src/utils/question-parser.js
++++ b/server/src/utils/question-parser.js
+@@ -38,7 +38,7 @@ const STANDARD_ASSERTION_REASON_OPTIONS = [
+ 
+ const NOISE_LINE_PATTERNS = [
+   /^\s*page\s+\d+(\s+of\s+\d+)?\s*$/i,
+-  /^\s*-?\s*\d{1,3}\s*-?\s*$/, // শুধু পেজ নম্বর
++  /^\s*[-–—]\s*\d{1,3}\s*[-–—]\s*$/, // স্পষ্ট পেজ মার্কার (যেমন "- 12 -")
+   /^\s*space for rough work\s*$/i,
+   /^\s*rough work\s*$/i,
+   /^\s*(?:www\.|https?:\/\/)\S+\s*$/i,
+@@ -85,6 +85,7 @@ const findMarkers = (lines, style) => {
+         lineIdx,
+         number: Number(toAsciiDigits(m[1])),
+         length: m[0].length,
++        styleId: style.id,
+       });
+     }
+   });
+@@ -92,26 +93,59 @@ const findMarkers = (lines, style) => {
+ };
+ 
+ /**
+- * 1,2,3... ক্রমে বাড়ছে এমন সবচেয়ে লম্বা চেইন বেছে নেয়, যাতে অপশনের
+- * "1) 2) 3)" বা সংখ্যার লাইন ভুল করে প্রশ্ন না ধরে।
++ * Checks whether a candidate marker chain looks like a tightly-packed numeric
++ * option list (e.g. "1) Mercury\n2) Venus\n3) Earth\n4) Mars") rather than
++ * actual question headers.
++ */
++const looksLikeNumericOptionList = (chain) => {
++  if (chain.length < 2 || chain.length > 6) return false;
++  if (chain.some((m) => m.styleId === "q-prefix")) return false;
++  if (chain[0].number > 4) return false;
++  let singleLineGaps = 0;
++  for (let i = 1; i < chain.length; i += 1) {
++    if (chain[i].lineIdx - chain[i - 1].lineIdx === 1) {
++      singleLineGaps += 1;
++    }
++  }
++  return singleLineGaps === chain.length - 1;
++};
++
++/**
++ * যেকোনো নম্বর (যেমন ১ বা ৩১) থেকে ক্রমে বাড়ছে এমন সবচেয়ে ভালো চেইন বেছে নেয়,
++ * যাতে ৩-এর ওপর থেকে শুরু হওয়া পেপার ঠিকভাবে ভাগ হয় কিন্তু অপশনের "1) 2) 3) 4)"
++ * ভুল করে প্রশ্ন হিসেবে ধরা না পড়ে।
+  */
+ const pickSequentialChain = (markers) => {
+-  const chain = [];
+-  let expected = null;
+-  for (const marker of markers) {
+-    if (expected === null) {
+-      if (marker.number <= 3) {
+-        chain.push(marker);
+-        expected = marker.number + 1;
++  let best = [];
++
++  for (let start = 0; start < markers.length; start += 1) {
++    const first = markers[start];
++    if (first.number < 1) continue;
++
++    const chain = [first];
++    let expected = first.number + 1;
++    for (let i = start + 1; i < markers.length; i += 1) {
++      if (markers[i].number === expected) {
++        chain.push(markers[i]);
++        expected += 1;
+       }
++    }
++
++    // ৩-এর ওপর থেকে শুরু হলে (q-prefix ছাড়া) অন্তত ২টি ক্রমিক প্রশ্ন থাকতে হবে
++    if (chain.length === 1 && first.number > 3 && first.styleId !== "q-prefix") {
++      continue;
++    }
++
++    if (looksLikeNumericOptionList(chain)) {
+       continue;
+     }
+-    if (marker.number === expected) {
+-      chain.push(marker);
+-      expected += 1;
++
++    if (chain.length > best.length) {
++      best = chain;
+     }
+   }
+-  return chain;
++
++  return best;
+ };
+ 
+ const mergeMarkersByLine = (lines, styles) => {
+@@ -166,10 +200,10 @@ export const splitIntoQuestionBlocks = (text) => {
+ /* ------------------------------------------------------------------ */
+ 
+ const ANSWER_LINE_RE =
+-  /(?:^|\n)[ \t]*(?:correct[ \t]+(?:answer|option|choice)|answer[ \t]*key|answer|ans|উত্তর|সঠিক[ \t]+উত্তর)[ \t]*[:.\-–=]?[ \t]*([^\n]+)/i;
++  /(?:^|\n)[ \t]*(?:correct[ \t]+(?:answer|option|choice)|answer[ \t]*key|answer|ans|উত্তর|সঠিক[ \t]+উত্তর)[ \t]*[:.\-–=][ \t]*([^\n]+)/i;
+ 
+ const SOLUTION_START_RE =
+-  /(?:^|\n)[ \t]*(?:solution|sol|explanation|hint|সমাধান|ব্যাখ্যা)[ \t]*[:.\-–]?[ \t]*/i;
++  /(?:^|\n)[ \t]*(?:(?:solution|sol|explanation|hint|সমাধান|ব্যাখ্যা)[ \t]*[:.\-–][ \t]*|(?:solution|explanation|সমাধান|ব্যাখ্যা)[ \t]*(?=\n|$))/i;
+ 
+ const normalizeAnswerToken = (token = "") => {
+   const t = toAsciiDigits(String(token).trim());
+diff --git a/server/src/utils/question-rules.js b/server/src/utils/question-rules.js
+index 54eb714..928d680 100644
+--- a/server/src/utils/question-rules.js
++++ b/server/src/utils/question-rules.js
+@@ -32,15 +32,22 @@ export const SUBJECTIVE_TYPES = new Set([
+ ]);
+ 
+ const LEADING_Q_NUM_RE =
+-  /^(?:q(?:uestion)?\.?\s*|প্রশ্ন\s*)?\(?[0-9০-৯]{1,3}\)?[\.\):।\-]\s*/i;
++  /^(?:q(?:uestion)?\.?\s*|প্রশ্ন\s*)?\(?[0-9০-৯]{1,3}\)?[\.\):।\-]\s+/i;
+ 
+ /**
+- * LaTeX ডেলিমিটার, প্রশ্ন নম্বর, অতিরিক্ত স্পেস ও ইউনিকোড চিহ্ন নরমালাইজ করে
++ * LaTeX ডেলিমিটার, (ঐচ্ছিকভাবে স্টেমের) প্রশ্ন নম্বর, অতিরিক্ত স্পেস ও ইউনিকোড চিহ্ন নরমালাইজ করে
+  * যাতে `x^2 + 3x` আর `$x^2 + 3x$` বা `Q1. x^2 + 3x` একই হ্যাশ তৈরি করে।
++ * দশমিক সংখ্যা (যেমন `2.5`) ও গ্রুপিং ব্রেস (`{}`) অক্ষত রাখে।
+  */
+-export const normalizeMathAndText = (text = "") =>
+-  String(text || "")
+-    .replace(LEADING_Q_NUM_RE, "")
++export const normalizeMathAndText = (
++  text = "",
++  { stripLeadingQuestionNumber = false } = {}
++) => {
++  let out = String(text || "");
++  if (stripLeadingQuestionNumber) {
++    out = out.replace(LEADING_Q_NUM_RE, "");
++  }
++  return out
+     .replace(/\$\$|\$|\\\(|\\\)|\\\[|\\\]/g, "")
+     .replace(/\\(?:left|right|displaystyle|textstyle|mathrm|text|mathbf)\b/g, "")
+     .replace(/\\[,;:! ]/g, " ")
+@@ -52,13 +59,15 @@ export const normalizeMathAndText = (text = "") =>
+     .replace(/≠|\\ne\b|\\neq\b/g, "!=")
+     .replace(/π|\\pi\b/g, "pi")
+     .replace(/θ|\\theta\b/g, "theta")
+-    .replace(/\\[\{\}]|[\{\}]/g, "")
+     .replace(/\s+/g, " ")
+     .trim()
+     .toLowerCase();
++};
+ 
+-const normalizeContentForHash = (content = {}) => {
+-  const text = normalizeMathAndText(content?.text || "");
++const normalizeContentForHash = (content = {}, { isStem = false } = {}) => {
++  const text = normalizeMathAndText(content?.text || "", {
++    stripLeadingQuestionNumber: isStem,
++  });
+   const assets = Array.isArray(content?.assets)
+     ? content.assets
+         .map((a) => String(a?.sha256 || a?.publicId || a?.secureUrl || a?.url || "").trim())
+@@ -67,8 +76,7 @@ const normalizeContentForHash = (content = {}) => {
+     : [];
+   return {
+     text,
+-    // টেক্সট থাকলে টেক্সটই মূল ফিঙ্গারপ্রিন্ট; ছবি-ভিত্তিক প্রশ্নে অ্যাসেট ফিঙ্গারপ্রিন্ট ব্যবহার হয়
+-    assets: text.length >= 12 ? [] : assets,
++    assets,
+   };
+ };
+ 
+@@ -86,7 +94,7 @@ export const computeQuestionContentHash = ({
+     ? options
+         .map((opt) => ({
+           key: String(opt?.key || "").trim().toUpperCase(),
+-          content: normalizeContentForHash(opt?.content),
++          content: normalizeContentForHash(opt?.content, { isStem: false }),
+         }))
+         .sort((a, b) => a.key.localeCompare(b.key))
+     : [];
+@@ -95,7 +103,7 @@ export const computeQuestionContentHash = ({
+     domain: String(domain || "ACADEMIC").toUpperCase(),
+     type: String(type || "SINGLE_CORRECT").toUpperCase(),
+     language: String(language || "EN").toUpperCase(),
+-    content: normalizeContentForHash(content),
++    content: normalizeContentForHash(content, { isStem: true }),
+     options: canonicalOptions,
+   });
+ 
+@@ -118,13 +126,34 @@ export const computeOptionsSignature = (options = []) => {
+ /**
+  * ফাজি নিয়ার-ডুপ্লিকেট (Jaccard token similarity) গণনা করে।
+  */
++export const PHASH_SIMILARITY_THRESHOLD = 10;
++
++/**
++ * Computes Hamming distance between two 64-bit hexadecimal perceptual hashes (Cloudinary phash).
++ * Returns Infinity if either hash is missing or malformed.
++ */
++export const computePhashDistance = (hashA = "", hashB = "") => {
++  const a = String(hashA || "").trim().toLowerCase();
++  const b = String(hashB || "").trim().toLowerCase();
++  if (!/^[a-f0-9]{16}$/.test(a) || !/^[a-f0-9]{16}$/.test(b)) {
++    return Infinity;
++  }
++  let xor = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
++  let dist = 0;
++  while (xor > 0n) {
++    dist += Number(xor & 1n);
++    xor >>= 1n;
++  }
++  return dist;
++};
++
+ export const computeTokenSimilarity = (textA = "", textB = "") => {
+   const tokenize = (s) =>
+     new Set(
+-      normalizeMathAndText(s)
++      normalizeMathAndText(s, { stripLeadingQuestionNumber: true })
+         .replace(/[^a-z0-9\u0980-\u09ff]+/g, " ")
+         .split(" ")
+-        .filter((w) => w.length >= 2)
++        .filter((w) => w.length >= 2 || /^[0-9০-৯]$/.test(w))
+     );
+   const a = tokenize(textA);
+   const b = tokenize(textB);
+diff --git a/server/src/validators/passage.validator.js b/server/src/validators/passage.validator.js
+index 3aa1665..b7dffe0 100644
+--- a/server/src/validators/passage.validator.js
++++ b/server/src/validators/passage.validator.js
+@@ -20,6 +20,22 @@ export const assetInputSchema = z.object({
+   width: z.coerce.number().int().positive().nullable().optional().default(null),
+   height: z.coerce.number().int().positive().nullable().optional().default(null),
+   altText: z.string().trim().max(300).optional().default(""),
++  sha256: z
++    .string()
++    .trim()
++    .toLowerCase()
++    .regex(/^[a-f0-9]{64}$/, "Asset sha256 must be a 64-character hex string")
++    .nullable()
++    .optional()
++    .default(null),
++  phash: z
++    .string()
++    .trim()
++    .toLowerCase()
++    .regex(/^[a-f0-9]{16}$/, "Asset phash must be a 16-character hex string")
++    .nullable()
++    .optional()
++    .default(null),
+ });
+ 
+ export const contentInputSchema = z
+diff --git a/server/src/validators/question.validator.js b/server/src/validators/question.validator.js
+index 98ccd6c..c19bf17 100644
+--- a/server/src/validators/question.validator.js
++++ b/server/src/validators/question.validator.js
+@@ -191,8 +191,9 @@ const baseQuestionBodyFields = {
+   metadata: z.record(z.string().trim(), z.string().trim().max(200)).optional(),
+ };
+ 
+-export const createQuestionSchema = z.object({
+-  body: z.object(baseQuestionBodyFields).superRefine((data, ctx) => {
++export const createQuestionBodySchema = z
++  .object(baseQuestionBodyFields)
++  .superRefine((data, ctx) => {
+     if (data.domain === QUESTION_DOMAINS.ACADEMIC) {
+       if (!data.subjectId) {
+         ctx.addIssue({
+@@ -225,7 +226,10 @@ export const createQuestionSchema = z.object({
+         message: "passageOrder can only be set when passageId is provided",
+       });
+     }
+-  }),
++  });
++
++export const createQuestionSchema = z.object({
++  body: createQuestionBodySchema,
+ });
+ 
+ export const updateQuestionSchema = z.object({
+@@ -425,6 +429,6 @@ export const checkDuplicateQuestionSchema = z.object({
+ export const bulkCreateQuestionsSchema = z.object({
+   body: z.object({
+     idempotencyKey: z.string().trim().max(120).optional(),
+-    items: z.array(z.any()).min(1).max(200),
++    items: z.array(z.unknown()).min(1).max(200),
+   }),
+ });
+diff --git a/server/tests/integration/phase2-bulk-create-validation.test.js b/server/tests/integration/phase2-bulk-create-validation.test.js
+new file mode 100644
+index 0000000..3a9ce01
+--- /dev/null
++++ b/server/tests/integration/phase2-bulk-create-validation.test.js
+@@ -0,0 +1,83 @@
++import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
++import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
++import { bulkCreateQuestions } from "../../src/services/question.service.js";
++import { Subject } from "../../src/models/subject.model.js";
++import { Chapter } from "../../src/models/chapter.model.js";
++import { User } from "../../src/models/user.model.js";
++import { ROLES } from "../../src/constants/roles.constants.js";
++
++beforeAll(async () => {
++  await connectTestDb();
++});
++
++afterEach(async () => {
++  await clearTestDb();
++});
++
++afterAll(async () => {
++  await disconnectTestDb();
++});
++
++describe("Bug #13: bulkCreateQuestions validates each item against createQuestionBodySchema", () => {
++  it("returns structured per-item validation errors for invalid items while creating valid items", async () => {
++    const admin = await User.create({
++      fullName: "Admin",
++      username: `adm_bulk_${Date.now()}`,
++      email: `adm_bulk_${Date.now()}@qurix.test`,
++      passwordHash: "hash",
++      role: ROLES.SUPER_ADMIN,
++      isEmailVerified: true,
++    });
++    const subject = await Subject.create({
++      name: "Maths",
++      slug: `maths-${Date.now()}`,
++      code: "MTH",
++    });
++    const chapter = await Chapter.create({
++      subjectId: subject._id,
++      title: "Algebra",
++      slug: `algebra-${Date.now()}`,
++      order: 1,
++    });
++
++    const validItem = {
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      difficulty: "EASY",
++      language: "EN",
++      subjectId: subject._id.toString(),
++      chapterId: chapter._id.toString(),
++      content: { text: "What is 2 + 2?" },
++      options: [
++        { key: "A", content: { text: "3" } },
++        { key: "B", content: { text: "4" } },
++      ],
++      answer: { correctOptions: ["B"] },
++    };
++
++    // Invalid item: passageOrder without passageId + invalid asset URL + estimatedTimeSec < 5
++    // Without Zod single-create validation, Mongoose/service would either accept or miss Zod rules!
++    const invalidItem = {
++      ...validItem,
++      content: {
++        text: "Invalid asset URL and passageOrder without passageId",
++        assets: [{ publicId: "p1", secureUrl: "not-a-valid-url" }],
++      },
++      estimatedTimeSec: 1, // min is 5 in createQuestionSchema
++      passageOrder: 2, // forbidden without passageId in createQuestionSchema
++    };
++
++    const res = await bulkCreateQuestions(
++      { items: [validItem, invalidItem] },
++      { actorId: admin._id, actorRole: ROLES.SUPER_ADMIN },
++      ROLES.SUPER_ADMIN
++    );
++
++    expect(res.summary.created).toBe(1);
++    expect(res.summary.errors).toBe(1);
++    expect(res.results[0].status).toBe("CREATED");
++    expect(res.results[1].status).toBe("ERROR");
++    expect(Array.isArray(res.results[1].fieldErrors)).toBe(true);
++    expect(res.results[1].fieldErrors.length).toBeGreaterThanOrEqual(2);
++  });
++});
+diff --git a/server/tests/integration/phase2-image-duplicates.test.js b/server/tests/integration/phase2-image-duplicates.test.js
+new file mode 100644
+index 0000000..e516d3f
+--- /dev/null
++++ b/server/tests/integration/phase2-image-duplicates.test.js
+@@ -0,0 +1,189 @@
++import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
++import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
++import { assetInputSchema } from "../../src/validators/passage.validator.js";
++import { computeQuestionContentHash } from "../../src/utils/question-rules.js";
++import {
++  createQuestion,
++  checkDuplicateQuestion,
++  bulkCheckDuplicateQuestions,
++} from "../../src/services/question.service.js";
++import { Subject } from "../../src/models/subject.model.js";
++import { Chapter } from "../../src/models/chapter.model.js";
++import { User } from "../../src/models/user.model.js";
++import { ROLES } from "../../src/constants/roles.constants.js";
++
++beforeAll(async () => { await connectTestDb(); });
++afterEach(async () => { await clearTestDb(); });
++afterAll(async () => { await disconnectTestDb(); });
++
++const createFixture = async () => {
++  const admin = await User.create({
++    fullName: "Admin User",
++    username: `adm_${Date.now()}`,
++    email: `adm_${Date.now()}@qurix.test`,
++    passwordHash: "hash",
++    role: ROLES.SUPER_ADMIN,
++    isEmailVerified: true,
++  });
++  const subject = await Subject.create({
++    name: "Physics",
++    slug: `physics-${Date.now()}`,
++    code: "PHY",
++  });
++  const chapter = await Chapter.create({
++    subjectId: subject._id,
++    title: "Optics",
++    slug: `optics-${Date.now()}`,
++    order: 1,
++  });
++  return { admin, subject, chapter };
++};
++
++describe("Bug #12: Image duplicate detection (SHA-256 + Cloudinary phash)", () => {
++  it("accepts sha256 and phash in assetInputSchema and stores them on Question", async () => {
++    const sha = "a".repeat(64);
++    const phash = "1234567890abcdef";
++    const parsed = assetInputSchema.parse({
++      publicId: "qurix/question-assets/img_1",
++      secureUrl: "https://res.cloudinary.com/demo/image/upload/v1/qurix/question-assets/img_1.png",
++      sha256: sha,
++      phash,
++    });
++    expect(parsed.sha256).toBe(sha);
++    expect(parsed.phash).toBe(phash);
++  });
++
++  it("detects identical re-uploaded image with different publicId via SHA-256", async () => {
++    const { admin, subject, chapter } = await createFixture();
++    const sha = "b".repeat(64);
++
++    const basePayload = {
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      difficulty: "MEDIUM",
++      language: "EN",
++      subjectId: subject._id.toString(),
++      chapterId: chapter._id.toString(),
++      content: {
++        text: "Find the current in the circuit shown.",
++        assets: [
++          {
++            publicId: "qurix/question-assets/upload_first",
++            secureUrl: "https://res.cloudinary.com/demo/image/upload/v1/qurix/question-assets/upload_first.png",
++            sha256: sha,
++            phash: "ffffffff00000000",
++          },
++        ],
++      },
++      options: [
++        { key: "A", content: { text: "1 A" } },
++        { key: "B", content: { text: "2 A" } },
++      ],
++      answer: { correctOptions: ["A"] },
++    };
++
++    const created = await createQuestion(
++      basePayload,
++      { actorId: admin._id, actorRole: ROLES.SUPER_ADMIN },
++      ROLES.SUPER_ADMIN
++    );
++    expect(created.content.assets[0].sha256).toBe(sha);
++    expect(created.content.assets[0].phash).toBe("ffffffff00000000");
++
++    // Re-uploaded identical file gets a brand-new publicId, same sha256
++    const reuploadPayload = {
++      ...basePayload,
++      content: {
++        text: "Find the current in the circuit shown.",
++        assets: [
++          {
++            publicId: "qurix/question-assets/upload_second_new_id",
++            secureUrl: "https://res.cloudinary.com/demo/image/upload/v1/qurix/question-assets/upload_second_new_id.png",
++            sha256: sha,
++            phash: "ffffffff00000000",
++          },
++        ],
++      },
++    };
++
++    expect(computeQuestionContentHash(basePayload)).toBe(
++      computeQuestionContentHash(reuploadPayload)
++    );
++
++    const check = await checkDuplicateQuestion(reuploadPayload);
++    expect(check.isDuplicate).toBe(true);
++    expect(check.existingQuestion._id.toString()).toBe(created._id.toString());
++  });
++
++  it("flags resized/recompressed image copies via phash Hamming distance as possible duplicate without auto-blocking", async () => {
++    const { admin, subject, chapter } = await createFixture();
++
++    await createQuestion(
++      {
++        domain: "ACADEMIC",
++        type: "SINGLE_CORRECT",
++        difficulty: "MEDIUM",
++        language: "EN",
++        subjectId: subject._id.toString(),
++        chapterId: chapter._id.toString(),
++        content: {
++          text: "",
++          assets: [
++            {
++              publicId: "qurix/question-assets/orig_img",
++              secureUrl: "https://res.cloudinary.com/demo/image/upload/v1/qurix/question-assets/orig_img.png",
++              sha256: "c".repeat(64),
++              phash: "0f0f0f0f0f0f0f0f",
++            },
++          ],
++        },
++        options: [
++          { key: "A", content: { text: "10" } },
++          { key: "B", content: { text: "20" } },
++        ],
++        answer: { correctOptions: ["A"] },
++      },
++      { actorId: admin._id, actorRole: ROLES.SUPER_ADMIN },
++      ROLES.SUPER_ADMIN
++    );
++
++    // Resized copy: different sha256, phash differs by only 1 bit (0f -> 0e)
++    const resizedPayload = {
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      difficulty: "MEDIUM",
++      language: "EN",
++      subjectId: subject._id.toString(),
++      chapterId: chapter._id.toString(),
++      content: {
++        text: "",
++        assets: [
++          {
++            publicId: "qurix/question-assets/resized_img",
++            secureUrl: "https://res.cloudinary.com/demo/image/upload/v1/qurix/question-assets/resized_img.png",
++            sha256: "d".repeat(64),
++            phash: "0f0f0f0f0f0f0f0e",
++          },
++        ],
++      },
++      options: [
++        { key: "A", content: { text: "10" } },
++        { key: "B", content: { text: "20" } },
++      ],
++      answer: { correctOptions: ["A"] },
++    };
++
++    const check = await checkDuplicateQuestion(resizedPayload);
++    // Must NOT auto-block (isDuplicate stays false), only flag possibleDuplicate
++    expect(check.isDuplicate).toBe(false);
++    expect(check.possibleDuplicate).toBe(true);
++    expect(check.possibleImageDuplicates.length).toBeGreaterThanOrEqual(1);
++
++    const bulk = await bulkCheckDuplicateQuestions({
++      subjectId: subject._id.toString(),
++      chapterId: chapter._id.toString(),
++      items: [resizedPayload],
++    });
++    expect(bulk.results[0].status).toBe("POSSIBLE_IMAGE_DUPLICATE");
++  });
++});
+diff --git a/server/tests/integration/phase2-review-rules.test.js b/server/tests/integration/phase2-review-rules.test.js
+new file mode 100644
+index 0000000..1850fd8
+--- /dev/null
++++ b/server/tests/integration/phase2-review-rules.test.js
+@@ -0,0 +1,160 @@
++import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
++import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
++import { createQuestion, updateQuestion } from "../../src/services/question.service.js";
++import { createManualTest } from "../../src/services/test.service.js";
++import { AppSetting } from "../../src/models/app-setting.model.js";
++import { Subject } from "../../src/models/subject.model.js";
++import { Chapter } from "../../src/models/chapter.model.js";
++import { User } from "../../src/models/user.model.js";
++import { ROLES } from "../../src/constants/roles.constants.js";
++import { QUESTION_STATUSES } from "../../src/constants/question.constants.js";
++
++beforeAll(async () => {
++  await connectTestDb();
++});
++
++afterEach(async () => {
++  await clearTestDb();
++});
++
++afterAll(async () => {
++  await disconnectTestDb();
++});
++
++const setupFixture = async () => {
++  const ts = Date.now();
++  const [teacher, admin, superAdmin] = await Promise.all([
++    User.create({
++      fullName: "Teacher One",
++      username: `t_${ts}`,
++      email: `t_${ts}@qurix.test`,
++      passwordHash: "hash",
++      role: ROLES.TEACHER,
++      isEmailVerified: true,
++    }),
++    User.create({
++      fullName: "Admin One",
++      username: `a_${ts}`,
++      email: `a_${ts}@qurix.test`,
++      passwordHash: "hash",
++      role: ROLES.ADMIN,
++      isEmailVerified: true,
++    }),
++    User.create({
++      fullName: "Super Admin",
++      username: `sa_${ts}`,
++      email: `sa_${ts}@qurix.test`,
++      passwordHash: "hash",
++      role: ROLES.SUPER_ADMIN,
++      isEmailVerified: true,
++    }),
++  ]);
++  const subject = await Subject.create({ name: "Chemistry", slug: `chem-${ts}`, code: "CHM" });
++  const chapter1 = await Chapter.create({ subjectId: subject._id, title: "Atomic", slug: `atomic-${ts}`, order: 1 });
++  const chapter2 = await Chapter.create({ subjectId: subject._id, title: "Bonding", slug: `bonding-${ts}`, order: 2 });
++  return { teacher, admin, superAdmin, subject, chapter1, chapter2 };
++};
++
++const makeQuestionPayload = (subject, chapter, extra = {}) => ({
++  domain: "ACADEMIC",
++  type: "SINGLE_CORRECT",
++  difficulty: "MEDIUM",
++  language: "EN",
++  subjectId: subject._id.toString(),
++  chapterId: chapter._id.toString(),
++  content: { text: `Question text ${Math.random()}` },
++  options: [
++    { key: "A", content: { text: "Opt A" } },
++    { key: "B", content: { text: "Opt B" } },
++  ],
++  answer: { correctOptions: ["A"] },
++  ...extra,
++});
++
++describe("Bug #14: Unified status & review rules across create, update, and manual test publish", () => {
++  it("prevents ADMIN from creating a question directly as APPROVED when allowSelfApprove is false", async () => {
++    const { admin, subject, chapter1 } = await setupFixture();
++    await AppSetting.create({ key: "global", allowSelfApprove: false });
++
++    const created = await createQuestion(
++      makeQuestionPayload(subject, chapter1, { status: QUESTION_STATUSES.APPROVED }),
++      { actorId: admin._id, actorRole: ROLES.ADMIN },
++      ROLES.ADMIN
++    );
++
++    expect(created.status).toBe(QUESTION_STATUSES.PENDING_REVIEW);
++  });
++
++  it("forces re-review when a teacher edits marks/difficulty/chapter/type of an APPROVED question and blocks ARCHIVED via PATCH", async () => {
++    const { teacher, superAdmin, subject, chapter1, chapter2 } = await setupFixture();
++
++    const created = await createQuestion(
++      makeQuestionPayload(subject, chapter1, { status: QUESTION_STATUSES.DRAFT }),
++      { actorId: teacher._id, actorRole: ROLES.TEACHER },
++      ROLES.TEACHER
++    );
++
++    // Super admin approves the teacher's question
++    await updateQuestion(
++      created._id,
++      { status: QUESTION_STATUSES.APPROVED },
++      { actorId: superAdmin._id, actorRole: ROLES.SUPER_ADMIN },
++      { id: superAdmin._id.toString(), role: ROLES.SUPER_ADMIN }
++    );
++
++    // Teacher tries to set status to ARCHIVED via PATCH -> must be forbidden
++    await expect(
++      updateQuestion(
++        created._id,
++        { status: QUESTION_STATUSES.ARCHIVED },
++        { actorId: teacher._id, actorRole: ROLES.TEACHER },
++        { id: teacher._id.toString(), role: ROLES.TEACHER }
++      )
++    ).rejects.toThrow(/ARCHIVED|status|forbidden/i);
++
++    // Teacher changes marks, difficulty, and chapter -> must return to PENDING_REVIEW
++    const edited = await updateQuestion(
++      created._id,
++      {
++        difficulty: "HARD",
++        chapterId: chapter2._id.toString(),
++        marks: { positive: 10, negative: 2, partial: false },
++      },
++      { actorId: teacher._id, actorRole: ROLES.TEACHER },
++      { id: teacher._id.toString(), role: ROLES.TEACHER }
++    );
++    expect(edited.status).toBe(QUESTION_STATUSES.PENDING_REVIEW);
++  });
++
++  it("prevents a TEACHER from publishing a public test via createManualTest", async () => {
++    const { teacher, superAdmin, subject, chapter1 } = await setupFixture();
++
++    const approvedQ = await createQuestion(
++      makeQuestionPayload(subject, chapter1, { status: QUESTION_STATUSES.APPROVED }),
++      { actorId: superAdmin._id, actorRole: ROLES.SUPER_ADMIN },
++      ROLES.SUPER_ADMIN
++    );
++
++    const test = await createManualTest(
++      {
++        title: "Teacher Manual Test",
++        domain: "ACADEMIC",
++        testKind: "CURATED_PAPER",
++        language: "EN",
++        durationSeconds: 1800,
++        isPublic: true,
++        sections: [
++          {
++            key: "SEC1",
++            title: "Section 1",
++            order: 0,
++            questionIds: [approvedQ._id.toString()],
++          },
++        ],
++      },
++      { actorId: teacher._id, actorRole: ROLES.TEACHER }
++    );
++
++    expect(test.isPublic).toBe(false);
++  });
++});
+diff --git a/server/tests/integration/phase2-snapshot-assets.test.js b/server/tests/integration/phase2-snapshot-assets.test.js
+new file mode 100644
+index 0000000..ab54c43
+--- /dev/null
++++ b/server/tests/integration/phase2-snapshot-assets.test.js
+@@ -0,0 +1,109 @@
++import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
++import mongoose from "mongoose";
++import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
++import { filterUnreferencedPublicIds } from "../../src/services/cloudinary.service.js";
++import { assertCanDeleteQuestionAsset } from "../../src/services/upload.service.js";
++import { Test } from "../../src/models/test.model.js";
++import { User } from "../../src/models/user.model.js";
++import { ROLES } from "../../src/constants/roles.constants.js";
++
++beforeAll(async () => {
++  await connectTestDb();
++});
++
++afterEach(async () => {
++  await clearTestDb();
++});
++
++afterAll(async () => {
++  await disconnectTestDb();
++});
++
++describe("Bug #15: Preserve Cloudinary assets still referenced by Test snapshots", () => {
++  it("keeps questionSnapshot and passageSnapshot assets out of unreferenced list and blocks direct deletion", async () => {
++    const admin = await User.create({
++      fullName: "Admin",
++      username: `adm_snap_${Date.now()}`,
++      email: `adm_snap_${Date.now()}@qurix.test`,
++      passwordHash: "hash",
++      role: ROLES.SUPER_ADMIN,
++      isEmailVerified: true,
++    });
++
++    const qAssetId = "qurix/question-assets/snap_q_img";
++    const pAssetId = "qurix/question-assets/snap_p_img";
++    const orphanAssetId = "qurix/question-assets/orphan_img";
++
++    await Test.create({
++      title: "Archived Mock Test",
++      domain: "ACADEMIC",
++      creationMode: "MANUAL",
++      testKind: "CURATED_PAPER",
++      language: "EN",
++      durationSeconds: 1800,
++      totalMarks: 4,
++      isPublic: true,
++      createdBy: admin._id,
++      sections: [{ key: "SEC1", title: "Physics", order: 0 }],
++      passageSnapshots: [
++        {
++          passageId: new mongoose.Types.ObjectId(),
++          title: "Passage 1",
++          contentSnapshot: {
++            text: "Read passage",
++            assets: [
++              {
++                publicId: pAssetId,
++                secureUrl: `https://res.cloudinary.com/demo/image/upload/${pAssetId}.png`,
++              },
++            ],
++          },
++        },
++      ],
++      questionSnapshots: [
++        {
++          position: 1,
++          sectionKey: "SEC1",
++          questionId: new mongoose.Types.ObjectId(),
++          type: "SINGLE_CORRECT",
++          difficulty: "MEDIUM",
++          contentSnapshot: {
++            text: "See diagram",
++            assets: [
++              {
++                publicId: qAssetId,
++                secureUrl: `https://res.cloudinary.com/demo/image/upload/${qAssetId}.png`,
++              },
++            ],
++          },
++          optionsSnapshot: [
++            { key: "A", content: { text: "1", assets: [] } },
++            { key: "B", content: { text: "2", assets: [] } },
++          ],
++          marksSnapshot: { positive: 4, negative: 1, partial: false, strategy: "EXACT_MATCH" },
++        },
++      ],
++    });
++
++    const unreferenced = await filterUnreferencedPublicIds([
++      qAssetId,
++      pAssetId,
++      orphanAssetId,
++    ]);
++    expect(unreferenced).toEqual([orphanAssetId]);
++
++    await expect(
++      assertCanDeleteQuestionAsset(qAssetId, {
++        id: admin._id.toString(),
++        role: ROLES.SUPER_ADMIN,
++      })
++    ).rejects.toThrow(/referenced|snapshot|test/i);
++
++    await expect(
++      assertCanDeleteQuestionAsset(pAssetId, {
++        id: admin._id.toString(),
++        role: ROLES.SUPER_ADMIN,
++      })
++    ).rejects.toThrow(/referenced|snapshot|test/i);
++  });
++});
+diff --git a/server/tests/unit/phase2-ocr-limits.test.js b/server/tests/unit/phase2-ocr-limits.test.js
+new file mode 100644
+index 0000000..196b292
+--- /dev/null
++++ b/server/tests/unit/phase2-ocr-limits.test.js
+@@ -0,0 +1,35 @@
++import { describe, it, expect, vi } from "vitest";
++
++vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
++  getDocument: () => ({
++    promise: Promise.resolve({
++      numPages: 30,
++      getPage: async (p) => ({
++        getTextContent: async () => ({
++          items: [
++            { str: `${p}. Sample question number ${p} for physics test?`, hasEOL: true },
++            { str: "(A) Alpha (B) Beta (C) Gamma (D) Delta", hasEOL: true },
++            { str: "Ans: A", hasEOL: true },
++          ],
++        }),
++      }),
++    }),
++  }),
++}));
++
++import { extractTextFromUploadedFile } from "../../src/services/upload.service.js";
++
++describe("Bug #16: OCR PDF page limit warning", () => {
++  it("warns clearly when a PDF exceeds the 25-page limit instead of dropping pages silently", async () => {
++    const result = await extractTextFromUploadedFile({
++      originalname: "long-paper.pdf",
++      mimetype: "application/pdf",
++      buffer: Buffer.from("%PDF-1.4 fake"),
++    });
++
++    expect(result.totalPages).toBe(30);
++    expect(result.pagesProcessed).toBe(25);
++    expect(result.pagesTruncated).toBe(true);
++    expect(result.warnings.some((w) => /30 pages.*25/i.test(w))).toBe(true);
++  });
++});
+diff --git a/server/tests/unit/question-parser.test.js b/server/tests/unit/question-parser.test.js
+new file mode 100644
+index 0000000..20769b5
+--- /dev/null
++++ b/server/tests/unit/question-parser.test.js
+@@ -0,0 +1,136 @@
++import { describe, it, expect } from "vitest";
++import { parseCandidateQuestionsFromText } from "../../src/utils/question-parser.js";
++
++describe("question-parser — Bug #8: SOLUTION_START_RE & ANSWER_LINE_RE require delimiters", () => {
++  it("does not cut a question starting with 'Solve' or 'Solid'", () => {
++    const raw = [
++      "1. Solve for x in the equation 2x + 3 = 11.",
++      "(A) 2",
++      "(B) 4",
++      "(C) 6",
++      "(D) 8",
++      "Ans: B",
++      "Sol. 2x = 8 so x = 4.",
++      "",
++      "2. Solid sphere of mass M and radius R rolls without slipping.",
++      "(A) 2/5 MR^2",
++      "(B) 2/3 MR^2",
++      "(C) 1/2 MR^2",
++      "(D) MR^2",
++      "Answer: A",
++    ].join("\n");
++
++    const candidates = parseCandidateQuestionsFromText(raw);
++    expect(candidates).toHaveLength(2);
++    expect(candidates[0].stem).toContain("Solve for x in the equation 2x + 3 = 11.");
++    expect(candidates[0].options).toHaveLength(4);
++    expect(candidates[0].correctOptions).toEqual(["B"]);
++    expect(candidates[0].solutionText).toContain("2x = 8");
++
++    expect(candidates[1].stem).toContain("Solid sphere of mass M and radius R");
++    expect(candidates[1].options).toHaveLength(4);
++    expect(candidates[1].correctOptions).toEqual(["A"]);
++  });
++
++  it("does not treat 'Answer the following' as an answer key line", () => {
++    const raw = [
++      "1. Consider the reaction below.",
++      "Answer the following question based on standard conditions.",
++      "(A) Endothermic",
++      "(B) Exothermic",
++      "(C) Isothermal",
++      "(D) Adiabatic",
++      "Ans: B",
++    ].join("\n");
++
++    const candidates = parseCandidateQuestionsFromText(raw);
++    expect(candidates).toHaveLength(1);
++    expect(candidates[0].stem).toContain("Answer the following question");
++    expect(candidates[0].correctOptions).toEqual(["B"]);
++  });
++});
++
++describe("question-parser — Bug #9: numeric lines preserved, only clear page markers stripped", () => {
++  it("preserves standalone numeric option lines like -5 and 42 while stripping clear page markers", () => {
++    const raw = [
++      "Page 1 of 4",
++      "- 12 -",
++      "1. What is the value of 5 - 10?",
++      "(A)",
++      "-5",
++      "(B)",
++      "5",
++      "(C)",
++      "42",
++      "(D)",
++      "0",
++      "Ans: A",
++    ].join("\n");
++
++    const candidates = parseCandidateQuestionsFromText(raw);
++    expect(candidates).toHaveLength(1);
++    expect(candidates[0].options.map((o) => o.text)).toEqual(["-5", "5", "42", "0"]);
++    expect(candidates[0].stem).not.toContain("Page 1");
++    expect(candidates[0].stem).not.toContain("- 12 -");
++  });
++});
++
++describe("question-parser — Bug #10: numbering starting above 3 without mistaking numeric options", () => {
++  it("splits a paper starting at Q31 into separate questions", () => {
++    const raw = [
++      "31. What is the SI unit of force?",
++      "(A) Joule",
++      "(B) Newton",
++      "(C) Watt",
++      "(D) Pascal",
++      "Ans: B",
++      "",
++      "32. What is the SI unit of work?",
++      "(A) Joule",
++      "(B) Newton",
++      "(C) Watt",
++      "(D) Pascal",
++      "Ans: A",
++      "",
++      "33. What is the SI unit of power?",
++      "(A) Joule",
++      "(B) Newton",
++      "(C) Watt",
++      "(D) Pascal",
++      "Ans: C",
++    ].join("\n");
++
++    const candidates = parseCandidateQuestionsFromText(raw);
++    expect(candidates).toHaveLength(3);
++    expect(candidates.map((c) => c.number)).toEqual([31, 32, 33]);
++    expect(candidates[0].correctOptions).toEqual(["B"]);
++    expect(candidates[1].correctOptions).toEqual(["A"]);
++    expect(candidates[2].correctOptions).toEqual(["C"]);
++  });
++
++  it("does not mistake numeric options 1) 2) 3) 4) for questions when numbering starts at 31", () => {
++    const raw = [
++      "31. Which planet is closest to the Sun?",
++      "1) Mercury",
++      "2) Venus",
++      "3) Earth",
++      "4) Mars",
++      "Ans: 1",
++      "",
++      "32. Which planet is known as the Red Planet?",
++      "1) Mercury",
++      "2) Venus",
++      "3) Earth",
++      "4) Mars",
++      "Ans: 4",
++    ].join("\n");
++
++    const candidates = parseCandidateQuestionsFromText(raw);
++    expect(candidates).toHaveLength(2);
++    expect(candidates.map((c) => c.number)).toEqual([31, 32]);
++    expect(candidates[0].options).toHaveLength(4);
++    expect(candidates[0].correctOptions).toEqual(["A"]);
++    expect(candidates[1].options).toHaveLength(4);
++    expect(candidates[1].correctOptions).toEqual(["D"]);
++  });
++});
+diff --git a/server/tests/unit/question-rules.test.js b/server/tests/unit/question-rules.test.js
+index 884e75b..0e267db 100644
+--- a/server/tests/unit/question-rules.test.js
++++ b/server/tests/unit/question-rules.test.js
+@@ -43,3 +43,76 @@ describe("Question Rules & Duplicate Content Hash", () => {
+     expect(en).not.toBe(bn);
+   });
+ });
++
++describe("Bug #11: False duplicate fixes in question-rules", () => {
++  it("does not normalize decimal options 2.5 and 3.5 to the same value", () => {
++    const base = {
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      language: "EN",
++      content: { text: "Find the value of x." },
++    };
++    const h1 = computeQuestionContentHash({
++      ...base,
++      options: [
++        { key: "A", content: { text: "2.5" } },
++        { key: "B", content: { text: "1.0" } },
++      ],
++    });
++    const h2 = computeQuestionContentHash({
++      ...base,
++      options: [
++        { key: "A", content: { text: "3.5" } },
++        { key: "B", content: { text: "1.0" } },
++      ],
++    });
++    expect(h1).not.toBe(h2);
++  });
++
++  it("preserves LaTeX grouping braces so x^{2+1} differs from x^2+1", () => {
++    const h1 = computeQuestionContentHash({
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      language: "EN",
++      content: { text: "Evaluate $x^{2+1}$" },
++    });
++    const h2 = computeQuestionContentHash({
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      language: "EN",
++      content: { text: "Evaluate $x^2+1$" },
++    });
++    expect(h1).not.toBe(h2);
++  });
++
++  it("keeps single-digit tokens in computeTokenSimilarity", async () => {
++    const { computeTokenSimilarity } = await import("../../src/utils/question-rules.js");
++    const sim = computeTokenSimilarity(
++      "A block of mass 2 kg moves with velocity 3 m/s",
++      "A block of mass 5 kg moves with velocity 7 m/s"
++    );
++    expect(sim).toBeLessThan(1);
++  });
++
++  it("includes diagram/image fingerprints even when stem text is 12+ characters", () => {
++    const h1 = computeQuestionContentHash({
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      language: "EN",
++      content: {
++        text: "Find the equivalent resistance of the circuit shown below.",
++        assets: [{ publicId: "qurix/question-assets/circuit_1" }],
++      },
++    });
++    const h2 = computeQuestionContentHash({
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      language: "EN",
++      content: {
++        text: "Find the equivalent resistance of the circuit shown below.",
++        assets: [{ publicId: "qurix/question-assets/circuit_2" }],
++      },
++    });
++    expect(h1).not.toBe(h2);
++  });
++});

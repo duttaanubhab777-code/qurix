@@ -426,7 +426,9 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
 /**
  * অ্যাডমিন হাতে প্রশ্ন বেছে Curated Manual Test বানাবে
  */
-export const createManualTest = async (payload, auditCtx = {}) => {
+export const createManualTest = async (payload, auditCtx = {}, user = null) => {
+  const actorRole = user?.role || auditCtx?.actorRole;
+  const allowPublic = isAdminRole(actorRole);
   const allIds = [
     ...new Set(payload.sections.flatMap((s) => s.questionIds.map(String))),
   ];
@@ -499,7 +501,7 @@ export const createManualTest = async (payload, auditCtx = {}) => {
     questionSnapshots,
     durationSeconds: payload.durationSeconds,
     totalMarks: Math.max(1, totalMarks),
-    isPublic: payload.isPublic ?? true,
+    isPublic: allowPublic ? (payload.isPublic ?? true) : false,
     status: BLUEPRINT_STATUSES.PUBLISHED,
     createdBy: auditCtx.actorId,
   });

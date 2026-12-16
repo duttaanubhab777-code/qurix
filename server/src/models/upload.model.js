@@ -86,6 +86,8 @@ const uploadAssetSchema = new mongoose.Schema(
     },
     format: { type: String, default: "" },
     bytes: { type: Number, default: 0 },
+    sha256: { type: String, trim: true, lowercase: true, default: null, index: true },
+    phash: { type: String, trim: true, lowercase: true, default: null, index: true },
     order: { type: Number, default: 0 },
     processingStatus: {
       type: String,

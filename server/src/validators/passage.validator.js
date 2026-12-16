@@ -20,6 +20,22 @@ export const assetInputSchema = z.object({
   width: z.coerce.number().int().positive().nullable().optional().default(null),
   height: z.coerce.number().int().positive().nullable().optional().default(null),
   altText: z.string().trim().max(300).optional().default(""),
+  sha256: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-f0-9]{64}$/, "Asset sha256 must be a 64-character hex string")
+    .nullable()
+    .optional()
+    .default(null),
+  phash: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .regex(/^[a-f0-9]{16}$/, "Asset phash must be a 16-character hex string")
+    .nullable()
+    .optional()
+    .default(null),
 });
 
 export const contentInputSchema = z

@@ -14,7 +14,8 @@ export const generateAutoTest = async (req, res) => {
 export const createManualTest = async (req, res) => {
   const test = await testService.createManualTest(
     req.validated.body,
-    extractAuditContext(req)
+    extractAuditContext(req),
+    req.user
   );
   return ApiResponse.send(res, 201, "Manual test created successfully", { test });
 };

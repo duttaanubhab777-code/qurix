@@ -22,6 +22,8 @@ import { recordAuditLog } from "../utils/audit.js";
 import {
   computeQuestionContentHash,
   computeOptionsSignature,
+  computePhashDistance,
+  PHASH_SIMILARITY_THRESHOLD,
   computeTokenSimilarity,
   normalizeMathAndText,
   normalizeNumericConfig,
@@ -34,6 +36,7 @@ import {
   filterUnreferencedPublicIds,
 } from "./cloudinary.service.js";
 import { syncPassageQuestionCount } from "./passage.service.js";
+import { createQuestionBodySchema } from "../validators/question.validator.js";
 
 const isAdminRole = (role) => role === ROLES.ADMIN || role === ROLES.SUPER_ADMIN;
 
@@ -117,6 +120,34 @@ const validatePassageReference = async (passageId) => {
   }
 };
 
+const extractAssetPhashes = (doc = {}) => {
+  const phashes = [];
+  const pushFrom = (c) => {
+    if (!c || !Array.isArray(c.assets)) return;
+    for (const a of c.assets) {
+      if (a?.phash && typeof a.phash === "string") {
+        phashes.push(a.phash.trim().toLowerCase());
+      }
+    }
+  };
+  pushFrom(doc.content);
+  if (Array.isArray(doc.options)) {
+    for (const o of doc.options) pushFrom(o?.content);
+  }
+  return [...new Set(phashes)];
+};
+
+const findMinPhashDistance = (phashesA = [], phashesB = []) => {
+  let minDist = Infinity;
+  for (const a of phashesA) {
+    for (const b of phashesB) {
+      const d = computePhashDistance(a, b);
+      if (d < minDist) minDist = d;
+    }
+  }
+  return minDist;
+};
+
 export const checkDuplicateQuestion = async (payload) => {
   const contentHash = computeQuestionContentHash(payload);
   const existing = await Question.findOne({
@@ -127,8 +158,42 @@ export const checkDuplicateQuestion = async (payload) => {
     .select("_id domain type language status content.text createdAt")
     .lean();
 
+  const possibleImageDuplicates = [];
+  if (!existing) {
+    const incomingPhashes = extractAssetPhashes(payload);
+    if (incomingPhashes.length > 0) {
+      const candidates = await Question.find({
+        domain: payload.domain,
+        $or: [
+          { "content.assets.phash": { $nin: [null, ""] } },
+          { "options.content.assets.phash": { $nin: [null, ""] } },
+        ],
+      })
+        .sort({ createdAt: -1 })
+        .limit(300)
+        .select("_id domain type language status content.text content.assets.phash options.content.assets.phash createdAt")
+        .lean();
+
+      for (const cand of candidates) {
+        const candPhashes = extractAssetPhashes(cand);
+        const dist = findMinPhashDistance(incomingPhashes, candPhashes);
+        if (dist <= PHASH_SIMILARITY_THRESHOLD) {
+          possibleImageDuplicates.push({
+            questionId: cand._id.toString(),
+            phashDistance: dist,
+            similarity: Math.round(((64 - dist) / 64) * 100),
+            preview: String(cand.content?.text || "").slice(0, 110) || "(Image-based question)",
+            reason: "Possible duplicate image (similar perceptual hash; review manually)",
+          });
+        }
+      }
+    }
+  }
+
   return {
     isDuplicate: Boolean(existing),
+    possibleDuplicate: possibleImageDuplicates.length > 0,
+    possibleImageDuplicates,
     contentHash,
     existingQuestion: existing || null,
   };
@@ -168,6 +233,7 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items 
       text: item.content?.text || "",
       normText: normalizeMathAndText(item.content?.text || ""),
       hasImage: Boolean(item.content?.assets?.length > 0 || item.hasDiagram),
+      phashes: extractAssetPhashes(item),
     };
   });
 
@@ -188,12 +254,13 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items 
     .setOptions({ strictQuery: false })
     .sort({ createdAt: -1 })
     .limit(400)
-    .select("_id content.text options source status")
+    .select("_id content.text content.assets.phash options source status")
     .lean();
 
   const dbPoolPrepared = dbPool.map((doc) => ({
     id: doc._id.toString(),
     text: doc.content?.text || "",
+    phashes: extractAssetPhashes(doc),
     optionSig: computeOptionsSignature(doc.options || []),
     pyqKey:
       doc.source?.isPyq && doc.source?.year
@@ -249,6 +316,21 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items 
             };
           }
         }
+        if (item.phashes.length > 0 && dbDoc.phashes.length > 0) {
+          const dist = findMinPhashDistance(item.phashes, dbDoc.phashes);
+          if (dist <= PHASH_SIMILARITY_THRESHOLD) {
+            const simPct = Math.round(((64 - dist) / 64) * 100);
+            if (!bestMatch || simPct > bestMatch.similarity) {
+              bestMatch = {
+                status: "POSSIBLE_IMAGE_DUPLICATE",
+                similarity: simPct,
+                id: dbDoc.id,
+                preview: dbDoc.text.slice(0, 110) || "(Image-based question)",
+                reason: `Possible duplicate image (${simPct}% perceptual similarity; review manually)`,
+              };
+            }
+          }
+        }
       }
 
       if (bestMatch) {
@@ -289,7 +371,12 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items 
   }
 
   const exact = results.filter((r) => r.status === "EXACT_DB" || r.status === "EXACT_BATCH" || r.status === "PYQ_MATCH").length;
-  const near = results.filter((r) => r.status === "NEAR_DB" || r.status === "NEAR_BATCH").length;
+  const near = results.filter(
+    (r) =>
+      r.status === "NEAR_DB" ||
+      r.status === "NEAR_BATCH" ||
+      r.status === "POSSIBLE_IMAGE_DUPLICATE"
+  ).length;
 
   return {
     results,
@@ -568,11 +655,34 @@ export const createQuestion = async (payload, auditCtx = {}, actorRole = ROLES.R
     }
   }
 
-  // শুধু ADMIN / SUPER_ADMIN সরাসরি APPROVED স্ট্যাটাসে প্রশ্ন বানাতে পারবে
+  // Unified role-aware status rules on create:
+  // - Non-admin (TEACHER): only DRAFT or PENDING_REVIEW (APPROVED downgrades to PENDING_REVIEW; ARCHIVED/REJECTED forbidden)
+  // - ADMIN: APPROVED requires settings.allowSelfApprove (otherwise PENDING_REVIEW)
+  // - SUPER_ADMIN: allowed to set any valid status
+  const normActorRole = normalizeRole(actorRole || auditCtx.actorRole);
   let resolvedStatus = QUESTION_STATUSES.DRAFT;
   if (payload.status) {
-    if (payload.status === QUESTION_STATUSES.APPROVED && !isAdminRole(actorRole)) {
-      resolvedStatus = QUESTION_STATUSES.PENDING_REVIEW;
+    if (!isAdminRole(normActorRole)) {
+      if (
+        payload.status === QUESTION_STATUSES.ARCHIVED ||
+        payload.status === QUESTION_STATUSES.REJECTED
+      ) {
+        throw ApiError.forbidden(
+          `Role "${normActorRole}" cannot create a question with status "${payload.status}"`
+        );
+      }
+      resolvedStatus =
+        payload.status === QUESTION_STATUSES.APPROVED
+          ? QUESTION_STATUSES.PENDING_REVIEW
+          : payload.status;
+    } else if (
+      payload.status === QUESTION_STATUSES.APPROVED &&
+      normActorRole === ROLES.ADMIN
+    ) {
+      const settings = await getAppSettings();
+      resolvedStatus = settings.allowSelfApprove
+        ? QUESTION_STATUSES.APPROVED
+        : QUESTION_STATUSES.PENDING_REVIEW;
     } else {
       resolvedStatus = payload.status;
     }
@@ -801,9 +911,17 @@ export const updateQuestion = async (id, payload, auditCtx = {}, actor = null) =
     if (payload.metadata) question.metadata = payload.metadata;
   }
 
-  // B2: Role-aware status updates on edit
+  // B2: Unified role-aware status updates on edit
   if (payload.status) {
-    if (actorRole === ROLES.TEACHER) {
+    if (!isAdminRole(actorRole)) {
+      if (
+        payload.status === QUESTION_STATUSES.ARCHIVED ||
+        payload.status === QUESTION_STATUSES.REJECTED
+      ) {
+        throw ApiError.forbidden(
+          `Teachers cannot set question status to "${payload.status}" via PATCH`
+        );
+      }
       question.status =
         payload.status === QUESTION_STATUSES.APPROVED
           ? QUESTION_STATUSES.PENDING_REVIEW
@@ -828,13 +946,29 @@ export const updateQuestion = async (id, payload, auditCtx = {}, actor = null) =
     }
   }
 
-  // Approved question edits: bump version; if edited by a teacher, return to PENDING_REVIEW (A4/B2)
-  if (
-    question.status === QUESTION_STATUSES.APPROVED &&
-    (payload.content || payload.options || payload.answer || payload.solution)
-  ) {
+  // Approved question edits: bump version; if a teacher modifies any substantive field
+  // (content, options, answer, solution, marks, type, difficulty, subject/chapter, academic,
+  // nature, numericConfig, language, passage, or categorySlug), force re-review.
+  const hasSubstantiveEdit = Boolean(
+    payload.content !== undefined ||
+      payload.options !== undefined ||
+      payload.answer !== undefined ||
+      payload.solution !== undefined ||
+      payload.marks !== undefined ||
+      payload.type !== undefined ||
+      payload.difficulty !== undefined ||
+      payload.subjectId !== undefined ||
+      payload.chapterId !== undefined ||
+      payload.academic !== undefined ||
+      payload.nature !== undefined ||
+      payload.numericConfig !== undefined ||
+      payload.language !== undefined ||
+      payload.passageId !== undefined ||
+      payload.categorySlug !== undefined
+  );
+  if (question.status === QUESTION_STATUSES.APPROVED && hasSubstantiveEdit) {
     question.version = (question.version || 1) + 1;
-    if (actorRole === ROLES.TEACHER) {
+    if (!isAdminRole(actorRole)) {
       question.status = QUESTION_STATUSES.PENDING_REVIEW;
     }
   }
@@ -1164,8 +1298,23 @@ export const bulkCreateQuestions = async (
 
   for (let i = 0; i < capped.length; i += 1) {
     const rawItem = capped[i];
+    const parsed = createQuestionBodySchema.safeParse(rawItem);
+    if (!parsed.success) {
+      const fieldErrors = parsed.error.issues.map((issue) => ({
+        path: issue.path.join("."),
+        message: issue.message,
+      }));
+      errors += 1;
+      results.push({
+        index: i,
+        status: "ERROR",
+        error: fieldErrors.map((e) => (e.path ? `${e.path}: ${e.message}` : e.message)).join("; "),
+        fieldErrors,
+      });
+      continue;
+    }
     try {
-      const sanitizedItem = { ...rawItem };
+      const sanitizedItem = { ...parsed.data };
       if (!isAdminRole(normRole)) {
         sanitizedItem.status =
           sanitizedItem.status === QUESTION_STATUSES.PENDING_REVIEW

@@ -2,6 +2,7 @@ import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
 import { logger } from "../config/logger.js";
 import { Question } from "../models/question.model.js";
 import { Passage } from "../models/passage.model.js";
+import { Test } from "../models/test.model.js";
 
 const collectContentPublicIds = (content, targetSet) => {
   if (!content || !Array.isArray(content.assets)) return;
@@ -61,11 +62,25 @@ export const filterUnreferencedPublicIds = async (
     pFilter._id = { $ne: excludePassageId };
   }
 
-  const [referencingQuestions, referencingPassages] = await Promise.all([
+  const tFilter = {
+    $or: [
+      { "questionSnapshots.contentSnapshot.assets.publicId": { $in: uniqueIds } },
+      { "questionSnapshots.optionsSnapshot.content.assets.publicId": { $in: uniqueIds } },
+      { "questionSnapshots.solutionSnapshot.content.assets.publicId": { $in: uniqueIds } },
+      { "passageSnapshots.contentSnapshot.assets.publicId": { $in: uniqueIds } },
+    ],
+  };
+
+  const [referencingQuestions, referencingPassages, referencingTests] = await Promise.all([
     Question.find(qFilter)
       .select("content.assets.publicId options.content.assets.publicId +solution")
       .lean(),
     Passage.find(pFilter).select("content.assets.publicId").lean(),
+    Test.find(tFilter)
+      .select(
+        "questionSnapshots.contentSnapshot.assets.publicId questionSnapshots.optionsSnapshot.content.assets.publicId +questionSnapshots.solutionSnapshot passageSnapshots.contentSnapshot.assets.publicId"
+      )
+      .lean(),
   ]);
 
   const stillReferenced = new Set();
@@ -77,6 +92,26 @@ export const filterUnreferencedPublicIds = async (
   for (const p of referencingPassages) {
     for (const id of extractAssetPublicIds(p)) {
       stillReferenced.add(id);
+    }
+  }
+  for (const t of referencingTests) {
+    if (Array.isArray(t.questionSnapshots)) {
+      for (const qs of t.questionSnapshots) {
+        collectContentPublicIds(qs?.contentSnapshot, stillReferenced);
+        if (Array.isArray(qs?.optionsSnapshot)) {
+          for (const opt of qs.optionsSnapshot) {
+            collectContentPublicIds(opt?.content, stillReferenced);
+          }
+        }
+        if (qs?.solutionSnapshot?.content) {
+          collectContentPublicIds(qs.solutionSnapshot.content, stillReferenced);
+        }
+      }
+    }
+    if (Array.isArray(t.passageSnapshots)) {
+      for (const ps of t.passageSnapshots) {
+        collectContentPublicIds(ps?.contentSnapshot, stillReferenced);
+      }
     }
   }
 

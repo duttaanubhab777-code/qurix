@@ -191,8 +191,9 @@ const baseQuestionBodyFields = {
   metadata: z.record(z.string().trim(), z.string().trim().max(200)).optional(),
 };
 
-export const createQuestionSchema = z.object({
-  body: z.object(baseQuestionBodyFields).superRefine((data, ctx) => {
+export const createQuestionBodySchema = z
+  .object(baseQuestionBodyFields)
+  .superRefine((data, ctx) => {
     if (data.domain === QUESTION_DOMAINS.ACADEMIC) {
       if (!data.subjectId) {
         ctx.addIssue({
@@ -225,7 +226,10 @@ export const createQuestionSchema = z.object({
         message: "passageOrder can only be set when passageId is provided",
       });
     }
-  }),
+  });
+
+export const createQuestionSchema = z.object({
+  body: createQuestionBodySchema,
 });
 
 export const updateQuestionSchema = z.object({
@@ -425,6 +429,6 @@ export const checkDuplicateQuestionSchema = z.object({
 export const bulkCreateQuestionsSchema = z.object({
   body: z.object({
     idempotencyKey: z.string().trim().max(120).optional(),
-    items: z.array(z.any()).min(1).max(200),
+    items: z.array(z.unknown()).min(1).max(200),
   }),
 });
