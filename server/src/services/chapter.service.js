@@ -3,6 +3,7 @@ import { Subject } from "../models/subject.model.js";
 import { AcademicQuestion } from "../models/question.model.js";
 import { Passage } from "../models/passage.model.js";
 import { Blueprint } from "../models/blueprint.model.js";
+import { Test } from "../models/test.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { escapeRegex, safeSlugify } from "../utils/sanitize.js";
@@ -55,6 +56,7 @@ export const listChapters = async (query = {}) => {
     filter.$or = [
       { title: regex },
       { slug: regex },
+      { aliases: regex },
       { "topics.title": regex },
     ];
   }
@@ -108,16 +110,42 @@ export const createChapter = async (payload, auditCtx = {}) => {
     );
   }
 
+  const aliases = [
+    ...new Set((payload.aliases || []).map((a) => String(a || "").trim()).filter(Boolean)),
+  ];
+
   const chapter = await Chapter.create({
     subjectId: payload.subjectId,
     title: payload.title,
     slug: resolvedSlug,
+    aliases,
     classLevels: normalizeClassLevels(payload.classLevels),
     term: payload.term ?? null,
     order: payload.order ?? 0,
     topics: normalizeTopics(payload.topics),
     isActive: payload.isActive ?? true,
   });
+
+  if (payload.linkToSubjectBlueprints !== false) {
+    const bps = await Blueprint.find({ "sections.subjectId": chapter.subjectId });
+    for (const bp of bps) {
+      let modified = false;
+      for (const sec of bp.sections || []) {
+        if (
+          String(sec.subjectId) === String(chapter.subjectId) &&
+          Array.isArray(sec.selectionRules?.chapterIds) &&
+          sec.selectionRules.chapterIds.length > 0 &&
+          !sec.selectionRules.chapterIds.some((cid) => String(cid) === String(chapter._id))
+        ) {
+          sec.selectionRules.chapterIds.push(chapter._id);
+          modified = true;
+        }
+      }
+      if (modified) {
+        await bp.save();
+      }
+    }
+  }
 
   await recordAuditLog({
     ...auditCtx,
@@ -289,4 +317,122 @@ export const deleteChapter = async (id, auditCtx = {}) => {
   });
 
   return { id };
+};
+
+export const mergeChapters = async (sourceId, targetId, auditCtx = {}) => {
+  if (String(sourceId) === String(targetId)) {
+    throw ApiError.badRequest("Source and target chapters must be different");
+  }
+
+  const [source, target] = await Promise.all([
+    Chapter.findById(sourceId),
+    Chapter.findById(targetId),
+  ]);
+
+  if (!source) throw ApiError.notFound("Source chapter not found");
+  if (!target) throw ApiError.notFound("Target chapter not found");
+
+  if (String(source.subjectId) !== String(target.subjectId)) {
+    throw ApiError.badRequest("Cannot merge chapters from different subjects");
+  }
+
+  const [qRes, pRes, tRes] = await Promise.all([
+    AcademicQuestion.updateMany({ chapterId: source._id }, { $set: { chapterId: target._id } }),
+    Passage.updateMany({ chapterId: source._id }, { $set: { chapterId: target._id } }),
+    Test.updateMany(
+      { chapterIds: source._id },
+      { $addToSet: { chapterIds: target._id } }
+    ),
+  ]);
+
+  await Test.updateMany(
+    { chapterIds: source._id },
+    { $pull: { chapterIds: source._id } }
+  );
+
+  // Update all Blueprints referencing source._id
+  const blueprints = await Blueprint.find({
+    $or: [
+      { "sections.selectionRules.chapterIds": source._id },
+      { "sections.selectionRules.chapterRules.weightages.chapterId": source._id },
+    ],
+  });
+
+  let updatedBlueprints = 0;
+  for (const bp of blueprints) {
+    let changed = false;
+    for (const sec of bp.sections || []) {
+      const cids = sec.selectionRules?.chapterIds;
+      if (Array.isArray(cids) && cids.some((id) => String(id) === String(source._id))) {
+        const nextIds = [];
+        const seen = new Set();
+        for (const id of cids) {
+          const mapped = String(id) === String(source._id) ? target._id : id;
+          const key = String(mapped);
+          if (!seen.has(key)) {
+            seen.add(key);
+            nextIds.push(mapped);
+          }
+        }
+        sec.selectionRules.chapterIds = nextIds;
+        changed = true;
+      }
+
+      const weightages = sec.selectionRules?.chapterRules?.weightages;
+      if (Array.isArray(weightages)) {
+        for (const w of weightages) {
+          if (String(w.chapterId) === String(source._id)) {
+            w.chapterId = target._id;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) {
+      await bp.save();
+      updatedBlueprints += 1;
+    }
+  }
+
+  // Merge topics and aliases onto target
+  const existingTopicSlugs = new Set((target.topics || []).map((t) => t.slug));
+  for (const t of source.topics || []) {
+    if (!existingTopicSlugs.has(t.slug)) {
+      target.topics.push(t);
+      existingTopicSlugs.add(t.slug);
+    }
+  }
+  const aliasSet = new Set([
+    ...(target.aliases || []),
+    ...(source.aliases || []),
+    source.title,
+  ].map((a) => String(a || "").trim()).filter((a) => a && a.toLowerCase() !== target.title.toLowerCase()));
+  target.aliases = [...aliasSet];
+  await target.save();
+
+  await Chapter.findByIdAndDelete(source._id);
+
+  await recordAuditLog({
+    ...auditCtx,
+    action: "CHAPTER_MERGED",
+    resourceType: "Chapter",
+    resourceId: target._id,
+    metadata: {
+      sourceChapterId: source._id.toString(),
+      sourceTitle: source.title,
+      targetTitle: target.title,
+      movedQuestions: qRes.modifiedCount || 0,
+      movedPassages: pRes.modifiedCount || 0,
+      updatedBlueprints,
+      updatedTests: tRes.modifiedCount || 0,
+    },
+  });
+
+  return {
+    mergedInto: target.toObject(),
+    movedQuestions: qRes.modifiedCount || 0,
+    movedPassages: pRes.modifiedCount || 0,
+    updatedBlueprints,
+    updatedTests: tRes.modifiedCount || 0,
+  };
 };

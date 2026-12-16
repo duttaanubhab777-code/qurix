@@ -58,6 +58,8 @@ export default function AdminManageTab({
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletingItem, setDeletingItem] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [mergeTargetByChapter, setMergeTargetByChapter] = useState({});
+  const [mergingChapterId, setMergingChapterId] = useState("");
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
@@ -422,21 +424,82 @@ export default function AdminManageTab({
                             .join(" • ")}
                         </p>
                       </div>
-                      <Button
-                        size="xs"
-                        variant="ghost"
-                        icon={TrashIcon}
-                        className="text-red-600 hover:bg-red-50"
-                        onClick={() =>
-                          setDeleteTarget({
-                            kind: "chapter",
-                            id: ch._id,
-                            label: ch.title,
-                          })
-                        }
-                      >
-                        Delete Chapter
-                      </Button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {manageChapters.length > 1 && (
+                          <>
+                            <select
+                              aria-label={`Merge ${ch.title} into`}
+                              value={mergeTargetByChapter[ch._id] || ""}
+                              onChange={(e) =>
+                                setMergeTargetByChapter((prev) => ({
+                                  ...prev,
+                                  [ch._id]: e.target.value,
+                                }))
+                              }
+                              className="rounded-xl border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
+                            >
+                              <option value="">Merge into...</option>
+                              {manageChapters
+                                .filter((other) => other._id !== ch._id)
+                                .map((other) => (
+                                  <option key={other._id} value={other._id}>
+                                    {other.title}
+                                  </option>
+                                ))}
+                            </select>
+                            {mergeTargetByChapter[ch._id] && (
+                              <Button
+                                size="xs"
+                                variant="outline"
+                                loading={mergingChapterId === ch._id}
+                                loadingText="Merging..."
+                                onClick={async () => {
+                                  setMergingChapterId(ch._id);
+                                  try {
+                                    const res = await catalogueApi.mergeChapter(
+                                      ch._id,
+                                      mergeTargetByChapter[ch._id]
+                                    );
+                                    await Promise.all([
+                                      loadManageChapters(selectedSubjectId),
+                                      onReloadCatalogue?.(),
+                                    ]);
+                                    const d = res?.data || {};
+                                    onNotice?.({
+                                      type: "success",
+                                      text: `Merged "${ch.title}" (${d.movedQuestions ?? 0} Qs, ${d.updatedBlueprints ?? 0} Blueprints moved).`,
+                                    });
+                                  } catch (err) {
+                                    onNotice?.({
+                                      type: "error",
+                                      text: getErrorMessage(err, "Merge failed"),
+                                    });
+                                  } finally {
+                                    setMergingChapterId("");
+                                  }
+                                }}
+                              >
+                                Merge
+                              </Button>
+                            )}
+                          </>
+                        )}
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          icon={TrashIcon}
+                          className="text-red-600 hover:bg-red-50"
+                          onClick={() =>
+                            setDeleteTarget({
+                              kind: "chapter",
+                              id: ch._id,
+                              label: ch.title,
+                            })
+                          }
+                        >
+                          Delete Chapter
+                        </Button>
+                      </div>
                     </div>
 
                     {ch.topics?.length > 0 && (

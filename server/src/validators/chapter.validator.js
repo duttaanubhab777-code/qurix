@@ -46,8 +46,10 @@ export const createChapterSchema = z.object({
       .default([]),
     term: optionalTermSchema,
     order: z.coerce.number().int().min(0).optional().default(0),
+    aliases: z.array(z.string().trim().min(1).max(150)).optional().default([]),
     topics: z.array(topicInputSchema).optional().default([]),
     isActive: z.boolean().optional().default(true),
+    linkToSubjectBlueprints: z.boolean().optional().default(true),
   }),
 });
 
@@ -69,6 +71,7 @@ export const updateChapterSchema = z.object({
         .transform((val) => (val === "" ? null : val))
         .optional(),
       order: z.coerce.number().int().min(0).optional(),
+      aliases: z.array(z.string().trim().min(1).max(150)).optional(),
       topics: z.array(topicInputSchema).optional(),
       isActive: z.boolean().optional(),
     })
@@ -107,5 +110,14 @@ export const removeChapterTopicSchema = z.object({
   params: z.object({
     id: objectIdSchema,
     topicSlug: slugFormatSchema,
+  }),
+});
+
+export const mergeChapterSchema = z.object({
+  params: z.object({
+    id: objectIdSchema,
+  }),
+  body: z.object({
+    targetChapterId: objectIdSchema,
   }),
 });

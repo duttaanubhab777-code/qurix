@@ -76,8 +76,10 @@ export default function CodeImportTab({
   const [parseError, setParseError] = useState("");
   const [checkingDupes, setCheckingDupes] = useState(false);
 
-  const [autoCreateSyllabus, setAutoCreateSyllabus] = useState(true);
+  const [autoCreateSyllabus, setAutoCreateSyllabus] = useState(false);
   const [updateDuplicates, setUpdateDuplicates] = useState(false);
+  const [subjectChapters, setSubjectChapters] = useState({});
+  const [chapterMappings, setChapterMappings] = useState({});
   const [statusOverride, setStatusOverride] = useState("");
   const [expandedSol, setExpandedSol] = useState({});
 
@@ -101,17 +103,104 @@ export default function CodeImportTab({
     return { total, selected, dupes, graphsReady, needsGraph, invalid };
   }, [items]);
 
+  const chapterEntries = useMemo(() => {
+    const map = new Map();
+    const subjectById = new Map(subjects.map((s) => [s._id, s]));
+    for (const it of items) {
+      if (it.domain !== "ACADEMIC" || !it.matchedSubjectId || !it.chapterTitle) continue;
+      const key = `${it.matchedSubjectId}|${norm(it.chapterTitle)}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          subjectId: it.matchedSubjectId,
+          subjectName: subjectById.get(it.matchedSubjectId)?.name || it.subjectName || "Subject",
+          chapterTitle: it.chapterTitle,
+          classLevel: it.classLevel || "11",
+          count: 0,
+        });
+      }
+      map.get(key).count += 1;
+    }
+    for (const pSpec of passages) {
+      if (!pSpec.matchedSubjectId || !pSpec.chapterTitle) continue;
+      const key = `${pSpec.matchedSubjectId}|${norm(pSpec.chapterTitle)}`;
+      if (!map.has(key)) {
+        map.set(key, {
+          key,
+          subjectId: pSpec.matchedSubjectId,
+          subjectName: subjectById.get(pSpec.matchedSubjectId)?.name || pSpec.subjectName || "Subject",
+          chapterTitle: pSpec.chapterTitle,
+          classLevel: pSpec.classLevel || "11",
+          count: 0,
+        });
+      }
+    }
+    return Array.from(map.values());
+  }, [items, passages, subjects]);
+
+  const pendingChapterApprovals = useMemo(
+    () => chapterEntries.filter((entry) => !chapterMappings[entry.key]?.chapterId),
+    [chapterEntries, chapterMappings]
+  );
+
+  const hasPendingChapterApprovals = pendingChapterApprovals.length > 0;
+
   const runParseAndCheck = async (codeText) => {
     setParseError("");
     try {
       const parsed = parseQurixCodePack(codeText, { subjects, exams });
       setPackMeta({ title: parsed.title, schema: parsed.schema });
-      setAutoCreateSyllabus(parsed.autoCreateSyllabus);
+      setAutoCreateSyllabus(Boolean(parsed.autoCreateSyllabus));
       setPassages(parsed.passages || []);
       setItems(parsed.items);
 
-      // Run server-side Smart Duplicate Check immediately
+      // Run server-side Smart Duplicate Check & preload chapters for mapping/approval
       setCheckingDupes(true);
+      try {
+        const uniqueSubIds = Array.from(
+          new Set(
+            [...parsed.items, ...(parsed.passages || [])]
+              .map((x) => x.matchedSubjectId)
+              .filter(Boolean)
+          )
+        );
+        const chaptersBySub = {};
+        await Promise.all(
+          uniqueSubIds.map(async (sid) => {
+            try {
+              const chRes = await catalogueApi.listChapters({ subjectId: sid, limit: 500 });
+              chaptersBySub[sid] = chRes?.data?.chapters || [];
+            } catch {
+              chaptersBySub[sid] = [];
+            }
+          })
+        );
+        setSubjectChapters(chaptersBySub);
+
+        const nextMappings = {};
+        const seedEntry = (sid, title) => {
+          if (!sid || !title) return;
+          const key = `${sid}|${norm(title)}`;
+          if (nextMappings[key]) return;
+          const list = chaptersBySub[sid] || [];
+          const targetNorm = norm(title);
+          const matched = list.find(
+            (ch) =>
+              norm(ch.title) === targetNorm ||
+              (Array.isArray(ch.aliases) && ch.aliases.some((al) => norm(al) === targetNorm))
+          );
+          nextMappings[key] = matched
+            ? { chapterId: matched._id, matchedTitle: matched.title, approved: true, autoMatched: true, linkToBlueprints: true }
+            : { chapterId: "", matchedTitle: "", approved: false, autoMatched: false, linkToBlueprints: true };
+        };
+        parsed.items.forEach((it) => {
+          if (it.domain === "ACADEMIC") seedEntry(it.matchedSubjectId, it.chapterTitle);
+        });
+        (parsed.passages || []).forEach((ps) => seedEntry(ps.matchedSubjectId, ps.chapterTitle));
+        setChapterMappings(nextMappings);
+      } catch {
+        // non-blocking
+      }
       try {
         const firstMatchedSub = parsed.items.find((i) => i.matchedSubjectId)?.matchedSubjectId || "";
         const res = await questionApi.bulkCheckDuplicates({
@@ -151,6 +240,8 @@ export default function CodeImportTab({
       setPassages([]);
       setItems([]);
       setPackMeta(null);
+      setChapterMappings({});
+      setSubjectChapters({});
     }
   };
 
@@ -259,6 +350,54 @@ export default function CodeImportTab({
     return null;
   };
 
+  const handleApproveCreateChapter = async (entry) => {
+    const current = chapterMappings[entry.key] || { linkToBlueprints: true };
+    setChapterMappings((prev) => ({
+      ...prev,
+      [entry.key]: { ...current, creating: true, error: "" },
+    }));
+    try {
+      const payload = {
+        ...makeAutoChapterPayload(entry.chapterTitle, entry.subjectId, entry.classLevel),
+        linkToSubjectBlueprints: current.linkToBlueprints !== false,
+      };
+      const res = await catalogueApi.createChapter(payload);
+      const created = res?.data?.chapter;
+      if (!created?._id) throw new Error(`Could not create chapter "${entry.chapterTitle}"`);
+
+      setSubjectChapters((prev) => ({
+        ...prev,
+        [entry.subjectId]: [...(prev[entry.subjectId] || []), created],
+      }));
+      setChapterMappings((prev) => ({
+        ...prev,
+        [entry.key]: {
+          chapterId: created._id,
+          matchedTitle: created.title || entry.chapterTitle,
+          approved: true,
+          autoMatched: false,
+          linkToBlueprints: current.linkToBlueprints !== false,
+          creating: false,
+          error: "",
+        },
+      }));
+      onCatalogueChanged?.();
+      onNotice?.(
+        "success",
+        `Chapter "${created.title || entry.chapterTitle}" approved & created${
+          current.linkToBlueprints !== false ? " (linked to exam blueprints)" : ""
+        }.`
+      );
+    } catch (err) {
+      const msg = getErrorMessage(err, "Failed to create chapter");
+      setChapterMappings((prev) => ({
+        ...prev,
+        [entry.key]: { ...current, creating: false, error: msg },
+      }));
+      onNotice?.("error", msg);
+    }
+  };
+
   const handleBatchUpload = async () => {
     const queue = items.filter((it) => it.selected && it.errors.length === 0 && it.uploadState !== "saved");
     if (queue.length === 0) {
@@ -292,28 +431,25 @@ export default function CodeImportTab({
       return created._id;
     };
 
-    const resolveChapterId = async (subjectId, chapterTitle, classLevel) => {
+    const resolveChapterId = async (subjectId, chapterTitle) => {
       const cacheKey = `${subjectId}|${norm(chapterTitle)}`;
+      const mapped = chapterMappings[cacheKey]?.chapterId;
+      if (mapped) return mapped;
       if (chapterCache.has(cacheKey)) return chapterCache.get(cacheKey);
-      // Fetch existing chapters for this subject once
+      // Fetch existing chapters for this subject once (matching title + aliases)
       const listKey = `__loaded_${subjectId}`;
       if (!chapterCache.has(listKey)) {
-        const res = await catalogueApi.listChapters({ subjectId, limit: 200 });
+        const res = await catalogueApi.listChapters({ subjectId, limit: 500 });
         (res?.data?.chapters || []).forEach((ch) => {
           chapterCache.set(`${subjectId}|${norm(ch.title)}`, ch._id);
+          if (Array.isArray(ch.aliases)) {
+            ch.aliases.forEach((al) => chapterCache.set(`${subjectId}|${norm(al)}`, ch._id));
+          }
         });
         chapterCache.set(listKey, true);
       }
       if (chapterCache.has(cacheKey)) return chapterCache.get(cacheKey);
-      if (!autoCreateSyllabus) throw new Error(`Chapter "${chapterTitle}" not found`);
-      const createdRes = await catalogueApi.createChapter(
-        makeAutoChapterPayload(chapterTitle, subjectId, classLevel)
-      );
-      const created = createdRes?.data?.chapter;
-      if (!created?._id) throw new Error(`Could not create chapter "${chapterTitle}"`);
-      chapterCache.set(cacheKey, created._id);
-      syllabusModified = true;
-      return created._id;
+      throw new Error(`Chapter "${chapterTitle}" requires Admin approval or mapping before upload.`);
     };
 
     const resolveTopicSlug = async (chapterId, topicTitle) => {
@@ -552,7 +688,7 @@ export default function CodeImportTab({
                 onChange={(e) => setAutoCreateSyllabus(e.target.checked)}
                 className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
               />
-              <span>Auto-create missing chapters &amp; topics</span>
+              <span>Auto-add new topics to matched chapters</span>
             </label>
 
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-indigo-800">
@@ -665,7 +801,7 @@ export default function CodeImportTab({
                   icon={CheckCircleIcon}
                   loading={uploading}
                   loadingText={`Uploading ${progress.done}/${progress.total}...`}
-                  disabled={stats.selected === 0 || checkingDupes}
+                  disabled={stats.selected === 0 || checkingDupes || hasPendingChapterApprovals}
                   onClick={handleBatchUpload}
                 >
                   Upload {stats.selected} Questions
@@ -688,6 +824,135 @@ export default function CodeImportTab({
               </div>
             )}
           </div>
+
+          {/* Chapter Mapping & Admin Approval Gate */}
+          {chapterEntries.length > 0 && (
+            <div
+              className={`rounded-3xl border p-4 shadow-xs sm:p-5 space-y-3 ${
+                hasPendingChapterApprovals
+                  ? "border-amber-300 bg-amber-50/70"
+                  : "border-emerald-200 bg-emerald-50/40"
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-extrabold uppercase tracking-wider text-[#0B1A4A]">
+                    Chapter Mapping &amp; Admin Approval
+                  </h4>
+                  <p className="text-[11px] font-medium text-slate-600">
+                    {hasPendingChapterApprovals
+                      ? "Unmatched chapters will NOT be auto-created. Select an existing chapter or approve & create a new one below."
+                      : "All incoming chapters are mapped to existing syllabus chapters. You can override any mapping below."}
+                  </p>
+                </div>
+                {hasPendingChapterApprovals && (
+                  <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[11px] font-extrabold text-amber-900">
+                    {pendingChapterApprovals.length} Approval Required
+                  </span>
+                )}
+              </div>
+
+              <div className="space-y-2.5">
+                {chapterEntries.map((entry) => {
+                  const mapping = chapterMappings[entry.key] || {};
+                  const options = subjectChapters[entry.subjectId] || [];
+                  const isMapped = Boolean(mapping.chapterId);
+                  return (
+                    <div
+                      key={entry.key}
+                      className="flex flex-col gap-2 rounded-2xl border border-slate-200/90 bg-white p-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-extrabold text-[#0B1A4A]">
+                            {entry.subjectName} &rarr; &ldquo;{entry.chapterTitle}&rdquo;
+                          </span>
+                          {entry.count > 0 && (
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              {entry.count} Q{entry.count === 1 ? "" : "s"}
+                            </span>
+                          )}
+                          {isMapped ? (
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-700">
+                              {mapping.autoMatched ? "Matched" : "Approved"}
+                            </span>
+                          ) : (
+                            <span className="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-900">
+                              Approval Required
+                            </span>
+                          )}
+                        </div>
+                        {mapping.error && (
+                          <p className="text-[11px] font-semibold text-red-600">{mapping.error}</p>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <select
+                          aria-label={`Select chapter for ${entry.chapterTitle}`}
+                          value={mapping.chapterId || ""}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            const chosen = options.find((c) => c._id === val);
+                            setChapterMappings((prev) => ({
+                              ...prev,
+                              [entry.key]: {
+                                ...(prev[entry.key] || { linkToBlueprints: true }),
+                                chapterId: val,
+                                matchedTitle: chosen?.title || "",
+                                approved: Boolean(val),
+                                autoMatched: false,
+                                error: "",
+                              },
+                            }));
+                          }}
+                          className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 outline-none focus:border-blue-500"
+                        >
+                          <option value="">-- Select existing chapter --</option>
+                          {options.map((ch) => (
+                            <option key={ch._id} value={ch._id}>
+                              {ch.title}
+                            </option>
+                          ))}
+                        </select>
+
+                        {!isMapped && (
+                          <>
+                            <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-slate-700">
+                              <input
+                                type="checkbox"
+                                checked={mapping.linkToBlueprints !== false}
+                                onChange={(e) =>
+                                  setChapterMappings((prev) => ({
+                                    ...prev,
+                                    [entry.key]: {
+                                      ...(prev[entry.key] || {}),
+                                      linkToBlueprints: e.target.checked,
+                                    },
+                                  }))
+                                }
+                                className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600"
+                              />
+                              <span>Add to Blueprints</span>
+                            </label>
+                            <Button
+                              size="xs"
+                              variant="primary"
+                              loading={Boolean(mapping.creating)}
+                              loadingText="Creating..."
+                              onClick={() => handleApproveCreateChapter(entry)}
+                            >
+                              Approve &amp; Create Chapter
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Passages Preview */}
           {passages.length > 0 && (

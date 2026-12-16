@@ -9,6 +9,7 @@ export const catalogueApi = {
   deleteSubject: (id) => api.delete(`/subjects/${id}`).then((r) => r.data),
   createChapter: (payload) => api.post("/chapters", payload).then((r) => r.data),
   deleteChapter: (id) => api.delete(`/chapters/${id}`).then((r) => r.data),
+  mergeChapter: (sourceId, targetChapterId) => api.post(`/chapters/${sourceId}/merge`, { targetChapterId }).then((r) => r.data),
   addChapterTopic: (chapterId, payload) =>
     api.post(`/chapters/${chapterId}/topics`, payload).then((r) => r.data),
   removeChapterTopic: (chapterId, topicSlug) =>

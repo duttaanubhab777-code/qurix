@@ -25,7 +25,8 @@ const CHAPTER_SEEDS_BY_SUBJECT_CODE = {
     PHY: [
         // Class 11
         {
-            title: "Units, Dimensions and Error Analysis",
+            title: "Units and Measurements",
+            aliases: ["Units, Dimensions and Error Analysis"],
             classLevels: ["11"],
             term: "SEM_1",
             order: 1,
@@ -1117,6 +1118,7 @@ export const seedSubjectsAndChapters = async () => {
                         classLevels: ch.classLevels || [],
                         term: ch.term ?? null,
                         order: ch.order ?? 0,
+                        aliases: ch.aliases || [],
                         topics,
                         isActive: true
                     }

@@ -11,6 +11,7 @@ import {
   chapterIdParamSchema,
   addChapterTopicSchema,
   removeChapterTopicSchema,
+  mergeChapterSchema,
 } from "../validators/chapter.validator.js";
 
 const router = Router();
@@ -24,6 +25,7 @@ router.get("/:id", validate(chapterIdParamSchema), chapterController.getChapterB
 router.post("/", ...canCreateChapter, validate(createChapterSchema), chapterController.createChapter);
 router.patch("/:id", ...canManageChapter, validate(updateChapterSchema), chapterController.updateChapter);
 router.delete("/:id", ...canManageChapter, validate(chapterIdParamSchema), chapterController.deleteChapter);
+router.post("/:id/merge", ...canManageChapter, validate(mergeChapterSchema), chapterController.mergeChapter);
 
 router.post(
   "/:id/topics",

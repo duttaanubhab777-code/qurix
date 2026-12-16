@@ -71,3 +71,12 @@ export const deleteChapter = async (req, res) => {
   );
   return ApiResponse.send(res, 200, "Chapter deleted successfully", result);
 };
+
+export const mergeChapter = async (req, res) => {
+  const result = await chapterService.mergeChapters(
+    req.validated.params.id,
+    req.validated.body.targetChapterId,
+    extractAuditContext(req)
+  );
+  return ApiResponse.send(res, 200, "Chapter merged successfully", result);
+};

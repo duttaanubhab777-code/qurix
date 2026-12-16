@@ -533,7 +533,7 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
   return {
     schema: parsed.schema || QURIX_PACK_SCHEMA,
     title: parsed.title || defaults.chapter || "Qurix Code Pack",
-    autoCreateSyllabus: parsed.autoCreateSyllabus ?? true,
+    autoCreateSyllabus: parsed.autoCreateSyllabus ?? false,
     passages,
     items,
   };
@@ -717,7 +717,7 @@ export const makeAutoSubjectPayload = (name) => ({
 export const SAMPLE_QURIX_PACK = {
   schema: QURIX_PACK_SCHEMA,
   title: "Basic Mathematics DPP — JEE Main PYQs",
-  autoCreateSyllabus: true,
+  autoCreateSyllabus: false,
   defaults: {
     exam: "JEE_MAIN",
     subject: "Mathematics",
