@@ -57,6 +57,7 @@ export default function AdminManageTab({
   const [loadingChapters, setLoadingChapters] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletingItem, setDeletingItem] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
 
   const loadOverview = useCallback(async () => {
     setLoadingOverview(true);
@@ -156,6 +157,7 @@ export default function AdminManageTab({
   const handleConfirmDeleteSyllabus = async () => {
     if (!deleteTarget) return;
     setDeletingItem(true);
+    setDeleteError("");
     try {
       if (deleteTarget.kind === "subject") {
         await catalogueApi.deleteSubject(deleteTarget.id);
@@ -167,16 +169,18 @@ export default function AdminManageTab({
         onNotice?.({ type: "success", text: `Deleted subject "${deleteTarget.label}".` });
       } else if (deleteTarget.kind === "chapter") {
         await catalogueApi.deleteChapter(deleteTarget.id);
-        await loadManageChapters(selectedSubjectId);
+        await Promise.all([loadManageChapters(selectedSubjectId), onReloadCatalogue?.()]);
         onNotice?.({ type: "success", text: `Deleted chapter "${deleteTarget.label}".` });
       } else if (deleteTarget.kind === "topic") {
         await catalogueApi.removeChapterTopic(deleteTarget.chapterId, deleteTarget.slug);
-        await loadManageChapters(selectedSubjectId);
+        await Promise.all([loadManageChapters(selectedSubjectId), onReloadCatalogue?.()]);
         onNotice?.({ type: "success", text: `Removed topic "${deleteTarget.label}".` });
       }
       setDeleteTarget(null);
     } catch (err) {
-      onNotice?.({ type: "error", text: getErrorMessage(err, "Delete failed") });
+      const msg = getErrorMessage(err, "Delete failed");
+      setDeleteError(msg);
+      onNotice?.({ type: "error", text: msg });
     } finally {
       setDeletingItem(false);
     }
@@ -537,14 +541,14 @@ export default function AdminManageTab({
       {/* Syllabus Delete Confirmation Modal */}
       <Modal
         open={Boolean(deleteTarget)}
-        onClose={() => !deletingItem && setDeleteTarget(null)}
+        onClose={() => { if (!deletingItem) { setDeleteTarget(null); setDeleteError(""); } }}
         title={`Delete ${deleteTarget?.kind || "item"}?`}
         subtitle={deleteTarget?.label || ""}
         icon={TrashIcon}
         tone="red"
         footer={
           <>
-            <Button variant="outline" disabled={deletingItem} onClick={() => setDeleteTarget(null)}>
+            <Button variant="outline" disabled={deletingItem} onClick={() => { setDeleteTarget(null); setDeleteError(""); }}>
               Cancel
             </Button>
             <Button
@@ -561,8 +565,13 @@ export default function AdminManageTab({
       >
         <p className="text-sm text-slate-600">
           Are you sure you want to delete <b>{deleteTarget?.label}</b>? Items still referenced by
-          existing questions are protected by the server.
+          existing questions, passages, or blueprints are protected by the server.
         </p>
+        {deleteError && (
+          <div className="mt-3 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+            {deleteError}
+          </div>
+        )}
       </Modal>
     </div>
   );

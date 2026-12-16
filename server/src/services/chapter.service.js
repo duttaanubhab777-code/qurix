@@ -1,6 +1,8 @@
 import { Chapter } from "../models/chapter.model.js";
 import { Subject } from "../models/subject.model.js";
-import { Question } from "../models/question.model.js";
+import { AcademicQuestion } from "../models/question.model.js";
+import { Passage } from "../models/passage.model.js";
+import { Blueprint } from "../models/blueprint.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { escapeRegex, safeSlugify } from "../utils/sanitize.js";
@@ -249,10 +251,30 @@ export const deleteChapter = async (id, auditCtx = {}) => {
     throw ApiError.notFound("Chapter not found");
   }
 
-  const hasQuestions = await Question.exists({ chapterId: id });
-  if (hasQuestions) {
+  const [linkedQuestions, linkedPassages, linkedBlueprints] = await Promise.all([
+    AcademicQuestion.countDocuments({ chapterId: id }),
+    Passage.countDocuments({ chapterId: id }),
+    Blueprint.countDocuments({
+      $or: [
+        { "sections.selectionRules.chapterIds": id },
+        { "sections.selectionRules.chapterRules.weightages.chapterId": id },
+      ],
+    }),
+  ]);
+
+  if (linkedQuestions > 0) {
     throw ApiError.conflict(
-      "Cannot delete chapter linked to existing questions; deactivate it instead"
+      `Cannot delete chapter: ${linkedQuestions} question(s) (including drafts/archived) are still linked to it; move or delete them first, or deactivate the chapter`
+    );
+  }
+  if (linkedPassages > 0) {
+    throw ApiError.conflict(
+      `Cannot delete chapter: ${linkedPassages} passage(s) are still linked to it; unlink or delete them first`
+    );
+  }
+  if (linkedBlueprints > 0) {
+    throw ApiError.conflict(
+      `Cannot delete chapter: referenced by ${linkedBlueprints} exam blueprint(s); remove it from the blueprint first`
     );
   }
 

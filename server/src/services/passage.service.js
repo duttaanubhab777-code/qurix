@@ -12,6 +12,7 @@ import {
   extractAssetPublicIds,
   cleanupReplacedAssets,
   destroyAssetsByPublicIds,
+  filterUnreferencedPublicIds,
 } from "./cloudinary.service.js";
 
 /**
@@ -223,14 +224,21 @@ export const deletePassage = async (id, auditCtx = {}) => {
 
   const publicIds = extractAssetPublicIds(passage);
   await Passage.deleteOne({ _id: id });
-  await destroyAssetsByPublicIds(publicIds);
+  const unreferencedIds = await filterUnreferencedPublicIds(publicIds, {
+    excludePassageId: id,
+  });
+  await destroyAssetsByPublicIds(unreferencedIds);
 
   await recordAuditLog({
     ...auditCtx,
     action: "PASSAGE_DELETED",
     resourceType: "Passage",
     resourceId: id,
-    metadata: { title: passage.title, destroyedAssets: publicIds.length },
+    metadata: {
+      title: passage.title,
+      destroyedAssets: unreferencedIds.length,
+      retainedSharedAssets: publicIds.length - unreferencedIds.length,
+    },
   });
 
   return { id };

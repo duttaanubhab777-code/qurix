@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
 import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
 import { User } from "../../src/models/user.model.js";
+import { Notification } from "../../src/models/notification.model.js";
 import { Subject } from "../../src/models/subject.model.js";
 import { Chapter } from "../../src/models/chapter.model.js";
 import { AcademicQuestion } from "../../src/models/question.model.js";
@@ -174,5 +175,16 @@ describe("Bug #23 — Manual grading points recalculation, teacher scoping, and 
       { id: admin._id.toString(), role: ROLES.ADMIN }
     );
     expect(adminGraded.result.pendingManualCount).toBe(0);
+
+    // Bug H3: Notification body must show real totalMarks (e.g. 4/4), never undefined
+    const notif = await Notification.findOne({
+      userId: student._id,
+      type: "GRADING_COMPLETED",
+    })
+      .sort({ createdAt: -1 })
+      .lean();
+    expect(notif).toBeTruthy();
+    expect(notif.body).toContain("Score: 4/4");
+    expect(notif.body).not.toContain("undefined");
   });
 });

@@ -1,6 +1,8 @@
 import { User } from "../models/user.model.js";
 import { Result } from "../models/result.model.js";
 import { Test } from "../models/test.model.js";
+import { TestAttempt } from "../models/attempt.model.js";
+import { evaluateTestAttempt } from "../utils/calculate-score.js";
 import { ApiError } from "../utils/ApiError.js";
 import { PointTransaction } from "../models/point-transaction.model.js";
 import { Subject } from "../models/subject.model.js";
@@ -305,14 +307,24 @@ export const getStudentOverview = async (userId, now = new Date()) => {
 };
 
 
-export const getTestAnalytics = async (testId) => {
-  const test = await Test.findById(testId).select("title mode maxMarks totalQuestions").lean();
+export const getTestAnalytics = async (testId, actor = null) => {
+  const test = await Test.findById(testId)
+    .select("+questionSnapshots.answerSnapshot")
+    .lean();
   if (!test) {
     throw ApiError.notFound("Test not found");
   }
 
+  if (actor && normalizeRole(actor.role) === ROLES.TEACHER) {
+    const ownerId = test.createdBy?.toString();
+    const actorId = (actor.id || actor._id || "").toString();
+    if (!ownerId || ownerId !== actorId) {
+      throw ApiError.forbidden("Teachers can only view analytics for tests they created");
+    }
+  }
+
   const results = await Result.find({ testId })
-    .select("obtainedMarks maxMarks percentage accuracy questionResults")
+    .select("attemptId obtainedMarks totalMarks percentage accuracyPercent")
     .lean();
 
   const totalAttempts = results.length;
@@ -320,7 +332,9 @@ export const getTestAnalytics = async (testId) => {
     return {
       testId: test._id.toString(),
       title: test.title,
-      mode: test.mode,
+      testKind: test.testKind,
+      mode: test.testKind,
+      totalMarks: test.totalMarks,
       totalAttempts: 0,
       avgScore: 0,
       avgPercentage: 0,
@@ -336,23 +350,38 @@ export const getTestAnalytics = async (testId) => {
   let sumAcc = 0;
   let highestScore = -Infinity;
   let lowestScore = Infinity;
-  const qMap = new Map();
 
   for (const r of results) {
     const sc = Number(r.obtainedMarks) || 0;
     sumScore += sc;
     sumPct += Number(r.percentage) || 0;
-    sumAcc += Number(r.accuracy) || 0;
+    sumAcc += Number(r.accuracyPercent) || 0;
     if (sc > highestScore) highestScore = sc;
     if (sc < lowestScore) lowestScore = sc;
+  }
 
-    for (const qr of r.questionResults || []) {
-      const qid = qr.questionId?.toString();
-      if (!qid) continue;
-      const entry = qMap.get(qid) || { questionId: qid, attempts: 0, correct: 0 };
-      entry.attempts += 1;
-      if (qr.status === "CORRECT" || qr.isCorrect) entry.correct += 1;
-      qMap.set(qid, entry);
+  const qMap = new Map();
+  const attemptIds = results.map((r) => r.attemptId).filter(Boolean);
+  if (attemptIds.length > 0 && Array.isArray(test.questionSnapshots) && test.questionSnapshots.length > 0) {
+    const attempts = await TestAttempt.find({ _id: { $in: attemptIds } })
+      .select("responses")
+      .lean();
+    for (const attempt of attempts) {
+      const evaluated = evaluateTestAttempt({ testDoc: test, attemptDoc: attempt });
+      for (const qr of evaluated.questionResults || []) {
+        if (qr.status === "UNANSWERED") continue;
+        const qid = qr.questionId?.toString();
+        if (!qid) continue;
+        const entry = qMap.get(qid) || {
+          questionId: qid,
+          position: qr.position ?? null,
+          attempts: 0,
+          correct: 0,
+        };
+        entry.attempts += 1;
+        if (qr.status === "CORRECT") entry.correct += 1;
+        qMap.set(qid, entry);
+      }
     }
   }
 
@@ -361,13 +390,15 @@ export const getTestAnalytics = async (testId) => {
       ...q,
       accuracy: q.attempts > 0 ? Math.round((q.correct / q.attempts) * 100) : 0,
     }))
-    .sort((a, b) => a.accuracy - b.accuracy)
+    .sort((a, b) => a.accuracy - b.accuracy || (a.position ?? 0) - (b.position ?? 0))
     .slice(0, 5);
 
   return {
     testId: test._id.toString(),
     title: test.title,
-    mode: test.mode,
+    testKind: test.testKind,
+    mode: test.testKind,
+    totalMarks: test.totalMarks,
     totalAttempts,
     avgScore: Number((sumScore / totalAttempts).toFixed(2)),
     avgPercentage: Number((sumPct / totalAttempts).toFixed(2)),

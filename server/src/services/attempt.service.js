@@ -1034,7 +1034,7 @@ export const gradeManualResponses = async (
       userId: attempt.userId,
       type: "GRADING_COMPLETED",
       title: `Grading updated for ${test.title || "your test"}`,
-      body: `Score: ${evaluated.obtainedMarks}/${evaluated.maxMarks} (${evaluated.percentage}%). Tap to view detailed results.`,
+      body: `Score: ${evaluated.obtainedMarks}/${evaluated.totalMarks} (${evaluated.percentage}%). Tap to view detailed results.`,
       link: result?._id ? `/results/${result._id}` : "/results",
       meta: {
         attemptId: attempt._id.toString(),
