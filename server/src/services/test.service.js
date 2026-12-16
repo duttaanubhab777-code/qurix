@@ -294,29 +294,56 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
         candidates = deduplicateByTranslationGroup(candidates, LANGUAGES.EN);
       }
 
-      const picked = selectQuestionsForSection({
-        sectionKey: sec.key,
-        candidates,
-        questionCount: sec.questionCount,
-        difficultyMix: rules.difficultyMix || { easy: 20, medium: 40, hard: 40 },
-        chapterRules: rules.chapterRules || {},
-        passageRules: rules.passageRules || {
-          allowPassages: false,
-          maxPassages: 0,
-          atomicGroup: true,
-        },
-        pyqMix: rules.pyqMix || null,
-        recentlyAttemptedIds,
-        mistakeQuestionIds,
-        mistakeRevisionRatio: policy.mistakeRevisionRatio || 0,
-        weakTopicSlugs,
-        prioritizeWeakTopics: policy.prioritizeWeakTopics ?? true,
-        shuffleQuestions: instructions.shuffleQuestions ?? true,
-        fallbackStrategy:
-          payload.fallbackStrategy ||
-          policy.fallbackStrategy ||
-          FALLBACK_STRATEGIES.RELAX_DIFFICULTY,
-      });
+      let picked;
+      try {
+        picked = selectQuestionsForSection({
+          sectionKey: sec.key,
+          candidates,
+          questionCount: sec.questionCount,
+          difficultyMix: rules.difficultyMix || { easy: 20, medium: 40, hard: 40 },
+          chapterRules: rules.chapterRules || {},
+          passageRules: rules.passageRules || {
+            allowPassages: false,
+            maxPassages: 0,
+            atomicGroup: true,
+          },
+          pyqMix: rules.pyqMix || null,
+          recentlyAttemptedIds,
+          mistakeQuestionIds,
+          mistakeRevisionRatio: policy.mistakeRevisionRatio || 0,
+          weakTopicSlugs,
+          prioritizeWeakTopics: policy.prioritizeWeakTopics ?? true,
+          shuffleQuestions: instructions.shuffleQuestions ?? true,
+          fallbackStrategy:
+            payload.fallbackStrategy ||
+            policy.fallbackStrategy ||
+            FALLBACK_STRATEGIES.RELAX_DIFFICULTY,
+        });
+      } catch (err) {
+        if (
+          err instanceof ApiError &&
+          /Insufficient approved questions/i.test(err.message) &&
+          blueprint.domain === QUESTION_DOMAINS.ACADEMIC &&
+          blueprint.examId
+        ) {
+          const baseWithoutExam = { ...qFilter };
+          delete baseWithoutExam.$or;
+          delete baseWithoutExam["academic.examIds"];
+          const untaggedExcluded = await Question.countDocuments({
+            ...baseWithoutExam,
+            $and: [
+              { $or: [{ "academic.examIds": { $exists: false } }, { "academic.examIds": { $size: 0 } }] },
+              { $or: [{ "source.examCode": { $exists: false } }, { "source.examCode": null }, { "source.examCode": "" }] },
+            ],
+          });
+          if (untaggedExcluded > 0) {
+            throw ApiError.badRequest(
+              `${err.message} (${untaggedExcluded} matching question(s) excluded because they have no exam tag [academic.examIds / source.examCode])`
+            );
+          }
+        }
+        throw err;
+      }
 
       for (const q of picked) {
         usedQuestionIds.add(q._id.toString());
@@ -415,18 +442,45 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
     payload.language === "ALL"
       ? deduplicateByTranslationGroup(rawCustomCandidates, LANGUAGES.EN)
       : rawCustomCandidates;
-  const picked = selectQuestionsForSection({
-    sectionKey: "PRACTICE_MAIN",
-    candidates,
-    questionCount: payload.questionCount,
-    difficultyMix: payload.difficultyMix || { easy: 20, medium: 40, hard: 40 },
-    passageRules: { allowPassages: true, maxPassages: 2, atomicGroup: true },
-    recentlyAttemptedIds,
-    weakTopicSlugs,
-    prioritizeWeakTopics: true,
-    shuffleQuestions: true,
-    fallbackStrategy: payload.fallbackStrategy || FALLBACK_STRATEGIES.RELAX_REPEAT,
-  });
+  let picked;
+  try {
+    picked = selectQuestionsForSection({
+      sectionKey: "PRACTICE_MAIN",
+      candidates,
+      questionCount: payload.questionCount,
+      difficultyMix: payload.difficultyMix || { easy: 20, medium: 40, hard: 40 },
+      passageRules: { allowPassages: true, maxPassages: 2, atomicGroup: true },
+      recentlyAttemptedIds,
+      weakTopicSlugs,
+      prioritizeWeakTopics: true,
+      shuffleQuestions: true,
+      fallbackStrategy: payload.fallbackStrategy || FALLBACK_STRATEGIES.RELAX_REPEAT,
+    });
+  } catch (err) {
+    if (
+      err instanceof ApiError &&
+      /Insufficient approved questions/i.test(err.message) &&
+      payload.domain === QUESTION_DOMAINS.ACADEMIC &&
+      payload.examId
+    ) {
+      const baseWithoutExam = { ...qFilter };
+      delete baseWithoutExam.$or;
+      delete baseWithoutExam["academic.examIds"];
+      const untaggedExcluded = await Question.countDocuments({
+        ...baseWithoutExam,
+        $and: [
+          { $or: [{ "academic.examIds": { $exists: false } }, { "academic.examIds": { $size: 0 } }] },
+          { $or: [{ "source.examCode": { $exists: false } }, { "source.examCode": null }, { "source.examCode": "" }] },
+        ],
+      });
+      if (untaggedExcluded > 0) {
+        throw ApiError.badRequest(
+          `${err.message} (${untaggedExcluded} matching question(s) excluded because they have no exam tag [academic.examIds / source.examCode])`
+        );
+      }
+    }
+    throw err;
+  }
 
   const orderedItems = picked.map((q) => ({
     questionDoc: q,

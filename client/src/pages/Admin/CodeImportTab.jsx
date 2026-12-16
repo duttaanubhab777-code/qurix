@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import BulkActivityPanel from "./BulkActivityPanel.jsx";
 import { Link } from "react-router-dom";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { questionApi } from "../../services/question.api.js";
@@ -92,6 +93,7 @@ export default function CodeImportTab({
   // Batch upload state
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0, saved: 0, failed: 0 });
+  const [uploadActivity, setUploadActivity] = useState({ stepIndex: 0, subtitle: "", logs: [] });
 
   const stats = useMemo(() => {
     const total = items.length;
@@ -409,6 +411,7 @@ export default function CodeImportTab({
 
     setUploading(true);
     setProgress({ done: 0, total: queue.length, saved: 0, failed: 0 });
+    setUploadActivity({ stepIndex: 0, subtitle: "Preparing batch upload...", logs: [] });
 
     // Local caches so we don't re-create the same subject/chapter/topic multiple times
     const subjectCache = new Map(subjects.map((s) => [norm(s.name), s._id]));
@@ -511,6 +514,12 @@ export default function CodeImportTab({
 
     for (let qIdx = 0; qIdx < queue.length; qIdx += 1) {
       const item = queue[qIdx];
+      const itemLabel = `Saving question ${qIdx + 1}/${queue.length}${item.ref ? ` (${item.ref})` : ""}`;
+      setUploadActivity((prev) => ({
+        stepIndex: 0,
+        subtitle: itemLabel,
+        logs: [...prev.logs.slice(-4), { status: "active", text: itemLabel }],
+      }));
       setItems((prev) =>
         prev.map((it) => (it.index === item.index ? { ...it, uploadState: "uploading", uploadError: "" } : it))
       );
@@ -521,12 +530,14 @@ export default function CodeImportTab({
         let topicSlug = "";
 
         if (item.domain === "ACADEMIC") {
+          setUploadActivity((prev) => ({ ...prev, stepIndex: 0 }));
           subjectId = item.matchedSubjectId || (await resolveSubjectId(item.subjectName));
           chapterId = await resolveChapterId(subjectId, item.chapterTitle, item.classLevel);
           topicSlug = await resolveTopicSlug(chapterId, item.topicTitle);
         }
 
         // Auto-upload any inline SVG or Base64 diagrams to Cloudinary
+        setUploadActivity((prev) => ({ ...prev, stepIndex: 1 }));
         const uploadedQuestionAsset =
           item.uploadedQuestionAsset ||
           (await uploadMediaIfNeeded(item.questionMedia, `q-${item.index}-diagram`));
@@ -562,12 +573,17 @@ export default function CodeImportTab({
           { subjectId, chapterId, topicSlug, passageId: resolvedPassageId, statusOverride }
         );
 
+        setUploadActivity((prev) => ({ ...prev, stepIndex: 2 }));
         if (shouldUpdateExisting) {
           await questionApi.update(matchedId, payload);
         } else {
           await questionApi.create(payload);
         }
         savedCount += 1;
+        setUploadActivity((prev) => ({
+          ...prev,
+          logs: [...prev.logs.slice(0, -1), { status: "done", text: `Saved question ${qIdx + 1}/${queue.length}${item.ref ? ` (${item.ref})` : ""}` }],
+        }));
         setItems((prev) =>
           prev.map((it) =>
             it.index === item.index ? { ...it, uploadState: "saved", selected: false } : it
@@ -575,6 +591,10 @@ export default function CodeImportTab({
         );
       } catch (err) {
         failedCount += 1;
+        setUploadActivity((prev) => ({
+          ...prev,
+          logs: [...prev.logs.slice(0, -1), { status: "error", text: `Failed question ${qIdx + 1}/${queue.length}: ${err?.response?.data?.message || err?.message || "Error"}` }],
+        }));
         const msg = getErrorMessage(err, "Upload failed");
         setItems((prev) =>
           prev.map((it) =>
@@ -812,18 +832,20 @@ export default function CodeImportTab({
             </div>
 
             {uploading && progress.total > 0 && (
-              <div className="space-y-1">
-                <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
-                  <div
-                    className="h-full rounded-full bg-emerald-600 transition-all duration-200"
-                    style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }}
-                  />
-                </div>
-                <p className="text-[11px] font-semibold text-slate-500">
-                  Processed {progress.done} of {progress.total} • Saved: {progress.saved} • Failed:{" "}
-                  {progress.failed}
-                </p>
-              </div>
+              <BulkActivityPanel
+                title={uploadActivity.subtitle || `Uploading ${progress.done}/${progress.total}...`}
+                subtitle="Processing syllabus, media assets & question bank in background"
+                steps={[
+                  "Resolving subject & chapter",
+                  "Uploading diagrams & OCR",
+                  "Saving question to bank",
+                  "Syncing syllabus & blueprints",
+                ]}
+                activeStepIndex={uploadActivity.stepIndex}
+                percent={Math.round((progress.done / progress.total) * 100)}
+                statsText={`Processed ${progress.done} of ${progress.total} • Saved: ${progress.saved} • Failed: ${progress.failed}`}
+                recentLogs={uploadActivity.logs}
+              />
             )}
           </div>
 

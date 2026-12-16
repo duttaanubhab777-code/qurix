@@ -211,29 +211,20 @@ export const uploadBufferToCloudinary = async ({
 
 export const cleanupExpiredAnswerSheets = async (auditCtx = null) => {
   const cutoff = new Date(Date.now() - SEVEN_DAYS_MS);
+  const pendingAttemptIds = await Result.distinct("attemptId", {
+    pendingManualCount: { $gt: 0 },
+  });
+
   const expiredAttempts = await TestAttempt.find({
     createdAt: { $lt: cutoff },
     "responses.answerSheetUrls.0": { $exists: true },
+    ...(pendingAttemptIds.length > 0 ? { _id: { $nin: pendingAttemptIds } } : {}),
   }).limit(100);
-
-  const attemptIds = expiredAttempts.map((a) => a._id);
-  const pendingResults = attemptIds.length
-    ? await Result.find({
-        attemptId: { $in: attemptIds },
-        pendingManualCount: { $gt: 0 },
-      })
-        .select("attemptId")
-        .lean()
-    : [];
-  const pendingAttemptIdSet = new Set(
-    pendingResults.map((r) => String(r.attemptId))
-  );
 
   let cleanedAttempts = 0;
   let destroyedAssets = 0;
 
   for (const attempt of expiredAttempts) {
-    if (pendingAttemptIdSet.has(String(attempt._id))) continue;
     let changed = false;
     for (const resp of attempt.responses) {
       if (resp.answerSheetUrls?.length > 0) {

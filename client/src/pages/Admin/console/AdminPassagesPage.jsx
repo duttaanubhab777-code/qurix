@@ -119,7 +119,7 @@ const createEmptyQuestionForm = (passage, nextOrder = 1, isAdmin = false) => ({
   text: "",
   assets: [],
   options: DEFAULT_MCQ_OPTIONS(),
-  correctOptions: ["A"],
+  correctOptions: [],
   numericValue: "",
   tolerance: "",
   unit: "",
@@ -383,7 +383,7 @@ export default function AdminPassagesPage() {
             { key: "A", text: "True" },
             { key: "B", text: "False" },
           ],
-          correctOptions: ["A"],
+          correctOptions: [],
         };
       }
       if (nextType === "SINGLE_CORRECT" || nextType === "MULTIPLE_CORRECT") {
@@ -391,16 +391,18 @@ export default function AdminPassagesPage() {
           prev.options.length >= 2 && prev.type !== "TRUE_FALSE"
             ? prev.options
             : DEFAULT_MCQ_OPTIONS();
+        const validKeys = new Set(opts.map((o) => o.key));
+        const kept = (prev.correctOptions || []).filter((k) => validKeys.has(k));
         return {
           ...prev,
           type: nextType,
           options: opts,
           correctOptions:
             nextType === "SINGLE_CORRECT"
-              ? [prev.correctOptions[0] || "A"]
-              : prev.correctOptions.length > 0
-                ? prev.correctOptions
-                : ["A"],
+              ? kept.length > 0
+                ? [kept[0]]
+                : []
+              : kept,
         };
       }
       return { ...prev, type: nextType };

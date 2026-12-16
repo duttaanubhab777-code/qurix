@@ -261,8 +261,12 @@ export const buildQuestionPayload = (form, { status, allowDuplicate = false } = 
           unit: String(form.unit || "").trim() || null,
         }
       : {}),
-    ...(isSubj && String(form.subjectiveAnswer || "").trim()
-      ? { textAnswer: latex(form.subjectiveAnswer).slice(0, 4000) }
+    ...(isSubj
+      ? {
+          textAnswer: String(form.subjectiveAnswer || "").trim()
+            ? latex(form.subjectiveAnswer).slice(0, 4000)
+            : null,
+        }
       : {}),
   };
 

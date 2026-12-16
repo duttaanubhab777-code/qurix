@@ -4,6 +4,7 @@ import { convertNaturalMathToLatex } from "../../utils/mathAutoConvert.js";
 import Button from "../../components/ui/Button.jsx";
 import PopupSelect from "../../components/ui/PopupSelect.jsx";
 import Spinner from "../../components/ui/Spinner.jsx";
+import BulkActivityPanel from "./BulkActivityPanel.jsx";
 import {
   AlertTriangleIcon,
   CheckIcon,
@@ -405,7 +406,19 @@ export default function BulkImportTab({
           }`}
         >
           {ocrLoading ? (
-            <Spinner className="h-9 w-9 text-blue-600" />
+            <div className="w-full max-w-xl" onClick={(e) => e.preventDefault()}>
+              <BulkActivityPanel
+                title="Extracting & analysing questions..."
+                subtitle="Running OCR and smart question parser in the background"
+                steps={[
+                  "Uploading & queuing file",
+                  "Extracting text & equations",
+                  "Detecting questions & options",
+                  "Formatting LaTeX & metadata",
+                ]}
+                autoCycleMs={1500}
+              />
+            </div>
           ) : (
             <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-blue-100 text-blue-700">
               <LayersIcon className="h-6 w-6" />
@@ -656,10 +669,19 @@ export default function BulkImportTab({
 
           <div className="sticky bottom-[76px] z-20 -mx-1 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-[0_-8px_24px_rgba(11,26,74,0.1)]">
             {bulk.running && (
-              <div className="mb-2.5 h-2 overflow-hidden rounded-full bg-slate-100">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-600 transition-all duration-300"
-                  style={{ width: `${bulkPercent}%` }}
+              <div className="mb-3">
+                <BulkActivityPanel
+                  title={`Saving question ${Math.min(bulk.done + 1, bulk.total)}/${bulk.total}...`}
+                  subtitle="Validating rules, checking duplicates & saving to question bank"
+                  steps={[
+                    "Validating question rules",
+                    "Checking duplicates",
+                    "Saving to database",
+                    "Updating syllabus counts",
+                  ]}
+                  activeStepIndex={bulk.done >= bulk.total ? 3 : 2}
+                  percent={bulkPercent}
+                  statsText={`Processed ${bulk.done} of ${bulk.total} • Saved: ${bulk.saved} • Failed: ${bulk.failed}`}
                 />
               </div>
             )}

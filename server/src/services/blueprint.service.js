@@ -149,8 +149,24 @@ const assertEnoughApprovedQuestionsForBlueprint = async (blueprint) => {
 
     const available = await Question.countDocuments(qFilter);
     if (available < sec.questionCount) {
+      let excludedNote = "";
+      if (blueprint.domain === QUESTION_DOMAINS.ACADEMIC && blueprint.examId) {
+        const baseWithoutExam = { ...qFilter };
+        delete baseWithoutExam.$or;
+        delete baseWithoutExam["academic.examIds"];
+        const untaggedExcluded = await Question.countDocuments({
+          ...baseWithoutExam,
+          $and: [
+            { $or: [{ "academic.examIds": { $exists: false } }, { "academic.examIds": { $size: 0 } }] },
+            { $or: [{ "source.examCode": { $exists: false } }, { "source.examCode": null }, { "source.examCode": "" }] },
+          ],
+        });
+        if (untaggedExcluded > 0) {
+          excludedNote = ` (${untaggedExcluded} matching question(s) excluded because they have no exam tag [academic.examIds / source.examCode])`;
+        }
+      }
       throw ApiError.badRequest(
-        `Cannot publish blueprint: insufficient approved questions for section "${sec.key}" (required ${sec.questionCount}, available ${available})`
+        `Cannot publish blueprint: insufficient approved questions for section "${sec.key}" (required ${sec.questionCount}, available ${available})${excludedNote}`
       );
     }
   }
