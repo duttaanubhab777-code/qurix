@@ -101,4 +101,33 @@ describe("Bulk Upload Pipeline — Middleware, PDF extraction & Parser", () => {
     expect(parsed[0].stem).toContain("SI unit of force");
     expect(parsed[1].stem).toContain("SI unit of energy");
   });
+
+  it("ignores trailing Answer Key block when splitting questions and maps its answers onto Q1..Qn", () => {
+    const raw = [
+      "JEE",
+      "Q1 Given below are two statements:",
+      "(A) Statement I is false",
+      "(B) Statement I is true",
+      "(C) Both false",
+      "(D) Both true",
+      "Q2 The maximum percentage error is:",
+      "(A) 5 (B) 8 (C) 4 (D) 7",
+      "Q3 The value of a - b + c is ____",
+      "Answer Key",
+      "Q1 (B)",
+      "Q2 (A)",
+      "Q3 3",
+      "Q4 (C)",
+      "Q5 (B)",
+    ].join("\n");
+
+    const parsed = parseCandidateQuestionsFromText(raw);
+    expect(parsed).toHaveLength(3);
+    expect(parsed[0].number).toBe(1);
+    expect(parsed[0].correctOptions).toEqual(["B"]);
+    expect(parsed[1].number).toBe(2);
+    expect(parsed[1].correctOptions).toEqual(["A"]);
+    expect(parsed[2].number).toBe(3);
+    expect(parsed[2].numericValue).toBe(3);
+  });
 });

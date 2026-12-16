@@ -44,6 +44,7 @@ const NOISE_LINE_PATTERNS = [
   /^\s*(?:www\.|https?:\/\/)\S+\s*$/i,
   /^\s*master\s+ncert\s+with\s+pw\s+books\s+app(?:\s+(?:jee|neet))?\s*$/i,
   /^\s*(?:physics\s+wallah|pw\s+books\s+app|scan\s+qr(?:\s+code)?|join\s+telegram(?:\s+channel)?)\s*$/i,
+  /^\s*(?:jee|neet)\s*$/i,
 ];
 
 const INLINE_WATERMARK_PATTERNS = [
@@ -164,7 +165,22 @@ const looksLikeNumericOptionList = (chain) => {
  * যাতে ৩-এর ওপর থেকে শুরু হওয়া পেপার ঠিকভাবে ভাগ হয় কিন্তু অপশনের "1) 2) 3) 4)"
  * ভুল করে প্রশ্ন হিসেবে ধরা না পড়ে।
  */
-const pickSequentialChain = (markers) => {
+const looksLikeAnswerKeyChain = (chain, lines = []) => {
+  if (!lines.length || chain.length < 3) return false;
+  let shortBodyCount = 0;
+  for (let i = 0; i < chain.length; i += 1) {
+    const m = chain[i];
+    const nextLineIdx = i + 1 < chain.length ? chain[i + 1].lineIdx : m.lineIdx + 1;
+    const lineSpan = nextLineIdx - m.lineIdx;
+    const remainder = (lines[m.lineIdx] || "").slice(m.length).trim();
+    if (lineSpan <= 2 && remainder.length <= 16) {
+      shortBodyCount += 1;
+    }
+  }
+  return shortBodyCount / chain.length >= 0.8;
+};
+
+const pickSequentialChain = (markers, lines = []) => {
   let best = [];
 
   for (let start = 0; start < markers.length; start += 1) {
@@ -187,7 +203,7 @@ const pickSequentialChain = (markers) => {
       continue;
     }
 
-    if (looksLikeNumericOptionList(chain)) {
+    if (looksLikeNumericOptionList(chain) || looksLikeAnswerKeyChain(chain, lines)) {
       continue;
     }
 
@@ -222,7 +238,7 @@ export const splitIntoQuestionBlocks = (text) => {
   ];
   let best = { chain: [] };
   for (const combo of combos) {
-    const chain = pickSequentialChain(mergeMarkersByLine(lines, combo));
+    const chain = pickSequentialChain(mergeMarkersByLine(lines, combo), lines);
     if (chain.length > best.chain.length) best = { chain };
   }
 
@@ -641,15 +657,19 @@ const MISSING_PDF_FORMULA_RE =
 /* 6. Block → candidate                                                */
 /* ------------------------------------------------------------------ */
 
-const buildCandidate = (block, idx) => {
+const buildCandidate = (block, idx, answerKeyMap = null) => {
   const warnings = [];
-  const { stemAndOptions: rawStemAndOptions, answerRaw, solutionText } = extractAnswerAndSolution(
+  const { stemAndOptions: rawStemAndOptions, answerRaw: inlineAnswerRaw, solutionText } = extractAnswerAndSolution(
     block.body
   );
+  const answerRaw =
+    inlineAnswerRaw ||
+    (block.number != null && answerKeyMap?.has(block.number)
+      ? answerKeyMap.get(block.number)
+      : "");
   const { cleanedText: stemAndOptions, pyq } = extractPyqMetadata(rawStemAndOptions);
-  const answer = parseAnswerRaw(answerRaw);
-
   const detected = detectOptionRun(stemAndOptions);
+  let answer = parseAnswerRaw(answerRaw);
   let stem = collapse(stemAndOptions.replace(/\n+/g, "\n").replace(/\n/g, " "));
   let options = [];
 
@@ -664,6 +684,16 @@ const buildCandidate = (block, idx) => {
 
   const marks = detectMarks(stemAndOptions);
   const language = detectLanguage(`${stem} ${options.map((o) => o.text).join(" ")}`);
+
+  if (options.length < 2 && answer.numeric === null && answerRaw) {
+    const rawNumMatch = toAsciiDigits(answerRaw).trim().match(/^([-+−]?\d+(?:\.\d+)?)$/);
+    if (rawNumMatch) {
+      const n = Number(rawNumMatch[1].replace("−", "-"));
+      if (Number.isFinite(n)) {
+        answer = { ...answer, letters: [], numeric: n };
+      }
+    }
+  }
 
   let type = detectType({
     stem,
@@ -799,13 +829,77 @@ const buildCandidate = (block, idx) => {
 /* 7. Public API                                                       */
 /* ------------------------------------------------------------------ */
 
+const ANSWER_KEY_HEADER_RE =
+  /^[ \t]*(?:answer\s*key|answers?|উত্তরমালা|উত্তর\s*পত্র)[ \t]*:?[ \t]*$/i;
+const ANSWER_KEY_ENTRY_RE =
+  /^[ \t]*(?:Q(?:uestion)?\.?[ \t]*)?([0-9০-৯]{1,3})[ \t]*[\.):\-–]?[ \t]+(\(?[A-Fa-f1-6ক-চ](?:[ \t]*[,;&\/][ \t]*[A-Fa-f1-6ক-চ])*\)?|[-+−]?\d+(?:\.\d+)?|True|False)[ \t]*$/i;
+
+const extractTrailingAnswerKey = (cleanedText = "") => {
+  const lines = cleanedText.split("\n");
+  const answerKeyMap = new Map();
+
+  let headerIdx = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (ANSWER_KEY_HEADER_RE.test(lines[i])) {
+      headerIdx = i;
+    }
+  }
+
+  let cutIdx = -1;
+  if (headerIdx >= 0) {
+    const tailEntries = [];
+    for (let i = headerIdx + 1; i < lines.length; i += 1) {
+      const trimmed = lines[i].trim();
+      if (!trimmed) continue;
+      const m = trimmed.match(ANSWER_KEY_ENTRY_RE);
+      if (m) {
+        tailEntries.push({ num: Number(toAsciiDigits(m[1])), ans: m[2].trim() });
+      }
+    }
+    if (tailEntries.length >= 2) {
+      for (const e of tailEntries) answerKeyMap.set(e.num, e.ans);
+      cutIdx = headerIdx;
+    }
+  }
+
+  if (cutIdx < 0) {
+    // Also detect a trailing contiguous Answer Key block without header (>= 5 short entries)
+    let firstEntryIdx = lines.length;
+    const trailing = [];
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const trimmed = lines[i].trim();
+      if (!trimmed) continue;
+      const m = trimmed.match(ANSWER_KEY_ENTRY_RE);
+      if (m) {
+        trailing.push({ num: Number(toAsciiDigits(m[1])), ans: m[2].trim() });
+        firstEntryIdx = i;
+      } else {
+        break;
+      }
+    }
+    if (trailing.length >= 5) {
+      for (const e of trailing) answerKeyMap.set(e.num, e.ans);
+      cutIdx = firstEntryIdx;
+    }
+  }
+
+  if (cutIdx < 0) {
+    return { questionText: cleanedText, answerKeyMap };
+  }
+  return {
+    questionText: lines.slice(0, cutIdx).join("\n").trim(),
+    answerKeyMap,
+  };
+};
+
 export const parseCandidateQuestionsFromText = (rawText = "", { maxQuestions = 200 } = {}) => {
   const cleaned = cleanRawText(rawText);
   if (!cleaned) return [];
 
-  const blocks = splitIntoQuestionBlocks(cleaned).slice(0, maxQuestions);
+  const { questionText, answerKeyMap } = extractTrailingAnswerKey(cleaned);
+  const blocks = splitIntoQuestionBlocks(questionText || cleaned).slice(0, maxQuestions);
   return blocks
-    .map((block, idx) => buildCandidate(block, idx))
+    .map((block, idx) => buildCandidate(block, idx, answerKeyMap))
     .filter((c) => c.stem.length > 0 || c.options.length > 0);
 };
 
