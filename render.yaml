@@ -6,7 +6,7 @@ services:
     region: singapore
     autoDeploy: true
     buildCommand: pnpm install --prod=false && pnpm run build
-    startCommand: pnpm start
+    startCommand: NODE_OPTIONS="--max-old-space-size=256" node server/src/server.js
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV

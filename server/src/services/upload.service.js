@@ -333,8 +333,53 @@ const drainOcrQueue = () => {
   }
 };
 
-// Reusable Tesseract worker per language to prevent per-request RAM spikes on 512 MB Render
+// Reusable Tesseract worker per language with idle termination to free RAM on 512 MB Render
+export const TESSERACT_IDLE_TTL_MS = 45 * 1000;
 const tesseractWorkers = new Map();
+const tesseractWorkerTimers = new Map();
+const tesseractWorkerActive = new Map();
+
+const clearWorkerIdleTimer = (lang) => {
+  const timer = tesseractWorkerTimers.get(lang);
+  if (timer) {
+    clearTimeout(timer);
+    tesseractWorkerTimers.delete(lang);
+  }
+};
+
+const scheduleWorkerIdleCleanup = (lang) => {
+  clearWorkerIdleTimer(lang);
+  const timer = setTimeout(async () => {
+    tesseractWorkerTimers.delete(lang);
+    if ((tesseractWorkerActive.get(lang) || 0) > 0) return;
+    const workerPromise = tesseractWorkers.get(lang);
+    if (!workerPromise) return;
+    tesseractWorkers.delete(lang);
+    try {
+      const worker = await workerPromise;
+      await worker?.terminate?.();
+    } catch {
+      // Ignore cleanup errors on already-closed workers
+    }
+  }, TESSERACT_IDLE_TTL_MS);
+  timer.unref?.();
+  tesseractWorkerTimers.set(lang, timer);
+};
+
+export const terminateAllTesseractWorkers = async () => {
+  for (const lang of [...tesseractWorkerTimers.keys()]) {
+    clearWorkerIdleTimer(lang);
+  }
+  const entries = [...tesseractWorkers.entries()];
+  tesseractWorkers.clear();
+  tesseractWorkerActive.clear();
+  await Promise.allSettled(
+    entries.map(async ([, workerPromise]) => {
+      const worker = await workerPromise;
+      await worker?.terminate?.();
+    })
+  );
+};
 
 export const extractImageOcrTextSafe = async (buffer, { lang = "eng" } = {}) => {
   if (!buffer || !Buffer.isBuffer(buffer) || buffer.length < 32) return "";
@@ -350,17 +395,29 @@ export const extractImageOcrTextSafe = async (buffer, { lang = "eng" } = {}) => 
 const recognizeWithReusableWorker = async (buffer, lang) => {
   const Tesseract = await import("tesseract.js");
   if (typeof Tesseract.createWorker === "function") {
-    let workerPromise = tesseractWorkers.get(lang);
-    if (!workerPromise) {
-      workerPromise = Tesseract.createWorker(lang).catch((err) => {
-        tesseractWorkers.delete(lang);
-        throw err;
-      });
-      tesseractWorkers.set(lang, workerPromise);
+    clearWorkerIdleTimer(lang);
+    tesseractWorkerActive.set(lang, (tesseractWorkerActive.get(lang) || 0) + 1);
+    try {
+      let workerPromise = tesseractWorkers.get(lang);
+      if (!workerPromise) {
+        workerPromise = Tesseract.createWorker(lang).catch((err) => {
+          tesseractWorkers.delete(lang);
+          throw err;
+        });
+        tesseractWorkers.set(lang, workerPromise);
+      }
+      const worker = await workerPromise;
+      const result = await worker.recognize(buffer);
+      return result?.data?.text || "";
+    } finally {
+      const remaining = Math.max(0, (tesseractWorkerActive.get(lang) || 1) - 1);
+      if (remaining === 0) {
+        tesseractWorkerActive.delete(lang);
+        scheduleWorkerIdleCleanup(lang);
+      } else {
+        tesseractWorkerActive.set(lang, remaining);
+      }
     }
-    const worker = await workerPromise;
-    const result = await worker.recognize(buffer);
-    return result?.data?.text || "";
   }
   const result = await Tesseract.recognize(buffer, lang);
   return result?.data?.text || "";
