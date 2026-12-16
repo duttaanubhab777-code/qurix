@@ -33,6 +33,7 @@ const norm = (s = "") => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, ""
 // Known canonical -> alias pairs so merge-chapters works even before re-running subjects.seed.js
 const KNOWN_ALIAS_MAP = new Map([
   ["unitsandmeasurements", ["unitsdimensionsanderroranalysis", "unitsanddimension", "unitsdimensions"]],
+  ["basicmathematicsandlogarithm", ["basicmathematics", "basicmathamatics"]],
 ]);
 
 const run = async () => {

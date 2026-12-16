@@ -632,6 +632,19 @@ const CHAPTER_SEEDS_BY_SUBJECT_CODE = {
     MATH: [
         // Class 11
         {
+            title: "Basic Mathematics and Logarithm",
+            aliases: ["Basic Mathematics", "Basic_Mathamatics"],
+            classLevels: ["11"],
+            term: "SEM_1",
+            order: 0,
+            topics: [
+                "Inequalities & Wavy Curve Method",
+                "Modulus & Absolute Value",
+                "Logarithms & Properties",
+                "Exponential & Logarithmic Equations"
+            ]
+        },
+        {
             title: "Sets, Relations and Functions",
             classLevels: ["11", "12"],
             term: "SEM_1",
