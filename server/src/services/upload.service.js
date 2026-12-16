@@ -12,6 +12,7 @@ import { ROLES, normalizeRole } from "../constants/roles.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { recordAuditLog } from "../utils/audit.js";
 import {
+  cleanRawText,
   parseCandidateQuestionsFromText,
   parseSingleQuestionText,
 } from "../utils/question-parser.js";
@@ -383,7 +384,7 @@ const extractPdfPageLines = (items = []) => {
     const str = item?.str ?? "";
     const y = Array.isArray(item?.transform) ? Math.round(item.transform[5]) : null;
 
-    if (lastY !== null && y !== null && Math.abs(y - lastY) > 4) {
+    if (lastY !== null && y !== null && Math.abs(y - lastY) > 6) {
       if (currentLine.trim()) lines.push(currentLine.trim());
       currentLine = str;
     } else {
@@ -431,8 +432,24 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
   if (isPdfFile) {
     onProgress?.(15);
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-    const loadingTask = pdfjs.getDocument({ data: new Uint8Array(file.buffer) });
-    const pdfDoc = await loadingTask.promise;
+    let pdfDoc;
+    try {
+      const loadingTask = pdfjs.getDocument({
+        data: new Uint8Array(file.buffer),
+        verbosity: 0,
+        disableFontFace: true,
+        useSystemFonts: true,
+      });
+      pdfDoc = await loadingTask.promise;
+    } catch (pdfErr) {
+      const msg = String(pdfErr?.message || "");
+      if (/password/i.test(msg)) {
+        throw ApiError.badRequest("This PDF is password-protected. Please unlock it first and re-upload.");
+      }
+      throw ApiError.badRequest(
+        "Could not read this PDF file. Please verify it is a valid PDF or upload page images (PNG/JPG)."
+      );
+    }
     totalPages = pdfDoc.numPages;
     const maxPages = Math.min(pdfDoc.numPages, PDF_MAX_PAGES);
     pagesProcessed = maxPages;
@@ -452,7 +469,8 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
     }
     extractedText = pages.join("\n\n");
 
-    if (extractedText.trim().length < 30) {
+    const cleanedPdfText = cleanRawText(extractedText);
+    if (extractedText.trim().length < 30 || cleanedPdfText.length < 30) {
       scannedPdfDetected = true;
       warnings.push(
         "This PDF appears to be a scanned image without an embedded text layer. Please upload individual page images (PNG/JPG) for Tesseract OCR."
@@ -468,6 +486,11 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
   }
 
   const candidates = parseCandidateQuestionsFromText(extractedText);
+  if (candidates.length === 0 && warnings.length === 0) {
+    warnings.push(
+      "Text was extracted, but no numbered questions or options were recognized. Try pasting a sample into Smart Paste or uploading clearer page images."
+    );
+  }
   onProgress?.(100);
 
   return {

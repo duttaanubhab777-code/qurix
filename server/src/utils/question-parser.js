@@ -85,8 +85,18 @@ export const cleanRawText = (rawText = "") => {
 
   // Split inline "Q13 In an..." / "Q.14 The..." markers onto their own line so single-line PDF dumps split cleanly
   normalized = normalized.replace(
-    /([^\n\s])([ \t]+)(Q(?:uestion)?\.?[ \t]*\d{1,3}[ \t]*[\.):\-]?[ \t]+(?=[A-Z0-9(\[\"']|Match|Find|In|The|A|An|If|Two|Which|What|When|Calculate|Determine))/g,
+    /([^\n\s])([ \t]+)(Q(?:uestion)?\.?[ \t]*\d{1,3}[ \t]*[\.):\-]?[ \t]+(?=[A-Z0-9(\[\"$“‘√\u0980-\u09FF'"]|Match|Find|In|The|A|An|If|Two|Which|What|When|Calculate|Determine))/g,
     "$1\n$3"
+  );
+
+  // Join standalone question-number lines (e.g. "Q1.\nWhat is..." or "1.\nWhat is...") with the stem line
+  normalized = normalized.replace(
+    /(^|\n)[ \t]*((?:Q(?:uestion)?\.?[ \t]*|প্রশ্ন[ \t]*)\(?[0-9০-৯]{1,3}\)?[ \t]*[\.):।\-]?)[ \t]*\n+[ \t]*(?=\S)/gi,
+    "$1$2 "
+  );
+  normalized = normalized.replace(
+    /(^|\n)[ \t]*([0-9০-৯]{1,2}[\.)।])[ \t]*\n+[ \t]*(?=\S)/g,
+    "$1$2 "
   );
 
   const lines = normalized

@@ -358,6 +358,12 @@ export const candidateToFormPatch = (cand) => {
     if (cand.pyq.year) patch.pyqYear = String(cand.pyq.year);
     if (cand.pyq.shift) patch.pyqShift = cand.pyq.shift;
     if (cand.pyq.reference) patch.pyqReference = cand.pyq.reference;
+  } else if (cand.pyq && cand.pyq.isPyq === false) {
+    patch.isPyq = false;
+    patch.pyqExamCode = "";
+    patch.pyqYear = "";
+    patch.pyqShift = "";
+    patch.pyqReference = "";
   }
 
   return patch;

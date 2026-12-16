@@ -1146,6 +1146,13 @@ export default function AdminPage() {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      setNotice({
+        type: "error",
+        text: "File is larger than 15 MB. Please split the PDF or upload smaller page images.",
+      });
+      return;
+    }
     setNotice({ type: "", text: "" });
     setOcrLoading(true);
     setOcrResult(null);
