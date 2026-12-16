@@ -22,7 +22,7 @@ import { ROLES } from "../constants/roles.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { escapeRegex } from "../utils/sanitize.js";
-import { selectQuestionsForSection, shuffleArray } from "../utils/random-selection.js";
+import { selectQuestionsForSection, shuffleArray, deduplicateByTranslationGroup } from "../utils/random-selection.js";
 import { recordAuditLog } from "../utils/audit.js";
 
 const isAdminRole = (role) => role === ROLES.ADMIN || role === ROLES.SUPER_ADMIN;
@@ -31,7 +31,7 @@ const getUserIntelligenceSignals = async (userId, avoidDays = 30) => {
   const sinceDate =
     avoidDays > 0 ? new Date(Date.now() - avoidDays * 24 * 60 * 60 * 1000) : null;
 
-  const [recentAttempts, recentResults] = await Promise.all([
+  const [recentAttempts, recentResults, recentSubmitted] = await Promise.all([
     sinceDate
       ? TestAttempt.find({ userId, createdAt: { $gte: sinceDate } })
           .select("responses.questionId")
@@ -42,6 +42,11 @@ const getUserIntelligenceSignals = async (userId, avoidDays = 30) => {
       .limit(15)
       .select("topicBreakdown")
       .lean(),
+    TestAttempt.find({ userId, state: { $in: ["SUBMITTED", "TIMED_OUT"] } })
+      .sort({ submittedAt: -1 })
+      .limit(10)
+      .select("testId responses.questionId responses.selectedOptions responses.numericalAnswer")
+      .lean(),
   ]);
 
   const recentlyAttemptedIds = [];
@@ -50,6 +55,46 @@ const getUserIntelligenceSignals = async (userId, avoidDays = 30) => {
       if (r.questionId) recentlyAttemptedIds.push(r.questionId.toString());
     }
   }
+
+  // Collect previously incorrect question IDs for mistakeRevisionRatio
+  const mistakeQuestionIdSet = new Set();
+  if (recentSubmitted.length > 0) {
+    const testIds = [...new Set(recentSubmitted.map((a) => a.testId.toString()))];
+    const pastTests = await Test.find({ _id: { $in: testIds } })
+      .select("_id questionSnapshots.questionId questionSnapshots.type +questionSnapshots.answerSnapshot")
+      .lean();
+    const testMap = new Map(pastTests.map((t) => [t._id.toString(), t]));
+    for (const att of recentSubmitted) {
+      const t = testMap.get(att.testId.toString());
+      if (!t) continue;
+      const snapMap = new Map(
+        (t.questionSnapshots || []).map((q) => [q.questionId.toString(), q])
+      );
+      for (const r of att.responses || []) {
+        const qid = r.questionId?.toString();
+        const snap = qid ? snapMap.get(qid) : null;
+        if (!snap?.answerSnapshot) continue;
+        const correctOpts = (snap.answerSnapshot.correctOptions || []).map((x) => String(x).toUpperCase()).sort();
+        const selOpts = (r.selectedOptions || []).map((x) => String(x).toUpperCase()).sort();
+        if (correctOpts.length > 0 && selOpts.length > 0) {
+          if (correctOpts.join(",") !== selOpts.join(",")) {
+            mistakeQuestionIdSet.add(qid);
+          }
+        } else if (
+          snap.answerSnapshot.numericValue !== null &&
+          snap.answerSnapshot.numericValue !== undefined &&
+          r.numericalAnswer !== null &&
+          r.numericalAnswer !== undefined
+        ) {
+          const tol = Number(snap.answerSnapshot.numericTolerance || 0);
+          if (Math.abs(Number(r.numericalAnswer) - Number(snap.answerSnapshot.numericValue)) > tol) {
+            mistakeQuestionIdSet.add(qid);
+          }
+        }
+      }
+    }
+  }
+  const mistakeQuestionIds = [...mistakeQuestionIdSet];
 
   // যেসব টপিকে গড় অ্যাকিউরেসি < 60%, সেগুলো Weak Topic হিসেবে চিহ্নিত হবে
   const topicStats = new Map();
@@ -69,7 +114,7 @@ const getUserIntelligenceSignals = async (userId, avoidDays = 30) => {
     }
   }
 
-  return { recentlyAttemptedIds, weakTopicSlugs };
+  return { recentlyAttemptedIds, weakTopicSlugs, mistakeQuestionIds };
 };
 
 const buildSnapshotsForQuestions = async ({
@@ -176,11 +221,16 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
 
     const policy = blueprint.intelligencePolicy || {};
     const instructions = blueprint.instructions || {};
-    const { recentlyAttemptedIds, weakTopicSlugs } =
+    const { recentlyAttemptedIds, weakTopicSlugs, mistakeQuestionIds } =
       await getUserIntelligenceSignals(
         userId,
         policy.avoidRecentlyAttemptedDays ?? 30
       );
+
+    let blueprintExam = null;
+    if (blueprint.domain === QUESTION_DOMAINS.ACADEMIC && blueprint.examId) {
+      blueprintExam = await Exam.findById(blueprint.examId).select("name code").lean();
+    }
 
     // ফিক্সড রুল: preserveSubjectOrder: true — সেকশন order অনুযায়ী সাজানো থাকবে
     const sortedSections = [...blueprint.sections].sort(
@@ -188,6 +238,7 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
     );
 
     const usedQuestionIds = new Set();
+    const usedTranslationGroupIds = new Set();
     const orderedItems = [];
     const testSections = [];
 
@@ -200,6 +251,16 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
         type: { $in: rules.questionTypes },
       };
 
+      if (blueprint.domain === QUESTION_DOMAINS.ACADEMIC && blueprint.examId) {
+        if (blueprintExam?.code) {
+          qFilter.$or = [
+            { "academic.examIds": blueprint.examId },
+            { "source.examCode": blueprintExam.code.toUpperCase() },
+          ];
+        } else {
+          qFilter["academic.examIds"] = blueprint.examId;
+        }
+      }
       if (rules.subjectIds?.length > 0) {
         qFilter.subjectId = { $in: rules.subjectIds };
       }
@@ -208,6 +269,9 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
       }
       if (rules.natures?.length > 0) {
         qFilter.nature = { $in: rules.natures };
+      }
+      if (rules.marksFilter !== null && rules.marksFilter !== undefined && Number(rules.marksFilter) > 0) {
+        qFilter["marks.positive"] = Number(rules.marksFilter);
       }
       if (blueprint.domain === QUESTION_DOMAINS.NON_ACADEMIC && blueprint.categorySlug) {
         qFilter.categorySlug = blueprint.categorySlug;
@@ -220,9 +284,15 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
         .select("+answer +solution")
         .lean();
 
-      const candidates = rawCandidates.filter(
-        (q) => !usedQuestionIds.has(q._id.toString())
-      );
+      let candidates = rawCandidates.filter((q) => {
+        if (usedQuestionIds.has(q._id.toString())) return false;
+        const gid = q.translationGroupId ? String(q.translationGroupId).trim() : "";
+        if (gid && usedTranslationGroupIds.has(gid)) return false;
+        return true;
+      });
+      if (payload.language === "ALL") {
+        candidates = deduplicateByTranslationGroup(candidates, LANGUAGES.EN);
+      }
 
       const picked = selectQuestionsForSection({
         sectionKey: sec.key,
@@ -235,7 +305,10 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
           maxPassages: 0,
           atomicGroup: true,
         },
+        pyqMix: rules.pyqMix || null,
         recentlyAttemptedIds,
+        mistakeQuestionIds,
+        mistakeRevisionRatio: policy.mistakeRevisionRatio || 0,
         weakTopicSlugs,
         prioritizeWeakTopics: policy.prioritizeWeakTopics ?? true,
         shuffleQuestions: instructions.shuffleQuestions ?? true,
@@ -247,6 +320,9 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
 
       for (const q of picked) {
         usedQuestionIds.add(q._id.toString());
+        if (q.translationGroupId) {
+          usedTranslationGroupIds.add(String(q.translationGroupId).trim());
+        }
         orderedItems.push({
           questionDoc: q,
           sectionKey: sec.key,
@@ -334,7 +410,11 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
     qFilter.categorySlug = payload.categorySlug;
   }
 
-  const candidates = await Question.find(qFilter).select("+answer +solution").lean();
+  const rawCustomCandidates = await Question.find(qFilter).select("+answer +solution").lean();
+  const candidates =
+    payload.language === "ALL"
+      ? deduplicateByTranslationGroup(rawCustomCandidates, LANGUAGES.EN)
+      : rawCustomCandidates;
   const picked = selectQuestionsForSection({
     sectionKey: "PRACTICE_MAIN",
     candidates,

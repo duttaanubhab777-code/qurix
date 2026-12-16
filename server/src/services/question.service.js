@@ -8,6 +8,7 @@ import { Subject } from "../models/subject.model.js";
 import { Chapter } from "../models/chapter.model.js";
 import { Exam } from "../models/exam.model.js";
 import { Passage } from "../models/passage.model.js";
+import { BulkIdempotency } from "../models/bulk-idempotency.model.js";
 import {
   QUESTION_DOMAINS,
   QUESTION_STATUSES,
@@ -148,6 +149,21 @@ const findMinPhashDistance = (phashesA = [], phashesB = []) => {
   return minDist;
 };
 
+const OCR_TEXT_SIMILARITY_THRESHOLD = 0.75;
+
+const extractAssetOcrText = (payload = {}) => {
+  const parts = [];
+  for (const a of payload?.content?.assets || []) {
+    if (a?.ocrText && String(a.ocrText).trim()) parts.push(String(a.ocrText).trim());
+  }
+  for (const opt of payload?.options || []) {
+    for (const a of opt?.content?.assets || []) {
+      if (a?.ocrText && String(a.ocrText).trim()) parts.push(String(a.ocrText).trim());
+    }
+  }
+  return parts.join(" ").trim();
+};
+
 export const checkDuplicateQuestion = async (payload) => {
   const contentHash = computeQuestionContentHash(payload);
   const existing = await Question.findOne({
@@ -180,10 +196,75 @@ export const checkDuplicateQuestion = async (payload) => {
         if (dist <= PHASH_SIMILARITY_THRESHOLD) {
           possibleImageDuplicates.push({
             questionId: cand._id.toString(),
+            matchType: "IMAGE_PHASH",
             phashDistance: dist,
             similarity: Math.round(((64 - dist) / 64) * 100),
             preview: String(cand.content?.text || "").slice(0, 110) || "(Image-based question)",
             reason: "Possible duplicate image (similar perceptual hash; review manually)",
+          });
+        }
+      }
+    }
+
+    // Bug #12(c): Flag-only image-vs-text OCR duplicate check (never auto-blocks)
+    const seenPossibleIds = new Set(possibleImageDuplicates.map((d) => d.questionId));
+    const incomingOcrText = extractAssetOcrText(payload);
+    const incomingText = String(payload?.content?.text || "").trim();
+
+    if (incomingOcrText.length >= 15) {
+      const textCandidates = await Question.find({
+        domain: payload.domain,
+        "content.text": { $nin: [null, ""] },
+      })
+        .sort({ createdAt: -1 })
+        .limit(300)
+        .select("_id content.text")
+        .lean();
+
+      for (const cand of textCandidates) {
+        const cid = cand._id.toString();
+        if (seenPossibleIds.has(cid)) continue;
+        const sim = computeTokenSimilarity(incomingOcrText, cand.content?.text || "");
+        if (sim >= OCR_TEXT_SIMILARITY_THRESHOLD) {
+          seenPossibleIds.add(cid);
+          possibleImageDuplicates.push({
+            questionId: cid,
+            matchType: "IMAGE_TEXT_OCR",
+            similarity: Math.round(sim * 100),
+            preview: String(cand.content?.text || "").slice(0, 110),
+            reason: "Possible duplicate (image OCR text matches existing text question; review manually)",
+          });
+        }
+      }
+    }
+
+    if (incomingText.length >= 15) {
+      const ocrCandidates = await Question.find({
+        domain: payload.domain,
+        $or: [
+          { "content.assets.ocrText": { $nin: [null, ""] } },
+          { "options.content.assets.ocrText": { $nin: [null, ""] } },
+        ],
+      })
+        .sort({ createdAt: -1 })
+        .limit(300)
+        .select("_id content.text content.assets.ocrText options.content.assets.ocrText")
+        .lean();
+
+      for (const cand of ocrCandidates) {
+        const cid = cand._id.toString();
+        if (seenPossibleIds.has(cid)) continue;
+        const candOcr = extractAssetOcrText(cand);
+        if (candOcr.length < 15) continue;
+        const sim = computeTokenSimilarity(incomingText, candOcr);
+        if (sim >= OCR_TEXT_SIMILARITY_THRESHOLD) {
+          seenPossibleIds.add(cid);
+          possibleImageDuplicates.push({
+            questionId: cid,
+            matchType: "IMAGE_TEXT_OCR",
+            similarity: Math.round(sim * 100),
+            preview: String(cand.content?.text || candOcr).slice(0, 110) || "(Image-based question)",
+            reason: "Possible duplicate (text matches existing image question OCR text; review manually)",
           });
         }
       }
@@ -234,6 +315,7 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items 
       normText: normalizeMathAndText(item.content?.text || ""),
       hasImage: Boolean(item.content?.assets?.length > 0 || item.hasDiagram),
       phashes: extractAssetPhashes(item),
+      ocrText: extractAssetOcrText(item),
     };
   });
 
@@ -254,13 +336,14 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items 
     .setOptions({ strictQuery: false })
     .sort({ createdAt: -1 })
     .limit(400)
-    .select("_id content.text content.assets.phash options source status")
+    .select("_id content.text content.assets.phash content.assets.ocrText options source status")
     .lean();
 
   const dbPoolPrepared = dbPool.map((doc) => ({
     id: doc._id.toString(),
     text: doc.content?.text || "",
     phashes: extractAssetPhashes(doc),
+    ocrText: extractAssetOcrText(doc),
     optionSig: computeOptionsSignature(doc.options || []),
     pyqKey:
       doc.source?.isPyq && doc.source?.year
@@ -327,6 +410,36 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items 
                 id: dbDoc.id,
                 preview: dbDoc.text.slice(0, 110) || "(Image-based question)",
                 reason: `Possible duplicate image (${simPct}% perceptual similarity; review manually)`,
+              };
+            }
+          }
+        }
+        if (item.ocrText.length >= 15 && dbDoc.text.length >= 15) {
+          const ocrSim = computeTokenSimilarity(item.ocrText, dbDoc.text);
+          if (ocrSim >= OCR_TEXT_SIMILARITY_THRESHOLD) {
+            const simPct = Math.round(ocrSim * 100);
+            if (!bestMatch || simPct > bestMatch.similarity) {
+              bestMatch = {
+                status: "POSSIBLE_IMAGE_TEXT_DUPLICATE",
+                similarity: simPct,
+                id: dbDoc.id,
+                preview: dbDoc.text.slice(0, 110),
+                reason: `Possible duplicate (${simPct}% image OCR text match; review manually)`,
+              };
+            }
+          }
+        }
+        if (item.text.length >= 15 && dbDoc.ocrText.length >= 15) {
+          const ocrSim = computeTokenSimilarity(item.text, dbDoc.ocrText);
+          if (ocrSim >= OCR_TEXT_SIMILARITY_THRESHOLD) {
+            const simPct = Math.round(ocrSim * 100);
+            if (!bestMatch || simPct > bestMatch.similarity) {
+              bestMatch = {
+                status: "POSSIBLE_IMAGE_TEXT_DUPLICATE",
+                similarity: simPct,
+                id: dbDoc.id,
+                preview: (dbDoc.text || dbDoc.ocrText).slice(0, 110),
+                reason: `Possible duplicate (${simPct}% match with existing image OCR text; review manually)`,
               };
             }
           }
@@ -1260,16 +1373,6 @@ export const deleteQuestion = async (id, auditCtx = {}, actor = null) => {
 };
 
 const BULK_IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
-const bulkIdempotencyCache = new Map();
-
-const pruneBulkIdempotencyCache = () => {
-  const now = Date.now();
-  for (const [k, v] of bulkIdempotencyCache.entries()) {
-    if (now - v.ts > BULK_IDEMPOTENCY_TTL_MS) {
-      bulkIdempotencyCache.delete(k);
-    }
-  }
-};
 
 /**
  * B5: Bulk question creation endpoint (max 200 items, per-item results, idempotency key).
@@ -1280,14 +1383,19 @@ export const bulkCreateQuestions = async (
   auditCtx = {},
   actorRole = ROLES.TEACHER
 ) => {
-  pruneBulkIdempotencyCache();
   const normRole = normalizeRole(actorRole);
   const cacheKey = idempotencyKey
     ? `${auditCtx.actorId || "anon"}:${String(idempotencyKey).trim()}`
     : "";
 
-  if (cacheKey && bulkIdempotencyCache.has(cacheKey)) {
-    return { ...bulkIdempotencyCache.get(cacheKey).payload, replayed: true };
+  if (cacheKey) {
+    const existing = await BulkIdempotency.findOne({
+      cacheKey,
+      expiresAt: { $gt: new Date() },
+    }).lean();
+    if (existing?.payload) {
+      return { ...existing.payload, replayed: true };
+    }
   }
 
   const capped = items.slice(0, 200);
@@ -1356,7 +1464,17 @@ export const bulkCreateQuestions = async (
   };
 
   if (cacheKey) {
-    bulkIdempotencyCache.set(cacheKey, { ts: Date.now(), payload });
+    await BulkIdempotency.findOneAndUpdate(
+      { cacheKey },
+      {
+        $set: {
+          cacheKey,
+          payload,
+          expiresAt: new Date(Date.now() + BULK_IDEMPOTENCY_TTL_MS),
+        },
+      },
+      { upsert: true }
+    );
   }
 
   return payload;

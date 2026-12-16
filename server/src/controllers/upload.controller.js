@@ -101,7 +101,7 @@ export const createOcrJob = async (req, res) => {
   }
 
   const lang = req.body?.lang || req.query?.lang || "eng";
-  const job = uploadService.enqueueOcrJob(req.file, {
+  const job = await uploadService.enqueueOcrJob(req.file, {
     lang,
     userId: req.user.id,
   });
@@ -109,7 +109,7 @@ export const createOcrJob = async (req, res) => {
 };
 
 export const getOcrJob = async (req, res) => {
-  const job = uploadService.getOcrJobStatus(req.params.id, req.user);
+  const job = await uploadService.getOcrJobStatus(req.params.id, req.user);
   return ApiResponse.send(res, 200, "OCR job status fetched", job);
 };
 

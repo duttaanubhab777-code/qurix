@@ -124,6 +124,11 @@ const attemptSchema = new mongoose.Schema(
             autoSubmittedReason: { type: String, trim: true, default: "" },
             isDisqualifiedFromPoints: { type: Boolean, default: false }
         },
+        sectionStartedAt: {
+            type: Map,
+            of: Date,
+            default: {}
+        },
         responses: {
             type: [responseSchema],
             default: []

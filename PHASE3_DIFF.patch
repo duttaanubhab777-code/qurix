@@ -1,0 +1,3488 @@
+diff --git a/client/src/pages/Admin/console/AdminExamsBlueprintsPage.jsx b/client/src/pages/Admin/console/AdminExamsBlueprintsPage.jsx
+index 77d043d..df9e8b3 100644
+--- a/client/src/pages/Admin/console/AdminExamsBlueprintsPage.jsx
++++ b/client/src/pages/Admin/console/AdminExamsBlueprintsPage.jsx
+@@ -19,9 +19,9 @@ import {
+ import { LayersIcon, PlusIcon, ClockIcon } from "../../../components/ui/Icons.jsx";
+ 
+ const EXAM_CATEGORIES = [
+-  { value: "ENTRANCE", label: "Entrance (JEE / WBJEE / NEET)" },
++  { value: "COMPETITIVE", label: "Competitive / Entrance (JEE / WBJEE / NEET)" },
+   { value: "BOARD", label: "Board Exam (WBCHSE / CBSE / ICSE)" },
+-  { value: "COMPETITIVE", label: "Competitive / Olympiad" },
++  { value: "OTHER", label: "Other / Olympiad" },
+ ];
+ 
+ export default function AdminExamsBlueprintsPage() {
+@@ -37,17 +37,20 @@ export default function AdminExamsBlueprintsPage() {
+   const [examModalOpen, setExamModalOpen] = useState(false);
+   const [examName, setExamName] = useState("");
+   const [examCode, setExamCode] = useState("");
+-  const [examCategory, setExamCategory] = useState("ENTRANCE");
++  const [examCategory, setExamCategory] = useState("COMPETITIVE");
+   const [creatingExam, setCreatingExam] = useState(false);
+ 
+   // Create Blueprint Sheet
+   const [bpModalOpen, setBpModalOpen] = useState(false);
+   const [bpTitle, setBpTitle] = useState("");
++  const [bpCode, setBpCode] = useState("");
+   const [bpExamId, setBpExamId] = useState("");
+   const [bpDurationMin, setBpDurationMin] = useState(60);
+   const [bpQuestionCount, setBpQuestionCount] = useState(30);
+   const [bpMarksPerQ, setBpMarksPerQ] = useState(4);
+   const [creatingBp, setCreatingBp] = useState(false);
++  const [editingBp, setEditingBp] = useState(null);
++  const [bpActionId, setBpActionId] = useState(null);
+ 
+   const loadAll = useCallback(() => {
+     setLoading(true);
+@@ -94,36 +97,112 @@ export default function AdminExamsBlueprintsPage() {
+     }
+   };
+ 
++  const openCreateBpModal = () => {
++    setEditingBp(null);
++    setBpTitle("");
++    setBpCode("");
++    setBpExamId("");
++    setBpDurationMin(60);
++    setBpQuestionCount(30);
++    setBpMarksPerQ(4);
++    setBpModalOpen(true);
++  };
++
++  const openEditBpModal = (bp) => {
++    const firstSec = bp.sections?.[0];
++    setEditingBp(bp);
++    setBpTitle(bp.title || "");
++    setBpCode(bp.code || "");
++    setBpExamId(bp.examId?._id || bp.examId || "");
++    setBpDurationMin(Math.max(5, Math.round((bp.durationSeconds || 3600) / 60)));
++    setBpQuestionCount(firstSec?.questionCount || 30);
++    setBpMarksPerQ(firstSec?.marking?.positive ?? 4);
++    setBpModalOpen(true);
++  };
++
++  const handleBlueprintStatus = async (bp, nextStatus) => {
++    setBpActionId(bp._id);
++    try {
++      await testApi.updateBlueprintStatus(bp._id, nextStatus);
++      toast.success(`Blueprint "${bp.title}" marked as ${nextStatus}.`);
++      loadAll();
++    } catch (err) {
++      toast.error(getErrorMessage(err, "Could not update blueprint status"));
++    } finally {
++      setBpActionId(null);
++    }
++  };
++
++  const handleDeleteBlueprint = async (bp) => {
++    setBpActionId(bp._id);
++    try {
++      await testApi.deleteBlueprint(bp._id);
++      toast.success(`Blueprint "${bp.title}" deleted.`);
++      loadAll();
++    } catch (err) {
++      toast.error(getErrorMessage(err, "Could not delete blueprint"));
++    } finally {
++      setBpActionId(null);
++    }
++  };
++
+   const handleCreateBlueprint = async (e) => {
+     e.preventDefault();
+     if (!bpTitle.trim()) return;
+     setCreatingBp(true);
+     const qCount = Math.max(1, Number(bpQuestionCount) || 30);
+     const posMarks = Math.max(1, Number(bpMarksPerQ) || 4);
++    const derivedCode = (bpCode.trim() || bpTitle.trim())
++      .toUpperCase()
++      .replace(/[^A-Z0-9_-]+/g, "_")
++      .replace(/^_+|_+$/g, "")
++      .slice(0, 60);
++    const safeCode = derivedCode.length >= 2 ? derivedCode : `BP_${Date.now().toString().slice(-6)}`;
++    const sectionPayload = [
++      {
++        key: "SECTION_A",
++        title: "Section A",
++        order: 1,
++        questionCount: qCount,
++        selectionRules: {
++          questionTypes: ["SINGLE_CORRECT", "NUMERICAL"],
++        },
++        marking: {
++          positive: posMarks,
++          negative: 1,
++          partial: 0,
++          strategy: "EXACT_MATCH",
++        },
++      },
++    ];
+     try {
+-      await testApi.createBlueprint({
+-        title: bpTitle.trim(),
+-        domain: "ACADEMIC",
+-        ...(bpExamId && { examId: bpExamId }),
+-        durationSeconds: Math.max(300, (Number(bpDurationMin) || 60) * 60),
+-        totalMarks: qCount * posMarks,
+-        sections: [
+-          {
+-            key: "SECTION_A",
+-            title: "Section A",
+-            order: 1,
+-            questionCount: qCount,
+-            allowedTypes: ["SINGLE_CORRECT", "NUMERICAL"],
+-            marks: { positive: posMarks, negative: 1 },
+-          },
+-        ],
+-      });
+-      toast.success(`Blueprint "${bpTitle.trim()}" created.`);
++      if (editingBp) {
++        await testApi.updateBlueprint(editingBp._id, {
++          title: bpTitle.trim(),
++          durationSeconds: Math.max(300, (Number(bpDurationMin) || 60) * 60),
++          totalMarks: qCount * posMarks,
++          sections: sectionPayload,
++        });
++        toast.success(`Blueprint "${bpTitle.trim()}" updated.`);
++      } else {
++        await testApi.createBlueprint({
++          title: bpTitle.trim(),
++          code: safeCode,
++          domain: "ACADEMIC",
++          ...(bpExamId && { examId: bpExamId }),
++          durationSeconds: Math.max(300, (Number(bpDurationMin) || 60) * 60),
++          totalMarks: qCount * posMarks,
++          sections: sectionPayload,
++        });
++        toast.success(`Blueprint "${bpTitle.trim()}" created.`);
++      }
+       setBpModalOpen(false);
++      setEditingBp(null);
+       setBpTitle("");
++      setBpCode("");
+       loadAll();
+     } catch (err) {
+-      toast.error(getErrorMessage(err, "Could not create blueprint"));
++      toast.error(getErrorMessage(err, editingBp ? "Could not update blueprint" : "Could not create blueprint"));
+     } finally {
+       setCreatingBp(false);
+     }
+@@ -154,7 +233,7 @@ export default function AdminExamsBlueprintsPage() {
+             size="sm"
+             variant="primary"
+             leftIcon={<PlusIcon className="h-4 w-4" />}
+-            onClick={() => setBpModalOpen(true)}
++            onClick={openCreateBpModal}
+           >
+             New Blueprint
+           </Button>
+@@ -200,24 +279,74 @@ export default function AdminExamsBlueprintsPage() {
+           </Card>
+         ) : (
+           <div className="grid gap-4 sm:grid-cols-2">
+-            {blueprints.map((bp) => (
+-              <Card key={bp._id} className="space-y-2">
+-                <div className="flex items-center justify-between gap-2">
+-                  <Badge tone="primary">{bp.domain}</Badge>
+-                  <span className="text-xs font-bold text-fg">
+-                    {bp.totalMarks} Marks
+-                  </span>
+-                </div>
+-                <h2 className="text-base font-bold text-fg">{bp.title}</h2>
+-                <div className="flex flex-wrap gap-3 text-xs text-fg-muted">
+-                  <span className="inline-flex items-center gap-1">
+-                    <ClockIcon className="h-3.5 w-3.5" />
+-                    {formatDuration(bp.durationSeconds)}
+-                  </span>
+-                  <span>{bp.sections?.length || 0} section(s)</span>
+-                </div>
+-              </Card>
+-            ))}
++            {blueprints.map((bp) => {
++              const statusTone =
++                bp.status === "PUBLISHED"
++                  ? "success"
++                  : bp.status === "ARCHIVED"
++                  ? "neutral"
++                  : "warning";
++              const busy = bpActionId === bp._id;
++              return (
++                <Card key={bp._id} className="space-y-3">
++                  <div className="flex items-center justify-between gap-2">
++                    <div className="flex flex-wrap items-center gap-1.5">
++                      <Badge tone="primary">{bp.domain}</Badge>
++                      <Badge tone={statusTone}>{bp.status || "DRAFT"}</Badge>
++                    </div>
++                    <span className="text-xs font-bold text-fg">
++                      {bp.totalMarks} Marks
++                    </span>
++                  </div>
++                  <h2 className="text-base font-bold text-fg">{bp.title}</h2>
++                  <div className="flex flex-wrap gap-3 text-xs text-fg-muted">
++                    <span className="inline-flex items-center gap-1">
++                      <ClockIcon className="h-3.5 w-3.5" />
++                      {formatDuration(bp.durationSeconds)}
++                    </span>
++                    <span>{bp.sections?.length || 0} section(s)</span>
++                    {bp.version ? <span>v{bp.version}</span> : null}
++                  </div>
++                  <div className="flex flex-wrap items-center gap-2 pt-1">
++                    {bp.status !== "PUBLISHED" ? (
++                      <Button
++                        size="xs"
++                        variant="primary"
++                        loading={busy}
++                        onClick={() => handleBlueprintStatus(bp, "PUBLISHED")}
++                      >
++                        Publish
++                      </Button>
++                    ) : (
++                      <Button
++                        size="xs"
++                        variant="secondary"
++                        loading={busy}
++                        onClick={() => handleBlueprintStatus(bp, "ARCHIVED")}
++                      >
++                        Archive
++                      </Button>
++                    )}
++                    <Button
++                      size="xs"
++                      variant="secondary"
++                      disabled={busy}
++                      onClick={() => openEditBpModal(bp)}
++                    >
++                      Edit
++                    </Button>
++                    <Button
++                      size="xs"
++                      variant="danger"
++                      disabled={busy}
++                      onClick={() => handleDeleteBlueprint(bp)}
++                    >
++                      Delete
++                    </Button>
++                  </div>
++                </Card>
++              );
++            })}
+           </div>
+         )
+       ) : tab === "exams" ? (
+@@ -250,9 +379,19 @@ export default function AdminExamsBlueprintsPage() {
+                   {t.domain} • {t.totalMarks} Marks • {formatDuration(t.durationSeconds)}
+                 </p>
+               </div>
+-              <Badge tone={t.isPublished === false ? "warning" : "success"}>
+-                {t.isPublished === false ? "Draft" : "Active"}
+-              </Badge>
++              {(() => {
++                const st = String(t.status || "").toUpperCase();
++                if (st === "ARCHIVED") {
++                  return <Badge tone="neutral">Archived</Badge>;
++                }
++                if (st === "DRAFT") {
++                  return <Badge tone="warning">Draft</Badge>;
++                }
++                if (t.isPublic === false) {
++                  return <Badge tone="info">Private</Badge>;
++                }
++                return <Badge tone="success">Published</Badge>;
++              })()}
+             </Card>
+           ))}
+         </div>
+@@ -297,7 +436,7 @@ export default function AdminExamsBlueprintsPage() {
+       </Sheet>
+ 
+       {/* Create Blueprint Sheet */}
+-      <Sheet open={bpModalOpen} onClose={() => setBpModalOpen(false)} title="Create Exam Blueprint">
++      <Sheet open={bpModalOpen} onClose={() => setBpModalOpen(false)} title={editingBp ? "Edit Exam Blueprint" : "Create Exam Blueprint"}>
+         <form onSubmit={handleCreateBlueprint} className="space-y-4">
+           <Field label="Blueprint Title" htmlFor="new-bp-title">
+             <Input
+@@ -308,6 +447,14 @@ export default function AdminExamsBlueprintsPage() {
+               placeholder="e.g. JEE Main Physics Sprint"
+             />
+           </Field>
++          <Field label="Blueprint Code" htmlFor="new-bp-code">
++            <Input
++              id="new-bp-code"
++              value={bpCode}
++              onChange={(e) => setBpCode(e.target.value.toUpperCase())}
++              placeholder="e.g. JEE_MAIN_PHYSICS (auto-generated if blank)"
++            />
++          </Field>
+           <PopupSelect
+             label="Linked Exam (Optional)"
+             value={bpExamId}
+@@ -354,7 +501,7 @@ export default function AdminExamsBlueprintsPage() {
+               Cancel
+             </Button>
+             <Button type="submit" variant="primary" loading={creatingBp}>
+-              Create Blueprint
++              {editingBp ? "Save Blueprint" : "Create Blueprint"}
+             </Button>
+           </div>
+         </form>
+diff --git a/client/src/pages/Test/TestRunnerPage.jsx b/client/src/pages/Test/TestRunnerPage.jsx
+index bdeba47..26c07a5 100644
+--- a/client/src/pages/Test/TestRunnerPage.jsx
++++ b/client/src/pages/Test/TestRunnerPage.jsx
+@@ -419,6 +419,16 @@ export default function TestRunnerPage() {
+ 
+   const currentQuestion = questions[activeIndex] || null;
+   const currentQId = currentQuestion ? String(currentQuestion.questionId) : "";
++  const currentSection = useMemo(
++    () => sections.find((s) => s.key === currentQuestion?.sectionKey) || null,
++    [sections, currentQuestion?.sectionKey]
++  );
++  const currentSectionAnsweredCount = useMemo(() => {
++    if (!currentSection) return 0;
++    return questions.filter(
++      (q) => q.sectionKey === currentSection.key && hasAnswer(responses[String(q.questionId)], q.type)
++    ).length;
++  }, [questions, responses, currentSection]);
+   const currentResp = responses[currentQId] || {
+     selectedOptions: [],
+     numericalAnswer: "",
+@@ -1387,6 +1397,33 @@ export default function TestRunnerPage() {
+           </div>
+         )}
+ 
++        {/* Section Rules Banner (attemptLimit / sectionTimeLimitSec) */}
++        {(currentSection?.attemptLimit || currentSection?.sectionTimeLimitSec) && (
++          <div className="border-t border-white/10 bg-white/5 px-3.5 py-1.5 text-xs text-white/90 sm:px-4">
++            <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3">
++              <span className="font-semibold text-white">
++                {currentSection.title || currentSection.key} Rules:
++              </span>
++              {currentSection.attemptLimit ? (
++                <span
++                  className={`rounded-md px-2 py-0.5 font-bold ${
++                    currentSectionAnsweredCount >= currentSection.attemptLimit
++                      ? "bg-amber-500/25 text-amber-200"
++                      : "bg-white/10 text-white"
++                  }`}
++                >
++                  Attempt limit: {currentSectionAnsweredCount} / {currentSection.attemptLimit}
++                </span>
++              ) : null}
++              {currentSection.sectionTimeLimitSec ? (
++                <span className="rounded-md bg-white/10 px-2 py-0.5 font-bold text-white">
++                  Section time limit: {formatDuration(currentSection.sectionTimeLimitSec)}
++                </span>
++              ) : null}
++            </div>
++          </div>
++        )}
++
+         {/* Answered-progress rail */}
+         <div className="q-progress-track" aria-hidden="true">
+           <div
+diff --git a/client/src/services/test.api.js b/client/src/services/test.api.js
+index ec19c62..ff8bca3 100644
+--- a/client/src/services/test.api.js
++++ b/client/src/services/test.api.js
+@@ -4,6 +4,12 @@ export const testApi = {
+   listBlueprints: (params = {}) =>
+     api.get("/blueprints", { params }).then((r) => r.data),
+   createBlueprint: (payload) => api.post("/blueprints", payload).then((r) => r.data),
++  updateBlueprint: (id, payload) =>
++    api.patch(`/blueprints/${id}`, payload).then((r) => r.data),
++  updateBlueprintStatus: (id, status) =>
++    api.patch(`/blueprints/${id}/status`, { status }).then((r) => r.data),
++  deleteBlueprint: (id) =>
++    api.delete(`/blueprints/${id}`).then((r) => r.data),
+   generateAuto: (payload) =>
+     api.post("/tests/generate", payload).then((r) => r.data),
+   createManual: (payload) =>
+diff --git a/client/src/tests/phase3-bug17-blueprint-create.test.jsx b/client/src/tests/phase3-bug17-blueprint-create.test.jsx
+new file mode 100644
+index 0000000..60f706b
+--- /dev/null
++++ b/client/src/tests/phase3-bug17-blueprint-create.test.jsx
+@@ -0,0 +1,72 @@
++import { describe, it, expect, vi, beforeEach } from "vitest";
++import { render, screen, fireEvent, waitFor } from "@testing-library/react";
++import AdminExamsBlueprintsPage from "../pages/Admin/console/AdminExamsBlueprintsPage.jsx";
++import { catalogueApi } from "../services/catalogue.api.js";
++import { testApi } from "../services/test.api.js";
++
++vi.mock("../context/ToastContext.jsx", () => ({
++  useToast: () => ({
++    success: vi.fn(),
++    error: vi.fn(),
++    info: vi.fn(),
++  }),
++}));
++
++vi.mock("../services/catalogue.api.js", () => ({
++  catalogueApi: {
++    listExams: vi.fn(),
++    createExam: vi.fn(),
++  },
++}));
++
++vi.mock("../services/test.api.js", () => ({
++  testApi: {
++    listBlueprints: vi.fn(),
++    createBlueprint: vi.fn(),
++    updateBlueprint: vi.fn(),
++    updateBlueprintStatus: vi.fn(),
++    deleteBlueprint: vi.fn(),
++    listTests: vi.fn(),
++  },
++}));
++
++describe("Bug #17 — Admin create blueprint sends valid server schema (code, selectionRules.questionTypes, marking)", () => {
++  beforeEach(() => {
++    vi.clearAllMocks();
++    catalogueApi.listExams.mockResolvedValue({ data: { exams: [] } });
++    testApi.listBlueprints.mockResolvedValue({ data: { blueprints: [] } });
++    testApi.listTests.mockResolvedValue({ data: { tests: [] } });
++    testApi.createBlueprint.mockResolvedValue({ data: { blueprint: { _id: "bp1" } } });
++  });
++
++  it("submits code, selectionRules.questionTypes, and marking instead of legacy allowedTypes/marks", async () => {
++    render(<AdminExamsBlueprintsPage />);
++    await waitFor(() => expect(testApi.listBlueprints).toHaveBeenCalled());
++
++    fireEvent.click(screen.getByRole("button", { name: /New Blueprint/i }));
++    fireEvent.change(screen.getByLabelText(/Blueprint Title/i), {
++      target: { value: "JEE Main Mock 2026" },
++    });
++
++    const codeInput = screen.queryByLabelText(/Blueprint Code/i);
++    if (codeInput) {
++      fireEvent.change(codeInput, { target: { value: "JEE_MOCK_2026" } });
++    }
++
++    fireEvent.click(screen.getByRole("button", { name: /Create Blueprint/i }));
++
++    await waitFor(() => expect(testApi.createBlueprint).toHaveBeenCalledTimes(1));
++    const payload = testApi.createBlueprint.mock.calls[0][0];
++
++    expect(typeof payload.code).toBe("string");
++    expect(payload.code).toMatch(/^[A-Z0-9_-]{2,60}$/);
++    expect(payload.sections[0].selectionRules?.questionTypes).toEqual(
++      expect.arrayContaining(["SINGLE_CORRECT", "NUMERICAL"])
++    );
++    expect(payload.sections[0].marking).toEqual(
++      expect.objectContaining({ positive: 4, negative: 1 })
++    );
++    expect(payload.sections[0].allowedTypes).toBeUndefined();
++    expect(payload.sections[0].marks).toBeUndefined();
++  });
++});
+diff --git a/client/src/tests/phase3-bug18-exam-category.test.jsx b/client/src/tests/phase3-bug18-exam-category.test.jsx
+new file mode 100644
+index 0000000..262dc49
+--- /dev/null
++++ b/client/src/tests/phase3-bug18-exam-category.test.jsx
+@@ -0,0 +1,50 @@
++import { describe, it, expect, vi, beforeEach } from "vitest";
++import { render, screen, fireEvent, waitFor } from "@testing-library/react";
++import AdminExamsBlueprintsPage from "../pages/Admin/console/AdminExamsBlueprintsPage.jsx";
++import { catalogueApi } from "../services/catalogue.api.js";
++import { testApi } from "../services/test.api.js";
++
++vi.mock("../context/ToastContext.jsx", () => ({
++  useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }),
++}));
++
++vi.mock("../services/catalogue.api.js", () => ({
++  catalogueApi: {
++    listExams: vi.fn(),
++    createExam: vi.fn(),
++  },
++}));
++
++vi.mock("../services/test.api.js", () => ({
++  testApi: {
++    listBlueprints: vi.fn(),
++    createBlueprint: vi.fn(),
++    listTests: vi.fn(),
++  },
++}));
++
++const ALLOWED_SERVER_EXAM_CATEGORIES = ["BOARD", "COMPETITIVE", "OTHER"];
++
++describe("Bug #18 — Admin Create Exam uses valid server categories (BOARD, COMPETITIVE, OTHER)", () => {
++  beforeEach(() => {
++    vi.clearAllMocks();
++    catalogueApi.listExams.mockResolvedValue({ data: { exams: [] } });
++    testApi.listBlueprints.mockResolvedValue({ data: { blueprints: [] } });
++    testApi.listTests.mockResolvedValue({ data: { tests: [] } });
++    catalogueApi.createExam.mockResolvedValue({ data: { exam: { _id: "ex1" } } });
++  });
++
++  it("submits a valid server exam category by default instead of ENTRANCE", async () => {
++    render(<AdminExamsBlueprintsPage />);
++    await waitFor(() => expect(catalogueApi.listExams).toHaveBeenCalled());
++
++    fireEvent.click(screen.getByRole("button", { name: /New Exam/i }));
++    fireEvent.change(screen.getByLabelText(/Exam Name/i), { target: { value: "WBJEE 2026" } });
++    fireEvent.change(screen.getByLabelText(/Short Code/i), { target: { value: "WBJEE" } });
++    fireEvent.click(screen.getByRole("button", { name: /Create Exam/i }));
++
++    await waitFor(() => expect(catalogueApi.createExam).toHaveBeenCalledTimes(1));
++    const payload = catalogueApi.createExam.mock.calls[0][0];
++    expect(ALLOWED_SERVER_EXAM_CATEGORIES).toContain(payload.category);
++  });
++});
+diff --git a/client/src/tests/phase3-bug19-blueprint-actions-and-test-badge.test.jsx b/client/src/tests/phase3-bug19-blueprint-actions-and-test-badge.test.jsx
+new file mode 100644
+index 0000000..3097e47
+--- /dev/null
++++ b/client/src/tests/phase3-bug19-blueprint-actions-and-test-badge.test.jsx
+@@ -0,0 +1,101 @@
++import { describe, it, expect, vi, beforeEach } from "vitest";
++import { render, screen, fireEvent, waitFor } from "@testing-library/react";
++import AdminExamsBlueprintsPage from "../pages/Admin/console/AdminExamsBlueprintsPage.jsx";
++import { catalogueApi } from "../services/catalogue.api.js";
++import { testApi } from "../services/test.api.js";
++
++vi.mock("../context/ToastContext.jsx", () => ({
++  useToast: () => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }),
++}));
++
++vi.mock("../services/catalogue.api.js", () => ({
++  catalogueApi: {
++    listExams: vi.fn(),
++    createExam: vi.fn(),
++  },
++}));
++
++vi.mock("../services/test.api.js", () => ({
++  testApi: {
++    listBlueprints: vi.fn(),
++    createBlueprint: vi.fn(),
++    updateBlueprint: vi.fn(),
++    updateBlueprintStatus: vi.fn(),
++    deleteBlueprint: vi.fn(),
++    listTests: vi.fn(),
++  },
++}));
++
++describe("Bug #19 — Admin Blueprint Publish/Archive/Edit/Delete controls & real Test status badge", () => {
++  beforeEach(() => {
++    vi.clearAllMocks();
++    catalogueApi.listExams.mockResolvedValue({ data: { exams: [] } });
++    testApi.listBlueprints.mockResolvedValue({
++      data: {
++        blueprints: [
++          {
++            _id: "bp1",
++            title: "WBJEE Physics Draft",
++            code: "WBJEE_PHY",
++            domain: "ACADEMIC",
++            status: "DRAFT",
++            durationSeconds: 3600,
++            totalMarks: 120,
++            sections: [{ key: "SECTION_A", title: "Section A", questionCount: 30 }],
++          },
++        ],
++      },
++    });
++    testApi.listTests.mockResolvedValue({
++      data: {
++        tests: [
++          {
++            _id: "t1",
++            title: "Private Draft Test",
++            domain: "ACADEMIC",
++            totalMarks: 40,
++            durationSeconds: 1800,
++            status: "DRAFT",
++            isPublic: false,
++          },
++          {
++            _id: "t2",
++            title: "Archived Test",
++            domain: "ACADEMIC",
++            totalMarks: 40,
++            durationSeconds: 1800,
++            status: "ARCHIVED",
++            isPublic: false,
++          },
++        ],
++      },
++    });
++    testApi.updateBlueprintStatus.mockResolvedValue({ data: { blueprint: { _id: "bp1", status: "PUBLISHED" } } });
++    testApi.deleteBlueprint.mockResolvedValue({ data: {} });
++  });
++
++  it("renders Publish, Edit, and Delete controls on blueprint cards and calls API on click", async () => {
++    render(<AdminExamsBlueprintsPage />);
++    await waitFor(() => expect(screen.getByText("WBJEE Physics Draft")).toBeTruthy());
++
++    const publishBtn = screen.getByRole("button", { name: /^Publish$/i });
++    fireEvent.click(publishBtn);
++    await waitFor(() =>
++      expect(testApi.updateBlueprintStatus).toHaveBeenCalledWith("bp1", "PUBLISHED")
++    );
++
++    expect(screen.getByRole("button", { name: /^Edit$/i })).toBeTruthy();
++    expect(screen.getByRole("button", { name: /^Delete$/i })).toBeTruthy();
++  });
++
++  it("reads real test status/isPublic fields instead of non-existent isPublished", async () => {
++    render(<AdminExamsBlueprintsPage />);
++    await waitFor(() => expect(testApi.listTests).toHaveBeenCalled());
++
++    fireEvent.click(screen.getByRole("tab", { name: /Tests/i }));
++    await waitFor(() => expect(screen.getByText("Private Draft Test")).toBeTruthy());
++
++    expect(screen.getByText("Draft")).toBeTruthy();
++    expect(screen.getByText("Archived")).toBeTruthy();
++  });
++});
+diff --git a/server/src/controllers/attempt.controller.js b/server/src/controllers/attempt.controller.js
+index 790b182..7c08885 100644
+--- a/server/src/controllers/attempt.controller.js
++++ b/server/src/controllers/attempt.controller.js
+@@ -66,7 +66,8 @@ export const submitAttempt = async (req, res) => {
+ 
+ export const listPendingManualGrading = async (req, res) => {
+   const { items, meta } = await attemptService.listPendingManualGrading(
+-    req.validated.query
++    req.validated.query,
++    req.user
+   );
+   return ApiResponse.send(
+     res,
+@@ -81,7 +82,8 @@ export const gradeManualResponses = async (req, res) => {
+   const data = await attemptService.gradeManualResponses(
+     req.validated.params.id,
+     req.validated.body.grades,
+-    extractAuditContext(req)
++    extractAuditContext(req),
++    req.user
+   );
+   return ApiResponse.send(res, 200, "Manual grades updated and result recalculated", data);
+ };
+diff --git a/server/src/controllers/upload.controller.js b/server/src/controllers/upload.controller.js
+index 7203e0a..92143ab 100644
+--- a/server/src/controllers/upload.controller.js
++++ b/server/src/controllers/upload.controller.js
+@@ -101,7 +101,7 @@ export const createOcrJob = async (req, res) => {
+   }
+ 
+   const lang = req.body?.lang || req.query?.lang || "eng";
+-  const job = uploadService.enqueueOcrJob(req.file, {
++  const job = await uploadService.enqueueOcrJob(req.file, {
+     lang,
+     userId: req.user.id,
+   });
+@@ -109,7 +109,7 @@ export const createOcrJob = async (req, res) => {
+ };
+ 
+ export const getOcrJob = async (req, res) => {
+-  const job = uploadService.getOcrJobStatus(req.params.id, req.user);
++  const job = await uploadService.getOcrJobStatus(req.params.id, req.user);
+   return ApiResponse.send(res, 200, "OCR job status fetched", job);
+ };
+ 
+diff --git a/server/src/middleware/rate-limit.middleware.js b/server/src/middleware/rate-limit.middleware.js
+index 84cafe9..42ef158 100644
+--- a/server/src/middleware/rate-limit.middleware.js
++++ b/server/src/middleware/rate-limit.middleware.js
+@@ -74,3 +74,10 @@ export const attemptSaveRateLimiter = buildLimiter({
+   keyGenerator: userOrIpKey,
+   message: "Too many rapid save requests. Please slow down.",
+ });
++
++export const avatarUploadRateLimiter = buildLimiter({
++  windowMs: 15 * 60 * 1000,
++  max: 5,
++  keyGenerator: (req) => `avatar-ip:${ipKeyGenerator(req.ip || "127.0.0.1")}`,
++  message: "Too many avatar upload requests. Please try again later.",
++});
+diff --git a/server/src/models/attempt.model.js b/server/src/models/attempt.model.js
+index fbf8eee..987a6fc 100644
+--- a/server/src/models/attempt.model.js
++++ b/server/src/models/attempt.model.js
+@@ -124,6 +124,11 @@ const attemptSchema = new mongoose.Schema(
+             autoSubmittedReason: { type: String, trim: true, default: "" },
+             isDisqualifiedFromPoints: { type: Boolean, default: false }
+         },
++        sectionStartedAt: {
++            type: Map,
++            of: Date,
++            default: {}
++        },
+         responses: {
+             type: [responseSchema],
+             default: []
+diff --git a/server/src/models/bulk-idempotency.model.js b/server/src/models/bulk-idempotency.model.js
+new file mode 100644
+index 0000000..eb48207
+--- /dev/null
++++ b/server/src/models/bulk-idempotency.model.js
+@@ -0,0 +1,26 @@
++import mongoose from "mongoose";
++
++const bulkIdempotencySchema = new mongoose.Schema(
++  {
++    cacheKey: {
++      type: String,
++      required: true,
++      unique: true,
++      index: true,
++    },
++    payload: {
++      type: mongoose.Schema.Types.Mixed,
++      required: true,
++    },
++    expiresAt: {
++      type: Date,
++      required: true,
++      index: { expires: 0 },
++    },
++  },
++  { timestamps: true }
++);
++
++export const BulkIdempotency =
++  mongoose.models.BulkIdempotency ||
++  mongoose.model("BulkIdempotency", bulkIdempotencySchema);
+diff --git a/server/src/models/content.schema.js b/server/src/models/content.schema.js
+index 311ffc8..34ea976 100644
+--- a/server/src/models/content.schema.js
++++ b/server/src/models/content.schema.js
+@@ -44,6 +44,11 @@ export const assetSchema = new mongoose.Schema(
+             trim: true,
+             lowercase: true,
+             default: null
++        },
++        ocrText: {
++            type: String,
++            trim: true,
++            default: ""
+         }
+     },
+     { _id: false }
+diff --git a/server/src/models/ocr-job.model.js b/server/src/models/ocr-job.model.js
+new file mode 100644
+index 0000000..d25787b
+--- /dev/null
++++ b/server/src/models/ocr-job.model.js
+@@ -0,0 +1,58 @@
++import mongoose from "mongoose";
++
++const ocrJobSchema = new mongoose.Schema(
++  {
++    jobId: {
++      type: String,
++      required: true,
++      unique: true,
++      index: true,
++    },
++    userId: {
++      type: String,
++      default: null,
++      index: true,
++    },
++    fileName: {
++      type: String,
++      default: "",
++    },
++    mimeType: {
++      type: String,
++      default: "",
++    },
++    lang: {
++      type: String,
++      default: "eng",
++    },
++    status: {
++      type: String,
++      enum: ["QUEUED", "PROCESSING", "COMPLETED", "FAILED"],
++      default: "QUEUED",
++    },
++    progress: {
++      type: Number,
++      default: 0,
++    },
++    result: {
++      type: mongoose.Schema.Types.Mixed,
++      default: null,
++    },
++    error: {
++      type: String,
++      default: null,
++    },
++    completedAt: {
++      type: Date,
++      default: null,
++    },
++    expiresAt: {
++      type: Date,
++      required: true,
++      index: { expires: 0 },
++    },
++  },
++  { timestamps: true }
++);
++
++export const OcrJob = mongoose.models.OcrJob || mongoose.model("OcrJob", ocrJobSchema);
+diff --git a/server/src/routes/upload.routes.js b/server/src/routes/upload.routes.js
+index ea91dbe..c615993 100644
+--- a/server/src/routes/upload.routes.js
++++ b/server/src/routes/upload.routes.js
+@@ -8,6 +8,7 @@ import {
+   uploadOcrMiddleware,
+ } from "../middleware/upload.middleware.js";
+ import {
++  avatarUploadRateLimiter,
+   ocrRateLimiter,
+   uploadRateLimiter,
+ } from "../middleware/rate-limit.middleware.js";
+@@ -17,7 +18,7 @@ const router = Router();
+ // Profile / registration avatar upload (max 5MB image, rate-limited, usable during registration & profile edit)
+ router.post(
+   "/avatar",
+-  uploadRateLimiter,
++  avatarUploadRateLimiter,
+   uploadImageMiddleware,
+   uploadController.uploadAvatar
+ );
+diff --git a/server/src/services/attempt.service.js b/server/src/services/attempt.service.js
+index dab050f..679306e 100644
+--- a/server/src/services/attempt.service.js
++++ b/server/src/services/attempt.service.js
+@@ -9,7 +9,11 @@ import { PERMISSIONS, hasPermission } from "../constants/permissions.constants.j
+ import { ApiError } from "../utils/ApiError.js";
+ import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
+ import { evaluateTestAttempt } from "../utils/calculate-score.js";
+-import { awardAttemptPoints } from "./points.service.js";
++import { ROLES } from "../constants/roles.constants.js";
++import {
++  awardAttemptPoints,
++  recalculateAttemptPointsAfterGrading,
++} from "./points.service.js";
+ import { recordAuditLog } from "../utils/audit.js";
+ import { notifyUser } from "./notification.service.js";
+ import { env } from "../config/env.js";
+@@ -280,10 +284,18 @@ export const startAttempt = async ({ testId, platform = "WEB" }, userId) => {
+  * Helper: validates a response against the test's question snapshot map and performs an
+  * atomic per-question upsert ($set with arrayFilters + $push fallback) with monotonic seq guard.
+  */
++const isResponseAttempted = (r = {}) =>
++  (Array.isArray(r.selectedOptions) && r.selectedOptions.length > 0) ||
++  (r.numericalAnswer !== null && r.numericalAnswer !== undefined && r.numericalAnswer !== "") ||
++  Boolean(r.textAnswer && String(r.textAnswer).trim().length > 0) ||
++  (Array.isArray(r.answerSheetUrls) && r.answerSheetUrls.length > 0);
++
+ const atomicUpsertSingleResponse = async ({
+   attemptId,
+   userId,
+   qSnapMap,
++  sectionMetaMap = null,
++  attemptContext = null,
+   payload,
+   now = new Date(),
+ }) => {
+@@ -357,6 +369,57 @@ const atomicUpsertSingleResponse = async ({
+     answeredAt: now,
+   };
+ 
++  // Bug #22: Enforce section-level attemptLimit and sectionTimeLimitSec
++  const secKey = entry.sectionKey;
++  const secMeta = sectionMetaMap?.get(secKey);
++  if (secMeta) {
++    if (secMeta.sectionTimeLimitSec && Number(secMeta.sectionTimeLimitSec) > 0) {
++      const startedMap = attemptContext?.sectionStartedAt || {};
++      const existingStart =
++        startedMap instanceof Map ? startedMap.get(secKey) : startedMap[secKey];
++      if (existingStart) {
++        const deadlineMs =
++          new Date(existingStart).getTime() + Number(secMeta.sectionTimeLimitSec) * 1000;
++        if (now.getTime() > deadlineMs) {
++          throw ApiError.badRequest(`Time limit for section "${secKey}" has expired`);
++        }
++      } else {
++        await TestAttempt.updateOne(
++          {
++            _id: attemptId,
++            userId,
++            state: ATTEMPT_STATES.IN_PROGRESS,
++            [`sectionStartedAt.${secKey}`]: { $exists: false },
++          },
++          { $set: { [`sectionStartedAt.${secKey}`]: now } }
++        );
++        if (attemptContext) {
++          if (!attemptContext.sectionStartedAt) attemptContext.sectionStartedAt = {};
++          if (attemptContext.sectionStartedAt instanceof Map) {
++            attemptContext.sectionStartedAt.set(secKey, now);
++          } else {
++            attemptContext.sectionStartedAt[secKey] = now;
++          }
++        }
++      }
++    }
++
++    if (secMeta.attemptLimit && Number(secMeta.attemptLimit) > 0 && isResponseAttempted(entry)) {
++      const currentResponses = attemptContext?.responses || [];
++      const otherAttempted = currentResponses.filter(
++        (r) =>
++          (r.sectionKey || "GENERAL") === secKey &&
++          String(r.questionId) !== qIdStr &&
++          isResponseAttempted(r)
++      ).length;
++      if (otherAttempted >= Number(secMeta.attemptLimit)) {
++        throw ApiError.badRequest(
++          `Section "${secKey}" allows at most ${secMeta.attemptLimit} attempted question(s). Clear another answer in this section first.`
++        );
++      }
++    }
++  }
++
+   const buildSetUpdate = () => ({
+     $set: {
+       "responses.$[el].sectionKey": entry.sectionKey,
+@@ -443,7 +506,7 @@ const atomicUpsertSingleResponse = async ({
+ 
+ const loadAttemptAndSnapshotMap = async (attemptId, userId) => {
+   const attempt = await TestAttempt.findById(attemptId)
+-    .select("_id testId userId state expiresAt")
++    .select("_id testId userId state expiresAt sectionStartedAt responses")
+     .lean();
+ 
+   if (!attempt) {
+@@ -461,7 +524,7 @@ const loadAttemptAndSnapshotMap = async (attemptId, userId) => {
+ 
+   const test = await Test.findById(attempt.testId)
+     .select(
+-      "questionSnapshots.questionId questionSnapshots.sectionKey questionSnapshots.type questionSnapshots.optionsSnapshot.key"
++      "sections questionSnapshots.questionId questionSnapshots.sectionKey questionSnapshots.type questionSnapshots.optionsSnapshot.key"
+     )
+     .lean();
+ 
+@@ -472,20 +535,25 @@ const loadAttemptAndSnapshotMap = async (attemptId, userId) => {
+   const qSnapMap = new Map(
+     (test.questionSnapshots || []).map((q) => [q.questionId.toString(), q])
+   );
++  const sectionMetaMap = new Map(
++    (test.sections || []).map((sec) => [sec.key, sec])
++  );
+ 
+-  return { attempt, qSnapMap };
++  return { attempt, qSnapMap, sectionMetaMap };
+ };
+ 
+ /**
+  * C2: Atomic single-question autosave (zero lost answers under parallel writes).
+  */
+ export const saveResponse = async (attemptId, userId, payload) => {
+-  const { qSnapMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
++  const { attempt, qSnapMap, sectionMetaMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
+   const now = new Date();
+   const result = await atomicUpsertSingleResponse({
+     attemptId,
+     userId,
+     qSnapMap,
++    sectionMetaMap,
++    attemptContext: attempt,
+     payload,
+     now,
+   });
+@@ -500,7 +568,7 @@ export const saveResponse = async (attemptId, userId, payload) => {
+  * C2: Atomic bulk response autosave (used for outbox flush & offline sync).
+  */
+ export const saveBulkResponses = async (attemptId, userId, responsesList = []) => {
+-  const { qSnapMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
++  const { attempt, qSnapMap, sectionMetaMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
+   const now = new Date();
+   const savedIds = [];
+   const staleIds = [];
+@@ -510,9 +578,18 @@ export const saveBulkResponses = async (attemptId, userId, responsesList = []) =
+       attemptId,
+       userId,
+       qSnapMap,
++      sectionMetaMap,
++      attemptContext: attempt,
+       payload: item,
+       now,
+     });
++    if (res.saved && !res.stale && res.response) {
++      const idx = (attempt.responses || []).findIndex(
++        (r) => String(r.questionId) === String(item.questionId)
++      );
++      if (idx >= 0) attempt.responses[idx] = res.response;
++      else attempt.responses.push(res.response);
++    }
+     if (res.stale) staleIds.push(String(item.questionId));
+     else if (res.saved) savedIds.push(String(item.questionId));
+   }
+@@ -808,10 +885,19 @@ export const submitAttempt = async (
+   };
+ };
+ 
+-export const listPendingManualGrading = async (query = {}) => {
++const isAdminActor = (actor) =>
++  actor?.role === ROLES.ADMIN || actor?.role === ROLES.SUPER_ADMIN;
++
++export const listPendingManualGrading = async (query = {}, actor = null) => {
+   const { page, limit, skip } = parsePagination(query);
+   const filter = { pendingManualCount: { $gt: 0 } };
+ 
++  if (actor?.id && !isAdminActor(actor)) {
++    const ownedTests = await Test.find({ createdBy: actor.id }).select("_id").lean();
++    filter.testId = { $in: ownedTests.map((t) => t._id) };
++    filter.userId = { $ne: actor.id };
++  }
++
+   const [items, total] = await Promise.all([
+     Result.find(filter)
+       .populate("userId", "fullName username email")
+@@ -829,7 +915,12 @@ export const listPendingManualGrading = async (query = {}) => {
+   };
+ };
+ 
+-export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}) => {
++export const gradeManualResponses = async (
++  attemptId,
++  grades = [],
++  auditCtx = {},
++  actor = null
++) => {
+   const attempt = await TestAttempt.findById(attemptId);
+   if (!attempt) {
+     throw ApiError.notFound("Attempt not found");
+@@ -838,6 +929,10 @@ export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}
+     throw ApiError.badRequest("Cannot grade an attempt that is still in progress");
+   }
+ 
++  if (actor?.id && attempt.userId && attempt.userId.toString() === actor.id.toString()) {
++    throw ApiError.forbidden("You cannot grade your own attempt");
++  }
++
+   const test = await Test.findById(attempt.testId)
+     .select("+questionSnapshots.answerSnapshot +questionSnapshots.solutionSnapshot")
+     .lean();
+@@ -845,6 +940,13 @@ export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}
+     throw ApiError.notFound("Associated test not found");
+   }
+ 
++  if (actor?.id && !isAdminActor(actor)) {
++    const creatorId = test.createdBy?.toString?.() || null;
++    if (!creatorId || creatorId !== actor.id.toString()) {
++      throw ApiError.forbidden("Teachers can only grade attempts on tests they created");
++    }
++  }
++
+   const maxMarksByQid = new Map(
+     (test.questionSnapshots || []).map((q) => [
+       q.questionId.toString(),
+@@ -875,7 +977,7 @@ export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}
+   await attempt.save();
+ 
+   const evaluated = evaluateTestAttempt({ testDoc: test, attemptDoc: attempt });
+-  const result = await Result.findOneAndUpdate(
++  let result = await Result.findOneAndUpdate(
+     { attemptId: attempt._id },
+     {
+       $set: {
+@@ -897,6 +999,24 @@ export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}
+     { returnDocument: "after" }
+   ).lean();
+ 
++  if (attempt.userId && result) {
++    const pointsRes = await recalculateAttemptPointsAfterGrading({
++      userId: attempt.userId,
++      attemptDoc: attempt,
++      resultDoc: result,
++    });
++    if (
++      typeof pointsRes?.totalPointsAwarded === "number" &&
++      pointsRes.totalPointsAwarded !== result.pointsAwarded
++    ) {
++      result = await Result.findOneAndUpdate(
++        { _id: result._id },
++        { $set: { pointsAwarded: pointsRes.totalPointsAwarded } },
++        { returnDocument: "after" }
++      ).lean();
++    }
++  }
++
+   await recordAuditLog({
+     ...auditCtx,
+     action: "ATTEMPT_MANUALLY_GRADED",
+diff --git a/server/src/services/blueprint.service.js b/server/src/services/blueprint.service.js
+index f941dc3..4674855 100644
+--- a/server/src/services/blueprint.service.js
++++ b/server/src/services/blueprint.service.js
+@@ -1,5 +1,7 @@
+ import { Blueprint } from "../models/blueprint.model.js";
+ import { Exam } from "../models/exam.model.js";
++import { Question } from "../models/question.model.js";
++import { QUESTION_DOMAINS, QUESTION_STATUSES } from "../constants/question.constants.js";
+ import { BLUEPRINT_STATUSES } from "../constants/pattern.constants.js";
+ import { ApiError } from "../utils/ApiError.js";
+ import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
+@@ -55,6 +57,103 @@ export const getBlueprintById = async (id, { isPrivileged = false } = {}) => {
+   return blueprint;
+ };
+ 
++
++const validateBlueprintIntegrity = ({ sections = [], totalMarks }) => {
++  if (!Array.isArray(sections) || sections.length === 0) {
++    throw ApiError.badRequest("Blueprint must contain at least one section");
++  }
++
++  const seenKeys = new Set();
++  let computedTotalMarks = 0;
++
++  for (const sec of sections) {
++    const key = String(sec.key || "").trim().toUpperCase();
++    if (!key) {
++      throw ApiError.badRequest("Every blueprint section must have a non-empty key");
++    }
++    if (seenKeys.has(key)) {
++      throw ApiError.badRequest(`Duplicate section key "${key}" is not allowed in a blueprint`);
++    }
++    seenKeys.add(key);
++
++    const qCount = Number(sec.questionCount || 0);
++    if (!Number.isInteger(qCount) || qCount < 1) {
++      throw ApiError.badRequest(`Section "${key}" must have questionCount >= 1`);
++    }
++
++    if (sec.attemptLimit !== null && sec.attemptLimit !== undefined) {
++      const limit = Number(sec.attemptLimit);
++      if (!Number.isInteger(limit) || limit < 1 || limit > qCount) {
++        throw ApiError.badRequest(
++          `Section "${key}" attemptLimit (${limit}) must be between 1 and questionCount (${qCount})`
++        );
++      }
++    }
++
++    const effectiveCount = sec.attemptLimit ? Number(sec.attemptLimit) : qCount;
++    const positiveMarks = Number(sec.marking?.positive ?? 0);
++    computedTotalMarks += effectiveCount * positiveMarks;
++  }
++
++  if (Math.abs(computedTotalMarks - Number(totalMarks)) > 0.01) {
++    throw ApiError.badRequest(
++      `Blueprint totalMarks (${totalMarks}) must equal the sum of section marks (${computedTotalMarks})`
++    );
++  }
++};
++
++const assertEnoughApprovedQuestionsForBlueprint = async (blueprint) => {
++  let bpExam = null;
++  if (blueprint.domain === QUESTION_DOMAINS.ACADEMIC && blueprint.examId) {
++    bpExam = await Exam.findById(blueprint.examId).select("code").lean();
++  }
++
++  for (const sec of blueprint.sections || []) {
++    const rules = sec.selectionRules || {};
++    const qFilter = {
++      domain: blueprint.domain,
++      status: QUESTION_STATUSES.APPROVED,
++      type: { $in: rules.questionTypes || [] },
++    };
++
++    if (blueprint.domain === QUESTION_DOMAINS.ACADEMIC && blueprint.examId) {
++      if (bpExam?.code) {
++        qFilter.$or = [
++          { "academic.examIds": blueprint.examId },
++          { "source.examCode": bpExam.code.toUpperCase() },
++        ];
++      } else {
++        qFilter["academic.examIds"] = blueprint.examId;
++      }
++    }
++    if (rules.subjectIds?.length > 0) {
++      qFilter.subjectId = { $in: rules.subjectIds };
++    }
++    if (rules.chapterIds?.length > 0) {
++      qFilter.chapterId = { $in: rules.chapterIds };
++    }
++    if (rules.natures?.length > 0) {
++      qFilter.nature = { $in: rules.natures };
++    }
++    if (rules.marksFilter !== null && rules.marksFilter !== undefined && Number(rules.marksFilter) > 0) {
++      qFilter["marks.positive"] = Number(rules.marksFilter);
++    }
++    if (blueprint.domain === QUESTION_DOMAINS.NON_ACADEMIC && blueprint.categorySlug) {
++      qFilter.categorySlug = blueprint.categorySlug;
++    }
++    if (blueprint.term) {
++      qFilter["academic.term"] = blueprint.term;
++    }
++
++    const available = await Question.countDocuments(qFilter);
++    if (available < sec.questionCount) {
++      throw ApiError.badRequest(
++        `Cannot publish blueprint: insufficient approved questions for section "${sec.key}" (required ${sec.questionCount}, available ${available})`
++      );
++    }
++  }
++};
++
+ export const createBlueprint = async (payload, auditCtx = {}) => {
+   if (payload.examId) {
+     const examExists = await Exam.exists({ _id: payload.examId });
+@@ -74,7 +173,16 @@ export const createBlueprint = async (payload, auditCtx = {}) => {
+     );
+   }
+ 
++  validateBlueprintIntegrity({
++    sections: payload.sections,
++    totalMarks: payload.totalMarks,
++  });
++
+   const status = payload.status || BLUEPRINT_STATUSES.DRAFT;
++  if (status === BLUEPRINT_STATUSES.PUBLISHED) {
++    await assertEnoughApprovedQuestionsForBlueprint(payload);
++  }
++
+   const blueprint = await Blueprint.create({
+     ...payload,
+     status,
+@@ -99,7 +207,53 @@ export const updateBlueprint = async (id, payload, auditCtx = {}) => {
+     throw ApiError.notFound("Blueprint not found");
+   }
+ 
++  const nextSections = payload.sections ?? blueprint.sections;
++  const nextTotalMarks = payload.totalMarks ?? blueprint.totalMarks;
++  validateBlueprintIntegrity({
++    sections: nextSections,
++    totalMarks: nextTotalMarks,
++  });
++
+   const changedFields = Object.keys(payload);
++
++  // Bug #21: Never mutate a PUBLISHED blueprint in place; create a new DRAFT version (version + 1)
++  if (blueprint.status === BLUEPRINT_STATUSES.PUBLISHED) {
++    const latest = await Blueprint.findOne({ code: blueprint.code })
++      .sort({ version: -1 })
++      .select("version")
++      .lean();
++    const nextVersion = (latest?.version || blueprint.version || 1) + 1;
++    const baseObj = blueprint.toObject();
++    delete baseObj._id;
++    delete baseObj.createdAt;
++    delete baseObj.updatedAt;
++    delete baseObj.__v;
++
++    const newVersionDoc = await Blueprint.create({
++      ...baseObj,
++      ...payload,
++      version: nextVersion,
++      status: BLUEPRINT_STATUSES.DRAFT,
++      publishedAt: null,
++      createdBy: auditCtx.actorId || blueprint.createdBy,
++    });
++
++    await recordAuditLog({
++      ...auditCtx,
++      action: "BLUEPRINT_VERSION_CREATED",
++      resourceType: "Blueprint",
++      resourceId: newVersionDoc._id,
++      metadata: {
++        code: newVersionDoc.code,
++        fromVersion: blueprint.version,
++        newVersion: nextVersion,
++        changedFields,
++      },
++    });
++
++    return newVersionDoc.toObject();
++  }
++
+   Object.assign(blueprint, payload);
+   await blueprint.save();
+ 
+@@ -120,6 +274,14 @@ export const updateBlueprintStatus = async (id, status, auditCtx = {}) => {
+     throw ApiError.notFound("Blueprint not found");
+   }
+ 
++  if (status === BLUEPRINT_STATUSES.PUBLISHED) {
++    validateBlueprintIntegrity({
++      sections: blueprint.sections,
++      totalMarks: blueprint.totalMarks,
++    });
++    await assertEnoughApprovedQuestionsForBlueprint(blueprint.toObject());
++  }
++
+   const previousStatus = blueprint.status;
+   blueprint.status = status;
+   if (status === BLUEPRINT_STATUSES.PUBLISHED && !blueprint.publishedAt) {
+diff --git a/server/src/services/points.service.js b/server/src/services/points.service.js
+index ae5b659..a46ff04 100644
+--- a/server/src/services/points.service.js
++++ b/server/src/services/points.service.js
+@@ -228,3 +228,123 @@ export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc, now =
+ 
+   return { pointsAwarded: awarded, streak: nextStreak, streakBonusAwarded: streakAwarded };
+ };
++
++/**
++ * Bug #23: Recalculates and applies any point delta after manual grading (or re-grading)
++ * of subjective questions, without double-awarding completion points.
++ */
++export const recalculateAttemptPointsAfterGrading = async ({
++  userId,
++  attemptDoc,
++  resultDoc,
++  now = new Date(),
++}) => {
++  if (Number(attemptDoc.attemptNumber) > 1) {
++    return { deltaAwarded: 0, totalPointsAwarded: resultDoc.pointsAwarded || 0 };
++  }
++  if (attemptDoc.proctoring?.isDisqualifiedFromPoints) {
++    return { deltaAwarded: 0, totalPointsAwarded: resultDoc.pointsAwarded || 0 };
++  }
++
++  const domain = resultDoc.domain;
++  const isAcademic = domain === QUESTION_DOMAINS.ACADEMIC;
++  const correctCount = Math.max(0, Number(resultDoc.correctCount || 0));
++  const partialCount = Math.max(0, Number(resultDoc.partialCount || 0));
++
++  // Sum previously awarded completion/manual-grade points for this attempt
++  const existingAgg = await PointTransaction.aggregate([
++    {
++      $match: {
++        userId: attemptDoc.userId,
++        refType: "TestAttempt",
++        refId: attemptDoc._id,
++        reason: {
++          $in: [
++            POINT_REASONS.TEST_COMPLETED,
++            POINT_REASONS.QUIZ_COMPLETED,
++          ],
++        },
++      },
++    },
++    { $group: { _id: null, total: { $sum: "$amount" } } },
++  ]);
++  const previouslyAwarded = existingAgg[0]?.total || 0;
++
++  // If no completion points were ever awarded and now there are correct/partial answers,
++  // delegate to awardAttemptPoints so streak + milestone bonus also fire properly.
++  if (previouslyAwarded === 0 && (correctCount > 0 || partialCount > 0)) {
++    const res = await awardAttemptPoints({ userId, attemptDoc, resultDoc, now });
++    return {
++      deltaAwarded: res.pointsAwarded,
++      totalPointsAwarded: res.pointsAwarded,
++    };
++  }
++
++  let expectedTotal =
++    correctCount * POINTS_PER_CORRECT + partialCount * POINTS_PER_PARTIAL;
++
++  if (!isAcademic && expectedTotal > previouslyAwarded) {
++    const usedToday = await getNonAcademicDailyPointsUsed(userId);
++    const remainingCap = Math.max(0, FUN_QUIZ_DAILY_CAP - usedToday);
++    expectedTotal = Math.min(expectedTotal, previouslyAwarded + remainingCap);
++  }
++
++  const delta = expectedTotal - previouslyAwarded;
++  if (delta === 0) {
++    return { deltaAwarded: 0, totalPointsAwarded: resultDoc.pointsAwarded || previouslyAwarded };
++  }
++
++  await PointTransaction.create({
++    userId,
++    domain,
++    amount: delta,
++    reason: isAcademic ? POINT_REASONS.TEST_COMPLETED : POINT_REASONS.QUIZ_COMPLETED,
++    refType: "TestAttempt",
++    refId: attemptDoc._id,
++    idempotencyKey: `attempt:${attemptDoc._id.toString()}:manual-grade:${now.getTime()}:${expectedTotal}`,
++    note: `Manual grading points adjustment (${delta > 0 ? "+" : ""}${delta} pts)`,
++  });
++
++  const currentWeekKey = getISTWeekKey(now);
++  try {
++    await User.updateOne(
++      { _id: userId, "gamification.weekKey": { $ne: currentWeekKey } },
++      {
++        $set: {
++          "gamification.weekKey": currentWeekKey,
++          "gamification.weeklyPoints": 0,
++        },
++      }
++    );
++
++    const incPayload = {
++      "gamification.totalPoints": delta,
++      "gamification.weeklyPoints": delta,
++      ...(isAcademic
++        ? { "gamification.academicPoints": delta }
++        : { "gamification.nonAcademicPoints": delta }),
++    };
++
++    const updatedUser = await User.findOneAndUpdate(
++      { _id: userId },
++      { $inc: incPayload },
++      { returnDocument: "after", projection: { "gamification.totalPoints": 1, "gamification.level": 1 } }
++    ).lean();
++
++    if (updatedUser) {
++      const safeTotal = Math.max(0, updatedUser.gamification?.totalPoints || 0);
++      const nextLevel = Math.floor(safeTotal / 250) + 1;
++      if (nextLevel !== (updatedUser.gamification?.level || 1)) {
++        await User.updateOne(
++          { _id: userId },
++          { $set: { "gamification.level": nextLevel } }
++        );
++      }
++    }
++  } catch (err) {
++    logger.warn({ err, userId }, "Failed to apply manual grading points adjustment");
++  }
++
++  const nextResultPoints = Math.max(0, (resultDoc.pointsAwarded || 0) + delta);
++  return { deltaAwarded: delta, totalPointsAwarded: nextResultPoints };
++};
+diff --git a/server/src/services/question.service.js b/server/src/services/question.service.js
+index 51e20af..dabc155 100644
+--- a/server/src/services/question.service.js
++++ b/server/src/services/question.service.js
+@@ -8,6 +8,7 @@ import { Subject } from "../models/subject.model.js";
+ import { Chapter } from "../models/chapter.model.js";
+ import { Exam } from "../models/exam.model.js";
+ import { Passage } from "../models/passage.model.js";
++import { BulkIdempotency } from "../models/bulk-idempotency.model.js";
+ import {
+   QUESTION_DOMAINS,
+   QUESTION_STATUSES,
+@@ -148,6 +149,21 @@ const findMinPhashDistance = (phashesA = [], phashesB = []) => {
+   return minDist;
+ };
+ 
++const OCR_TEXT_SIMILARITY_THRESHOLD = 0.75;
++
++const extractAssetOcrText = (payload = {}) => {
++  const parts = [];
++  for (const a of payload?.content?.assets || []) {
++    if (a?.ocrText && String(a.ocrText).trim()) parts.push(String(a.ocrText).trim());
++  }
++  for (const opt of payload?.options || []) {
++    for (const a of opt?.content?.assets || []) {
++      if (a?.ocrText && String(a.ocrText).trim()) parts.push(String(a.ocrText).trim());
++    }
++  }
++  return parts.join(" ").trim();
++};
++
+ export const checkDuplicateQuestion = async (payload) => {
+   const contentHash = computeQuestionContentHash(payload);
+   const existing = await Question.findOne({
+@@ -180,6 +196,7 @@ export const checkDuplicateQuestion = async (payload) => {
+         if (dist <= PHASH_SIMILARITY_THRESHOLD) {
+           possibleImageDuplicates.push({
+             questionId: cand._id.toString(),
++            matchType: "IMAGE_PHASH",
+             phashDistance: dist,
+             similarity: Math.round(((64 - dist) / 64) * 100),
+             preview: String(cand.content?.text || "").slice(0, 110) || "(Image-based question)",
+@@ -188,6 +205,70 @@ export const checkDuplicateQuestion = async (payload) => {
+         }
+       }
+     }
++
++    // Bug #12(c): Flag-only image-vs-text OCR duplicate check (never auto-blocks)
++    const seenPossibleIds = new Set(possibleImageDuplicates.map((d) => d.questionId));
++    const incomingOcrText = extractAssetOcrText(payload);
++    const incomingText = String(payload?.content?.text || "").trim();
++
++    if (incomingOcrText.length >= 15) {
++      const textCandidates = await Question.find({
++        domain: payload.domain,
++        "content.text": { $nin: [null, ""] },
++      })
++        .sort({ createdAt: -1 })
++        .limit(300)
++        .select("_id content.text")
++        .lean();
++
++      for (const cand of textCandidates) {
++        const cid = cand._id.toString();
++        if (seenPossibleIds.has(cid)) continue;
++        const sim = computeTokenSimilarity(incomingOcrText, cand.content?.text || "");
++        if (sim >= OCR_TEXT_SIMILARITY_THRESHOLD) {
++          seenPossibleIds.add(cid);
++          possibleImageDuplicates.push({
++            questionId: cid,
++            matchType: "IMAGE_TEXT_OCR",
++            similarity: Math.round(sim * 100),
++            preview: String(cand.content?.text || "").slice(0, 110),
++            reason: "Possible duplicate (image OCR text matches existing text question; review manually)",
++          });
++        }
++      }
++    }
++
++    if (incomingText.length >= 15) {
++      const ocrCandidates = await Question.find({
++        domain: payload.domain,
++        $or: [
++          { "content.assets.ocrText": { $nin: [null, ""] } },
++          { "options.content.assets.ocrText": { $nin: [null, ""] } },
++        ],
++      })
++        .sort({ createdAt: -1 })
++        .limit(300)
++        .select("_id content.text content.assets.ocrText options.content.assets.ocrText")
++        .lean();
++
++      for (const cand of ocrCandidates) {
++        const cid = cand._id.toString();
++        if (seenPossibleIds.has(cid)) continue;
++        const candOcr = extractAssetOcrText(cand);
++        if (candOcr.length < 15) continue;
++        const sim = computeTokenSimilarity(incomingText, candOcr);
++        if (sim >= OCR_TEXT_SIMILARITY_THRESHOLD) {
++          seenPossibleIds.add(cid);
++          possibleImageDuplicates.push({
++            questionId: cid,
++            matchType: "IMAGE_TEXT_OCR",
++            similarity: Math.round(sim * 100),
++            preview: String(cand.content?.text || candOcr).slice(0, 110) || "(Image-based question)",
++            reason: "Possible duplicate (text matches existing image question OCR text; review manually)",
++          });
++        }
++      }
++    }
+   }
+ 
+   return {
+@@ -234,6 +315,7 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items
+       normText: normalizeMathAndText(item.content?.text || ""),
+       hasImage: Boolean(item.content?.assets?.length > 0 || item.hasDiagram),
+       phashes: extractAssetPhashes(item),
++      ocrText: extractAssetOcrText(item),
+     };
+   });
+ 
+@@ -254,13 +336,14 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items
+     .setOptions({ strictQuery: false })
+     .sort({ createdAt: -1 })
+     .limit(400)
+-    .select("_id content.text content.assets.phash options source status")
++    .select("_id content.text content.assets.phash content.assets.ocrText options source status")
+     .lean();
+ 
+   const dbPoolPrepared = dbPool.map((doc) => ({
+     id: doc._id.toString(),
+     text: doc.content?.text || "",
+     phashes: extractAssetPhashes(doc),
++    ocrText: extractAssetOcrText(doc),
+     optionSig: computeOptionsSignature(doc.options || []),
+     pyqKey:
+       doc.source?.isPyq && doc.source?.year
+@@ -331,6 +414,36 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items
+             }
+           }
+         }
++        if (item.ocrText.length >= 15 && dbDoc.text.length >= 15) {
++          const ocrSim = computeTokenSimilarity(item.ocrText, dbDoc.text);
++          if (ocrSim >= OCR_TEXT_SIMILARITY_THRESHOLD) {
++            const simPct = Math.round(ocrSim * 100);
++            if (!bestMatch || simPct > bestMatch.similarity) {
++              bestMatch = {
++                status: "POSSIBLE_IMAGE_TEXT_DUPLICATE",
++                similarity: simPct,
++                id: dbDoc.id,
++                preview: dbDoc.text.slice(0, 110),
++                reason: `Possible duplicate (${simPct}% image OCR text match; review manually)`,
++              };
++            }
++          }
++        }
++        if (item.text.length >= 15 && dbDoc.ocrText.length >= 15) {
++          const ocrSim = computeTokenSimilarity(item.text, dbDoc.ocrText);
++          if (ocrSim >= OCR_TEXT_SIMILARITY_THRESHOLD) {
++            const simPct = Math.round(ocrSim * 100);
++            if (!bestMatch || simPct > bestMatch.similarity) {
++              bestMatch = {
++                status: "POSSIBLE_IMAGE_TEXT_DUPLICATE",
++                similarity: simPct,
++                id: dbDoc.id,
++                preview: (dbDoc.text || dbDoc.ocrText).slice(0, 110),
++                reason: `Possible duplicate (${simPct}% match with existing image OCR text; review manually)`,
++              };
++            }
++          }
++        }
+       }
+ 
+       if (bestMatch) {
+@@ -1260,16 +1373,6 @@ export const deleteQuestion = async (id, auditCtx = {}, actor = null) => {
+ };
+ 
+ const BULK_IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+-const bulkIdempotencyCache = new Map();
+-
+-const pruneBulkIdempotencyCache = () => {
+-  const now = Date.now();
+-  for (const [k, v] of bulkIdempotencyCache.entries()) {
+-    if (now - v.ts > BULK_IDEMPOTENCY_TTL_MS) {
+-      bulkIdempotencyCache.delete(k);
+-    }
+-  }
+-};
+ 
+ /**
+  * B5: Bulk question creation endpoint (max 200 items, per-item results, idempotency key).
+@@ -1280,14 +1383,19 @@ export const bulkCreateQuestions = async (
+   auditCtx = {},
+   actorRole = ROLES.TEACHER
+ ) => {
+-  pruneBulkIdempotencyCache();
+   const normRole = normalizeRole(actorRole);
+   const cacheKey = idempotencyKey
+     ? `${auditCtx.actorId || "anon"}:${String(idempotencyKey).trim()}`
+     : "";
+ 
+-  if (cacheKey && bulkIdempotencyCache.has(cacheKey)) {
+-    return { ...bulkIdempotencyCache.get(cacheKey).payload, replayed: true };
++  if (cacheKey) {
++    const existing = await BulkIdempotency.findOne({
++      cacheKey,
++      expiresAt: { $gt: new Date() },
++    }).lean();
++    if (existing?.payload) {
++      return { ...existing.payload, replayed: true };
++    }
+   }
+ 
+   const capped = items.slice(0, 200);
+@@ -1356,7 +1464,17 @@ export const bulkCreateQuestions = async (
+   };
+ 
+   if (cacheKey) {
+-    bulkIdempotencyCache.set(cacheKey, { ts: Date.now(), payload });
++    await BulkIdempotency.findOneAndUpdate(
++      { cacheKey },
++      {
++        $set: {
++          cacheKey,
++          payload,
++          expiresAt: new Date(Date.now() + BULK_IDEMPOTENCY_TTL_MS),
++        },
++      },
++      { upsert: true }
++    );
+   }
+ 
+   return payload;
+diff --git a/server/src/services/test.service.js b/server/src/services/test.service.js
+index 70fca14..b21b738 100644
+--- a/server/src/services/test.service.js
++++ b/server/src/services/test.service.js
+@@ -22,7 +22,7 @@ import { ROLES } from "../constants/roles.constants.js";
+ import { ApiError } from "../utils/ApiError.js";
+ import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
+ import { escapeRegex } from "../utils/sanitize.js";
+-import { selectQuestionsForSection, shuffleArray } from "../utils/random-selection.js";
++import { selectQuestionsForSection, shuffleArray, deduplicateByTranslationGroup } from "../utils/random-selection.js";
+ import { recordAuditLog } from "../utils/audit.js";
+ 
+ const isAdminRole = (role) => role === ROLES.ADMIN || role === ROLES.SUPER_ADMIN;
+@@ -31,7 +31,7 @@ const getUserIntelligenceSignals = async (userId, avoidDays = 30) => {
+   const sinceDate =
+     avoidDays > 0 ? new Date(Date.now() - avoidDays * 24 * 60 * 60 * 1000) : null;
+ 
+-  const [recentAttempts, recentResults] = await Promise.all([
++  const [recentAttempts, recentResults, recentSubmitted] = await Promise.all([
+     sinceDate
+       ? TestAttempt.find({ userId, createdAt: { $gte: sinceDate } })
+           .select("responses.questionId")
+@@ -42,6 +42,11 @@ const getUserIntelligenceSignals = async (userId, avoidDays = 30) => {
+       .limit(15)
+       .select("topicBreakdown")
+       .lean(),
++    TestAttempt.find({ userId, state: { $in: ["SUBMITTED", "TIMED_OUT"] } })
++      .sort({ submittedAt: -1 })
++      .limit(10)
++      .select("testId responses.questionId responses.selectedOptions responses.numericalAnswer")
++      .lean(),
+   ]);
+ 
+   const recentlyAttemptedIds = [];
+@@ -51,6 +56,46 @@ const getUserIntelligenceSignals = async (userId, avoidDays = 30) => {
+     }
+   }
+ 
++  // Collect previously incorrect question IDs for mistakeRevisionRatio
++  const mistakeQuestionIdSet = new Set();
++  if (recentSubmitted.length > 0) {
++    const testIds = [...new Set(recentSubmitted.map((a) => a.testId.toString()))];
++    const pastTests = await Test.find({ _id: { $in: testIds } })
++      .select("_id questionSnapshots.questionId questionSnapshots.type +questionSnapshots.answerSnapshot")
++      .lean();
++    const testMap = new Map(pastTests.map((t) => [t._id.toString(), t]));
++    for (const att of recentSubmitted) {
++      const t = testMap.get(att.testId.toString());
++      if (!t) continue;
++      const snapMap = new Map(
++        (t.questionSnapshots || []).map((q) => [q.questionId.toString(), q])
++      );
++      for (const r of att.responses || []) {
++        const qid = r.questionId?.toString();
++        const snap = qid ? snapMap.get(qid) : null;
++        if (!snap?.answerSnapshot) continue;
++        const correctOpts = (snap.answerSnapshot.correctOptions || []).map((x) => String(x).toUpperCase()).sort();
++        const selOpts = (r.selectedOptions || []).map((x) => String(x).toUpperCase()).sort();
++        if (correctOpts.length > 0 && selOpts.length > 0) {
++          if (correctOpts.join(",") !== selOpts.join(",")) {
++            mistakeQuestionIdSet.add(qid);
++          }
++        } else if (
++          snap.answerSnapshot.numericValue !== null &&
++          snap.answerSnapshot.numericValue !== undefined &&
++          r.numericalAnswer !== null &&
++          r.numericalAnswer !== undefined
++        ) {
++          const tol = Number(snap.answerSnapshot.numericTolerance || 0);
++          if (Math.abs(Number(r.numericalAnswer) - Number(snap.answerSnapshot.numericValue)) > tol) {
++            mistakeQuestionIdSet.add(qid);
++          }
++        }
++      }
++    }
++  }
++  const mistakeQuestionIds = [...mistakeQuestionIdSet];
++
+   // যেসব টপিকে গড় অ্যাকিউরেসি < 60%, সেগুলো Weak Topic হিসেবে চিহ্নিত হবে
+   const topicStats = new Map();
+   for (const res of recentResults) {
+@@ -69,7 +114,7 @@ const getUserIntelligenceSignals = async (userId, avoidDays = 30) => {
+     }
+   }
+ 
+-  return { recentlyAttemptedIds, weakTopicSlugs };
++  return { recentlyAttemptedIds, weakTopicSlugs, mistakeQuestionIds };
+ };
+ 
+ const buildSnapshotsForQuestions = async ({
+@@ -176,18 +221,24 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
+ 
+     const policy = blueprint.intelligencePolicy || {};
+     const instructions = blueprint.instructions || {};
+-    const { recentlyAttemptedIds, weakTopicSlugs } =
++    const { recentlyAttemptedIds, weakTopicSlugs, mistakeQuestionIds } =
+       await getUserIntelligenceSignals(
+         userId,
+         policy.avoidRecentlyAttemptedDays ?? 30
+       );
+ 
++    let blueprintExam = null;
++    if (blueprint.domain === QUESTION_DOMAINS.ACADEMIC && blueprint.examId) {
++      blueprintExam = await Exam.findById(blueprint.examId).select("name code").lean();
++    }
++
+     // ফিক্সড রুল: preserveSubjectOrder: true — সেকশন order অনুযায়ী সাজানো থাকবে
+     const sortedSections = [...blueprint.sections].sort(
+       (a, b) => (a.order ?? 0) - (b.order ?? 0)
+     );
+ 
+     const usedQuestionIds = new Set();
++    const usedTranslationGroupIds = new Set();
+     const orderedItems = [];
+     const testSections = [];
+ 
+@@ -200,6 +251,16 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
+         type: { $in: rules.questionTypes },
+       };
+ 
++      if (blueprint.domain === QUESTION_DOMAINS.ACADEMIC && blueprint.examId) {
++        if (blueprintExam?.code) {
++          qFilter.$or = [
++            { "academic.examIds": blueprint.examId },
++            { "source.examCode": blueprintExam.code.toUpperCase() },
++          ];
++        } else {
++          qFilter["academic.examIds"] = blueprint.examId;
++        }
++      }
+       if (rules.subjectIds?.length > 0) {
+         qFilter.subjectId = { $in: rules.subjectIds };
+       }
+@@ -209,6 +270,9 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
+       if (rules.natures?.length > 0) {
+         qFilter.nature = { $in: rules.natures };
+       }
++      if (rules.marksFilter !== null && rules.marksFilter !== undefined && Number(rules.marksFilter) > 0) {
++        qFilter["marks.positive"] = Number(rules.marksFilter);
++      }
+       if (blueprint.domain === QUESTION_DOMAINS.NON_ACADEMIC && blueprint.categorySlug) {
+         qFilter.categorySlug = blueprint.categorySlug;
+       }
+@@ -220,9 +284,15 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
+         .select("+answer +solution")
+         .lean();
+ 
+-      const candidates = rawCandidates.filter(
+-        (q) => !usedQuestionIds.has(q._id.toString())
+-      );
++      let candidates = rawCandidates.filter((q) => {
++        if (usedQuestionIds.has(q._id.toString())) return false;
++        const gid = q.translationGroupId ? String(q.translationGroupId).trim() : "";
++        if (gid && usedTranslationGroupIds.has(gid)) return false;
++        return true;
++      });
++      if (payload.language === "ALL") {
++        candidates = deduplicateByTranslationGroup(candidates, LANGUAGES.EN);
++      }
+ 
+       const picked = selectQuestionsForSection({
+         sectionKey: sec.key,
+@@ -235,7 +305,10 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
+           maxPassages: 0,
+           atomicGroup: true,
+         },
++        pyqMix: rules.pyqMix || null,
+         recentlyAttemptedIds,
++        mistakeQuestionIds,
++        mistakeRevisionRatio: policy.mistakeRevisionRatio || 0,
+         weakTopicSlugs,
+         prioritizeWeakTopics: policy.prioritizeWeakTopics ?? true,
+         shuffleQuestions: instructions.shuffleQuestions ?? true,
+@@ -247,6 +320,9 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
+ 
+       for (const q of picked) {
+         usedQuestionIds.add(q._id.toString());
++        if (q.translationGroupId) {
++          usedTranslationGroupIds.add(String(q.translationGroupId).trim());
++        }
+         orderedItems.push({
+           questionDoc: q,
+           sectionKey: sec.key,
+@@ -334,7 +410,11 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
+     qFilter.categorySlug = payload.categorySlug;
+   }
+ 
+-  const candidates = await Question.find(qFilter).select("+answer +solution").lean();
++  const rawCustomCandidates = await Question.find(qFilter).select("+answer +solution").lean();
++  const candidates =
++    payload.language === "ALL"
++      ? deduplicateByTranslationGroup(rawCustomCandidates, LANGUAGES.EN)
++      : rawCustomCandidates;
+   const picked = selectQuestionsForSection({
+     sectionKey: "PRACTICE_MAIN",
+     candidates,
+diff --git a/server/src/services/upload.service.js b/server/src/services/upload.service.js
+index 1c5015e..a2ac6d4 100644
+--- a/server/src/services/upload.service.js
++++ b/server/src/services/upload.service.js
+@@ -1,5 +1,4 @@
+ import crypto from "node:crypto";
+-import crypto from "crypto";
+ import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
+ import { env } from "../config/env.js";
+ import { TestAttempt } from "../models/attempt.model.js";
+@@ -8,6 +7,7 @@ import { Question } from "../models/question.model.js";
+ import { Passage } from "../models/passage.model.js";
+ import { Test } from "../models/test.model.js";
+ import { UploadAsset } from "../models/upload.model.js";
++import { OcrJob } from "../models/ocr-job.model.js";
+ import { ROLES, normalizeRole } from "../constants/roles.constants.js";
+ import { ApiError } from "../utils/ApiError.js";
+ import { recordAuditLog } from "../utils/audit.js";
+@@ -82,7 +82,9 @@ export const assertCanDeleteQuestionAsset = async (publicId, actor = null) => {
+  * when attemptId / questionId are supplied.
+  */
+ export const assertAnswerSheetQuota = async ({ attemptId, questionId, userId }) => {
+-  if (!attemptId) return;
++  if (!attemptId) {
++    throw ApiError.badRequest("attemptId is required for answer sheet uploads");
++  }
+   const attempt = await TestAttempt.findById(attemptId)
+     .select("userId state responses.questionId responses.answerSheetUrls")
+     .lean();
+@@ -134,6 +136,8 @@ export const uploadBufferToCloudinary = async ({
+   uploadedBy = null,
+   attemptId = null,
+   questionId = null,
++  extractOcrText = false,
++  ocrLang = "eng",
+   transformation = [{ quality: "auto:good", fetch_format: "auto" }],
+ }) => {
+   if (!isCloudinaryConfigured()) {
+@@ -161,6 +165,11 @@ export const uploadBufferToCloudinary = async ({
+     stream.end(buffer);
+   });
+ 
++  const ocrText =
++    extractOcrText && folder === "qurix/question-assets"
++      ? await extractImageOcrTextSafe(buffer, { lang: ocrLang })
++      : "";
++
+   if (
+     (folder === "qurix/question-assets" || folder === "qurix/answer-sheets") &&
+     uploadedBy
+@@ -176,6 +185,7 @@ export const uploadBufferToCloudinary = async ({
+       bytes: uploaded.bytes || 0,
+       sha256,
+       phash: uploaded.phash ? String(uploaded.phash).trim().toLowerCase() : null,
++      extractedText: ocrText,
+     }).catch(() => {});
+   }
+ 
+@@ -194,6 +204,7 @@ export const uploadBufferToCloudinary = async ({
+     format: uploaded.format,
+     sha256,
+     phash: uploaded.phash ? String(uploaded.phash).trim().toLowerCase() : null,
++    ...(ocrText ? { ocrText } : {}),
+   };
+ };
+ 
+@@ -298,22 +309,12 @@ export const parsePastedQuestionText = (rawText = "") => {
+ /* B6: Bounded in-process OCR Queue + Reusable Tesseract Worker + Jobs */
+ /* ------------------------------------------------------------------ */
+ 
+-const ocrJobs = new Map();
+ const ocrTaskQueue = [];
+ let activeOcrWorkers = 0;
+ 
+ const getMaxOcrConcurrency = () =>
+   Math.max(1, Math.min(4, Number(env.OCR_CONCURRENCY || 1)));
+ 
+-const pruneExpiredOcrJobs = () => {
+-  const now = Date.now();
+-  for (const [id, job] of ocrJobs.entries()) {
+-    if (now - job.createdAtMs > OCR_JOB_TTL_MS) {
+-      ocrJobs.delete(id);
+-    }
+-  }
+-};
+-
+ const runInOcrQueue = (fn) =>
+   new Promise((resolve, reject) => {
+     if (ocrTaskQueue.length >= MAX_OCR_QUEUE_LENGTH) {
+@@ -343,6 +344,17 @@ const drainOcrQueue = () => {
+ // Reusable Tesseract worker per language to prevent per-request RAM spikes on 512 MB Render
+ const tesseractWorkers = new Map();
+ 
++export const extractImageOcrTextSafe = async (buffer, { lang = "eng" } = {}) => {
++  if (!buffer || !Buffer.isBuffer(buffer) || buffer.length < 32) return "";
++  const ocrLang = ALLOWED_OCR_LANGS.has(String(lang).trim()) ? String(lang).trim() : "eng";
++  try {
++    const raw = await runInOcrQueue(() => recognizeWithReusableWorker(buffer, ocrLang));
++    return String(raw || "").replace(/\s+/g, " ").trim().slice(0, 4000);
++  } catch {
++    return "";
++  }
++};
++
+ const recognizeWithReusableWorker = async (buffer, lang) => {
+   const Tesseract = await import("tesseract.js");
+   if (typeof Tesseract.createWorker === "function") {
+@@ -480,72 +492,94 @@ export const extractTextFromUploadedFile = async (file, { lang = "eng" } = {}) =
+ /**
+  * B6: Asynchronous OCR Job API — enqueues file into bounded OCR queue and returns jobId immediately.
+  */
+-export const enqueueOcrJob = (file, { lang = "eng", userId = null } = {}) => {
++export const enqueueOcrJob = async (file, { lang = "eng", userId = null } = {}) => {
+   if (!file?.buffer) {
+     throw ApiError.badRequest("No file uploaded");
+   }
+-  pruneExpiredOcrJobs();
+ 
+   if (ocrTaskQueue.length >= MAX_OCR_QUEUE_LENGTH) {
+     throw ApiError.tooManyRequests("OCR queue is currently full. Please retry shortly.");
+   }
+ 
+   const jobId = crypto.randomUUID();
+-  const job = {
++  const safeLang = ALLOWED_OCR_LANGS.has(String(lang).trim()) ? String(lang).trim() : "eng";
++  const now = new Date();
++  const expiresAt = new Date(now.getTime() + OCR_JOB_TTL_MS);
++
++  const created = await OcrJob.create({
+     jobId,
+     userId: userId ? String(userId) : null,
+     fileName: file.originalname,
+     mimeType: file.mimetype,
+-    lang: ALLOWED_OCR_LANGS.has(String(lang).trim()) ? String(lang).trim() : "eng",
++    lang: safeLang,
+     status: "QUEUED",
+     progress: 0,
+     result: null,
+     error: null,
+-    createdAt: new Date().toISOString(),
+-    createdAtMs: Date.now(),
+     completedAt: null,
+-  };
+-
+-  ocrJobs.set(jobId, job);
++    expiresAt,
++  });
+ 
+   // Fire-and-forget execution inside the bounded queue
+   runInOcrQueue(async () => {
+-    job.status = "PROCESSING";
+-    job.progress = 5;
++    await OcrJob.updateOne({ jobId }, { $set: { status: "PROCESSING", progress: 5 } }).catch(() => {});
+     try {
+       const result = await extractFileCore(file, {
+-        lang: job.lang,
++        lang: safeLang,
+         onProgress: (pct) => {
+-          job.progress = pct;
++          OcrJob.updateOne({ jobId }, { $set: { progress: pct } }).catch(() => {});
+         },
+       });
+-      job.result = result;
+-      job.status = "COMPLETED";
+-      job.progress = 100;
+-      job.completedAt = new Date().toISOString();
++      await OcrJob.updateOne(
++        { jobId },
++        {
++          $set: {
++            result,
++            status: "COMPLETED",
++            progress: 100,
++            completedAt: new Date(),
++          },
++        }
++      ).catch(() => {});
+     } catch (err) {
+-      job.status = "FAILED";
+-      job.error = err?.message || "OCR processing failed";
+-      job.completedAt = new Date().toISOString();
++      await OcrJob.updateOne(
++        { jobId },
++        {
++          $set: {
++            status: "FAILED",
++            error: err?.message || "OCR processing failed",
++            completedAt: new Date(),
++          },
++        }
++      ).catch(() => {});
+     }
+   }).catch((err) => {
+-    job.status = "FAILED";
+-    job.error = err?.message || "OCR queue rejected job";
+-    job.completedAt = new Date().toISOString();
++    OcrJob.updateOne(
++      { jobId },
++      {
++        $set: {
++          status: "FAILED",
++          error: err?.message || "OCR queue rejected job",
++          completedAt: new Date(),
++        },
++      }
++    ).catch(() => {});
+   });
+ 
+   return {
+-    jobId: job.jobId,
+-    status: job.status,
+-    progress: job.progress,
+-    fileName: job.fileName,
+-    createdAt: job.createdAt,
++    jobId: created.jobId,
++    status: created.status,
++    progress: created.progress,
++    fileName: created.fileName,
++    createdAt: created.createdAt?.toISOString?.() || now.toISOString(),
+   };
+ };
+ 
+-export const getOcrJobStatus = (jobId, actor = null) => {
+-  pruneExpiredOcrJobs();
+-  const job = ocrJobs.get(String(jobId));
++export const getOcrJobStatus = async (jobId, actor = null) => {
++  const job = await OcrJob.findOne({
++    jobId: String(jobId),
++    expiresAt: { $gt: new Date() },
++  }).lean();
+   if (!job) {
+     throw ApiError.notFound("OCR job not found or expired");
+   }
+@@ -569,8 +603,8 @@ export const getOcrJobStatus = (jobId, actor = null) => {
+     lang: job.lang,
+     result: job.result,
+     error: job.error,
+-    createdAt: job.createdAt,
+-    completedAt: job.completedAt,
++    createdAt: job.createdAt ? new Date(job.createdAt).toISOString() : null,
++    completedAt: job.completedAt ? new Date(job.completedAt).toISOString() : null,
+   };
+ };
+ 
+@@ -578,5 +612,4 @@ export const getOcrQueueStats = () => ({
+   active: activeOcrWorkers,
+   queued: ocrTaskQueue.length,
+   concurrency: getMaxOcrConcurrency(),
+-  trackedJobs: ocrJobs.size,
+ });
+diff --git a/server/src/utils/random-selection.js b/server/src/utils/random-selection.js
+index 79707de..f05c3d3 100644
+--- a/server/src/utils/random-selection.js
++++ b/server/src/utils/random-selection.js
+@@ -120,6 +120,29 @@ const prioritizeCandidates = (
+  * - Chapter Weightage & maxPerChapter
+  * - Weak Topic prioritization + Recently Attempted avoidance
+  */
++/**
++ * Deduplicates candidates sharing the same non-empty translationGroupId
++ * (used when language === "ALL" so EN & BN copies of one question never appear together).
++ */
++export const deduplicateByTranslationGroup = (candidates = [], preferredLanguage = "EN") => {
++  const byGroup = new Map();
++  const result = [];
++  for (const q of candidates) {
++    const gid = q.translationGroupId ? String(q.translationGroupId).trim() : "";
++    if (!gid) {
++      result.push(q);
++      continue;
++    }
++    const existing = byGroup.get(gid);
++    if (!existing) {
++      byGroup.set(gid, q);
++    } else if (q.language === preferredLanguage && existing.language !== preferredLanguage) {
++      byGroup.set(gid, q);
++    }
++  }
++  return [...result, ...byGroup.values()];
++};
++
+ export const selectQuestionsForSection = ({
+   sectionKey = "SECTION",
+   candidates = [],
+@@ -127,7 +150,10 @@ export const selectQuestionsForSection = ({
+   difficultyMix = { easy: 20, medium: 40, hard: 40 },
+   chapterRules = {},
+   passageRules = { allowPassages: false, maxPassages: 0, atomicGroup: true },
++  pyqMix = null,
+   recentlyAttemptedIds = [],
++  mistakeQuestionIds = [],
++  mistakeRevisionRatio = 0,
+   weakTopicSlugs = [],
+   prioritizeWeakTopics = true,
+   shuffleQuestions = true,
+@@ -253,6 +279,87 @@ export const selectQuestionsForSection = ({
+     }
+   }
+ 
++  // ২.৫ Mistake Revision Ratio: prioritize previously wrong questions up to configured %
++  const mistakeSet = new Set((mistakeQuestionIds || []).map((id) => id.toString()));
++  const safeMistakeRatio = Math.max(0, Math.min(50, Number(mistakeRevisionRatio || 0)));
++  if (safeMistakeRatio > 0 && mistakeSet.size > 0 && selectedTotal < questionCount) {
++    const targetMistakes = Math.min(
++      questionCount - selectedTotal,
++      Math.max(1, Math.round((safeMistakeRatio / 100) * questionCount))
++    );
++    const mistakePool = shuffleArray(
++      remainingStandalone().filter((q) => mistakeSet.has(q._id.toString()))
++    );
++    let pickedMistakes = 0;
++    for (const q of mistakePool) {
++      if (pickedMistakes >= targetMistakes || selectedTotal >= questionCount) break;
++      if (!canPickChapter(q, true)) continue;
++      markPicked(q);
++      selectedBlocks.push([q]);
++      pickedMistakes += 1;
++    }
++  }
++
++  // ২.৭ PYQ Mix (pyqRatio, minYear, maxYear)
++  const hasPyqRatio =
++    pyqMix &&
++    pyqMix.pyqRatio !== null &&
++    pyqMix.pyqRatio !== undefined &&
++    Number.isFinite(Number(pyqMix.pyqRatio));
++  const minYear = pyqMix?.minYear != null ? Number(pyqMix.minYear) : null;
++  const maxYear = pyqMix?.maxYear != null ? Number(pyqMix.maxYear) : null;
++
++  const isEligiblePyq = (q) => {
++    if (!q.source?.isPyq) return false;
++    const yr = q.source?.year != null ? Number(q.source.year) : null;
++    if (minYear !== null && (yr === null || yr < minYear)) return false;
++    if (maxYear !== null && (yr === null || yr > maxYear)) return false;
++    return true;
++  };
++
++  if (hasPyqRatio && selectedTotal < questionCount) {
++    const slotsForMix = questionCount - selectedTotal;
++    const ratio = Math.max(0, Math.min(100, Number(pyqMix.pyqRatio)));
++    const targetPyq = Math.round((ratio / 100) * slotsForMix);
++    const targetNonPyq = slotsForMix - targetPyq;
++
++    const poolNow = remainingStandalone();
++    const pyqPool = prioritizeCandidates(poolNow.filter(isEligiblePyq), {
++      recentlyAttemptedSet,
++      weakTopicSet,
++      prioritizeWeakTopics,
++    });
++    const nonPyqPool = prioritizeCandidates(
++      poolNow.filter((q) => !q.source?.isPyq),
++      { recentlyAttemptedSet, weakTopicSet, prioritizeWeakTopics }
++    );
++
++    const pickFromList = (list, count, enforceCap) => {
++      let got = 0;
++      for (const q of list) {
++        if (got >= count || selectedTotal >= questionCount) break;
++        if (selectedIds.has(q._id.toString())) continue;
++        if (!canPickChapter(q, enforceCap)) continue;
++        markPicked(q);
++        selectedBlocks.push([q]);
++        got += 1;
++      }
++      return got;
++    };
++
++    const pyqOrdered =
++      fallbackStrategy !== FALLBACK_STRATEGIES.STRICT
++        ? [...pyqPool.unseen, ...pyqPool.recent]
++        : pyqPool.unseen;
++    const nonPyqOrdered =
++      fallbackStrategy !== FALLBACK_STRATEGIES.STRICT
++        ? [...nonPyqPool.unseen, ...nonPyqPool.recent]
++        : nonPyqPool.unseen;
++
++    pickFromList(pyqOrdered, targetPyq, true);
++    pickFromList(nonPyqOrdered, targetNonPyq, true);
++  }
++
+   // ৩. বাকি স্লটগুলোর জন্য 40/40/20 (Largest Remainder) + Smart Cascade
+   const remainingSlots = questionCount - selectedTotal;
+   if (remainingSlots > 0) {
+@@ -323,7 +430,7 @@ export const selectQuestionsForSection = ({
+       // পাস D: RELAX_REPEAT হলে (অথবা একদমই প্রশ্ন কম থাকলে) Recently Attempted থেকে পূরণ
+       if (
+         selectedTotal < questionCount &&
+-        fallbackStrategy === FALLBACK_STRATEGIES.RELAX_REPEAT
++        fallbackStrategy !== FALLBACK_STRATEGIES.STRICT
+       ) {
+         const allBuckets = buildBuckets(remainingStandalone(), true);
+         for (const level of DIFFICULTY_PRIORITY) {
+diff --git a/server/src/validators/passage.validator.js b/server/src/validators/passage.validator.js
+index b7dffe0..eb62324 100644
+--- a/server/src/validators/passage.validator.js
++++ b/server/src/validators/passage.validator.js
+@@ -36,6 +36,7 @@ export const assetInputSchema = z.object({
+     .nullable()
+     .optional()
+     .default(null),
++  ocrText: z.string().trim().max(4000).optional().default(""),
+ });
+ 
+ export const contentInputSchema = z
+diff --git a/server/tests/integration/bug12c-ocr-image-text-duplicate.test.js b/server/tests/integration/bug12c-ocr-image-text-duplicate.test.js
+new file mode 100644
+index 0000000..336b889
+--- /dev/null
++++ b/server/tests/integration/bug12c-ocr-image-text-duplicate.test.js
+@@ -0,0 +1,182 @@
++import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
++import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
++import {
++  createQuestion,
++  checkDuplicateQuestion,
++  bulkCheckDuplicateQuestions,
++} from "../../src/services/question.service.js";
++import { Subject } from "../../src/models/subject.model.js";
++import { Chapter } from "../../src/models/chapter.model.js";
++import { User } from "../../src/models/user.model.js";
++import { Question } from "../../src/models/question.model.js";
++import { ROLES } from "../../src/constants/roles.constants.js";
++import { assetInputSchema } from "../../src/validators/passage.validator.js";
++
++beforeAll(async () => { await connectTestDb(); });
++afterEach(async () => { await clearTestDb(); });
++afterAll(async () => { await disconnectTestDb(); });
++
++const createFixture = async () => {
++  const admin = await User.create({
++    fullName: "Admin User",
++    username: `adm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
++    email: `adm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}@qurix.test`,
++    passwordHash: "hash",
++    role: ROLES.SUPER_ADMIN,
++    isEmailVerified: true,
++    isActive: true,
++  });
++  const subject = await Subject.create({
++    name: "Physics",
++    slug: `physics-${Date.now()}`,
++    code: `PHY${Date.now().toString().slice(-4)}`,
++  });
++  const chapter = await Chapter.create({
++    subjectId: subject._id,
++    title: "Circular Motion",
++    slug: `circular-${Date.now()}`,
++  });
++  return {
++    actor: { id: admin._id.toString(), role: ROLES.SUPER_ADMIN },
++    subjectId: subject._id.toString(),
++    chapterId: chapter._id.toString(),
++  };
++};
++
++describe("Bug #12(c) — Image-vs-Text duplicate detection via Tesseract OCR text (flag-only)", () => {
++  it("flags an image-only question as possibleDuplicate (never auto-blocked) when its OCR text matches an existing text question", async () => {
++    const { actor, subjectId, chapterId } = await createFixture();
++    const existingText =
++      "A particle moves in a circle of radius 5 meters with constant speed 10 m/s. Find the centripetal acceleration.";
++
++    // Verify validator accepts ocrText
++    const parsedAsset = assetInputSchema.parse({
++      publicId: "qurix/question-assets/ocr-img-1",
++      secureUrl: "https://res.cloudinary.com/demo/image/upload/v1/qurix/question-assets/ocr-img-1.png",
++      role: "QUESTION_IMAGE",
++      ocrText: "A particle moves in a circle of radius 5 meters with constant speed 10 m/s Find the centripetal acceleration",
++    });
++    expect(parsedAsset.ocrText).toContain("centripetal acceleration");
++
++    // 1. Existing text question
++    await createQuestion(
++      {
++        domain: "ACADEMIC",
++        type: "SINGLE_CORRECT",
++        language: "EN",
++        subjectId,
++        chapterId,
++        content: { text: existingText, assets: [] },
++        options: [
++          { key: "A", content: { text: "10 m/s^2" } },
++          { key: "B", content: { text: "20 m/s^2" } },
++        ],
++        answer: { correctOptions: ["B"] },
++      },
++      { actorId: actor.id },
++      actor.role
++    );
++
++    // 2. Incoming image-only question with Tesseract ocrText
++    const imagePayload = {
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      language: "EN",
++      subjectId,
++      chapterId,
++      content: {
++        text: "",
++        assets: [parsedAsset],
++      },
++      options: [
++        { key: "A", content: { text: "10 m/s^2" } },
++        { key: "B", content: { text: "20 m/s^2" } },
++      ],
++      answer: { correctOptions: ["B"] },
++    };
++
++    const dupCheck = await checkDuplicateQuestion(imagePayload);
++    expect(dupCheck.isDuplicate).toBe(false); // Flag-only, never auto-blocked
++    expect(dupCheck.possibleDuplicate).toBe(true);
++    expect(dupCheck.possibleImageDuplicates.length).toBeGreaterThanOrEqual(1);
++    expect(dupCheck.possibleImageDuplicates[0].matchType).toBe("IMAGE_TEXT_OCR");
++
++    // 3. Creation succeeds (never auto-blocked) and persists ocrText
++    const created = await createQuestion(imagePayload, { actorId: actor.id }, actor.role);
++    const savedDoc = await Question.findById(created._id).lean();
++    expect(savedDoc.content.assets[0].ocrText).toContain("centripetal acceleration");
++  });
++
++  it("flags an incoming text question when it matches an existing image-only question's stored OCR text", async () => {
++    const { actor, subjectId, chapterId } = await createFixture();
++    const ocrText =
++      "Calculate the escape velocity from the surface of a planet of mass M and radius R using gravitational constant G.";
++
++    await createQuestion(
++      {
++        domain: "ACADEMIC",
++        type: "SINGLE_CORRECT",
++        language: "EN",
++        subjectId,
++        chapterId,
++        content: {
++          text: "",
++          assets: [
++            {
++              publicId: "qurix/question-assets/ocr-img-2",
++              secureUrl: "https://res.cloudinary.com/demo/image/upload/v1/qurix/question-assets/ocr-img-2.png",
++              role: "QUESTION_IMAGE",
++              ocrText,
++            },
++          ],
++        },
++        options: [
++          { key: "A", content: { text: "sqrt(2GM/R)" } },
++          { key: "B", content: { text: "sqrt(GM/R)" } },
++        ],
++        answer: { correctOptions: ["A"] },
++      },
++      { actorId: actor.id },
++      actor.role
++    );
++
++    const textDup = await checkDuplicateQuestion({
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      language: "EN",
++      content: {
++        text: "Calculate the escape velocity from the surface of a planet of mass M and radius R using gravitational constant G",
++        assets: [],
++      },
++      options: [
++        { key: "A", content: { text: "sqrt(2GM/R)" } },
++        { key: "B", content: { text: "sqrt(GM/R)" } },
++      ],
++    });
++
++    expect(textDup.isDuplicate).toBe(false);
++    expect(textDup.possibleDuplicate).toBe(true);
++    expect(textDup.possibleImageDuplicates[0].matchType).toBe("IMAGE_TEXT_OCR");
++
++    const bulkRes = await bulkCheckDuplicateQuestions({
++      subjectId,
++      chapterId,
++      items: [
++        {
++          domain: "ACADEMIC",
++          type: "SINGLE_CORRECT",
++          language: "EN",
++          content: {
++            text: "Calculate the escape velocity from the surface of a planet of mass M and radius R using gravitational constant G",
++            assets: [],
++          },
++          options: [
++            { key: "A", content: { text: "sqrt(2GM/R)" } },
++            { key: "B", content: { text: "sqrt(GM/R)" } },
++          ],
++        },
++      ],
++    });
++    expect(bulkRes.results[0].status).toBe("POSSIBLE_IMAGE_TEXT_DUPLICATE");
++  });
++});
+diff --git a/server/tests/integration/phase3-bug20-blueprint-selection.test.js b/server/tests/integration/phase3-bug20-blueprint-selection.test.js
+new file mode 100644
+index 0000000..40dbc1c
+--- /dev/null
++++ b/server/tests/integration/phase3-bug20-blueprint-selection.test.js
+@@ -0,0 +1,328 @@
++import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
++import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
++import { User } from "../../src/models/user.model.js";
++import { Exam } from "../../src/models/exam.model.js";
++import { Subject } from "../../src/models/subject.model.js";
++import { Chapter } from "../../src/models/chapter.model.js";
++import { AcademicQuestion } from "../../src/models/question.model.js";
++import { Blueprint } from "../../src/models/blueprint.model.js";
++import { Test } from "../../src/models/test.model.js";
++import { TestAttempt } from "../../src/models/attempt.model.js";
++import { generateAutoTest } from "../../src/services/test.service.js";
++import { selectQuestionsForSection } from "../../src/utils/random-selection.js";
++import { ROLES } from "../../src/constants/roles.constants.js";
++import { FALLBACK_STRATEGIES } from "../../src/constants/pattern.constants.js";
++
++beforeAll(async () => { await connectTestDb(); });
++afterEach(async () => { await clearTestDb(); });
++afterAll(async () => { await disconnectTestDb(); });
++
++const makeQuestion = async ({
++  userId,
++  subjectId,
++  chapterId,
++  text,
++  language = "EN",
++  translationGroupId = null,
++  examIds = [],
++  marksPositive = 4,
++  isPyq = false,
++  examCode = null,
++  year = null,
++  difficulty = "MEDIUM",
++}) =>
++  AcademicQuestion.create({
++    domain: "ACADEMIC",
++    type: "SINGLE_CORRECT",
++    difficulty,
++    language,
++    translationGroupId,
++    subjectId,
++    chapterId,
++    status: "APPROVED",
++    content: { text, assets: [] },
++    options: [
++      { key: "A", content: { text: "Opt A" } },
++      { key: "B", content: { text: "Opt B" } },
++    ],
++    answer: { correctOptions: ["A"] },
++    marks: { positive: marksPositive, negative: 1, partial: 0, strategy: "EXACT_MATCH" },
++    academic: { examIds },
++    source: { isPyq, examCode, year },
++    createdBy: userId,
++    contentHash: `hash_${Math.random().toString(36).slice(2)}_${Date.now()}`,
++  });
++
++const createBase = async () => {
++  const user = await User.create({
++    fullName: "Student One",
++    username: `stu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
++    email: `stu_${Date.now()}_${Math.random().toString(36).slice(2, 6)}@qurix.test`,
++    passwordHash: "hash",
++    role: ROLES.STUDENT,
++    isEmailVerified: true,
++    isActive: true,
++  });
++  const examA = await Exam.create({ name: "JEE Main", code: "JEE_MAIN", category: "COMPETITIVE" });
++  const examB = await Exam.create({ name: "WBJEE", code: "WBJEE", category: "COMPETITIVE" });
++  const subject = await Subject.create({ name: "Physics", slug: `phy-${Date.now()}`, code: `P${Date.now().toString().slice(-4)}` });
++  const chapter = await Chapter.create({ subjectId: subject._id, title: "Kinematics", slug: `kin-${Date.now()}` });
++  return { user, examA, examB, subject, chapter };
++};
++
++describe("Bug #20 — Blueprint selection rules (examId, marksFilter, pyqMix, mistakeRevisionRatio, fallback, translationGroupId)", () => {
++  it("filters by blueprint.examId (academic.examIds or source.examCode) and marksFilter", async () => {
++    const { user, examA, examB, subject, chapter } = await createBase();
++
++    const qJee4 = await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "JEE 4-mark question via examIds", examIds: [examA._id], marksPositive: 4,
++    });
++    const qJeeCode4 = await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "JEE 4-mark question via source.examCode", isPyq: true, examCode: "JEE_MAIN", year: 2024, marksPositive: 4,
++    });
++    await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "JEE 2-mark question (should be excluded by marksFilter)", examIds: [examA._id], marksPositive: 2,
++    });
++    await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "WBJEE 4-mark question (wrong exam)", examIds: [examB._id], marksPositive: 4,
++    });
++
++    const bp = await Blueprint.create({
++      domain: "ACADEMIC",
++      examId: examA._id,
++      title: "JEE 4-Mark Blueprint",
++      code: "JEE_4M_BP",
++      status: "PUBLISHED",
++      createdBy: user._id,
++      durationSeconds: 1800,
++      totalMarks: 8,
++      sections: [{
++        key: "SEC_A",
++        title: "Section A",
++        order: 1,
++        questionCount: 2,
++        selectionRules: {
++          questionTypes: ["SINGLE_CORRECT"],
++          marksFilter: 4,
++          difficultyMix: { easy: 0, medium: 100, hard: 0 },
++        },
++        marking: { positive: 4, negative: 1 },
++      }],
++    });
++
++    const test = await generateAutoTest({ blueprintId: bp._id.toString(), language: "EN" }, { id: user._id.toString(), role: ROLES.STUDENT });
++    const pickedIds = test.questionSnapshots.map((q) => q.questionId.toString()).sort();
++    expect(pickedIds).toEqual([qJee4._id.toString(), qJeeCode4._id.toString()].sort());
++  });
++
++  it("applies pyqMix (pyqRatio, minYear, maxYear) when selecting questions", async () => {
++    const { user, examA, subject, chapter } = await createBase();
++
++    const pyq2023 = await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "PYQ 2023", examIds: [examA._id], isPyq: true, year: 2023,
++    });
++    const pyq2024 = await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "PYQ 2024", examIds: [examA._id], isPyq: true, year: 2024,
++    });
++    await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "Old PYQ 2015", examIds: [examA._id], isPyq: true, year: 2015,
++    });
++    const nonPyq1 = await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "Fresh Q1", examIds: [examA._id], isPyq: false,
++    });
++    const nonPyq2 = await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "Fresh Q2", examIds: [examA._id], isPyq: false,
++    });
++
++    const bp = await Blueprint.create({
++      domain: "ACADEMIC",
++      examId: examA._id,
++      title: "PYQ 50% Blueprint",
++      code: "PYQ_50_BP",
++      status: "PUBLISHED",
++      createdBy: user._id,
++      durationSeconds: 1800,
++      totalMarks: 16,
++      sections: [{
++        key: "SEC_A",
++        title: "Section A",
++        order: 1,
++        questionCount: 4,
++        selectionRules: {
++          questionTypes: ["SINGLE_CORRECT"],
++          difficultyMix: { easy: 0, medium: 100, hard: 0 },
++          pyqMix: { pyqRatio: 50, minYear: 2020, maxYear: 2025 },
++        },
++        marking: { positive: 4, negative: 1 },
++      }],
++    });
++
++    const test = await generateAutoTest({ blueprintId: bp._id.toString(), language: "EN" }, { id: user._id.toString(), role: ROLES.STUDENT });
++    const pickedIds = test.questionSnapshots.map((q) => q.questionId.toString());
++    expect(pickedIds).toHaveLength(4);
++    const pyqPicked = test.questionSnapshots.filter((q) => q.sourceSnapshot?.isPyq);
++    expect(pyqPicked).toHaveLength(2);
++    expect(pyqPicked.every((q) => q.sourceSnapshot.year >= 2020 && q.sourceSnapshot.year <= 2025)).toBe(true);
++    expect(pickedIds).toContain(pyq2023._id.toString());
++    expect(pickedIds).toContain(pyq2024._id.toString());
++    expect(pickedIds).toContain(nonPyq1._id.toString());
++    expect(pickedIds).toContain(nonPyq2._id.toString());
++  });
++
++  it("falls back to recently attempted questions under default RELAX_DIFFICULTY instead of throwing", () => {
++    const candidates = [
++      { _id: "q1", difficulty: "MEDIUM", chapterId: "c1" },
++      { _id: "q2", difficulty: "MEDIUM", chapterId: "c1" },
++    ];
++    const picked = selectQuestionsForSection({
++      sectionKey: "SEC_A",
++      candidates,
++      questionCount: 2,
++      difficultyMix: { easy: 0, medium: 100, hard: 0 },
++      recentlyAttemptedIds: ["q1", "q2"],
++      fallbackStrategy: FALLBACK_STRATEGIES.RELAX_DIFFICULTY,
++    });
++    expect(picked).toHaveLength(2);
++  });
++
++  it("deduplicates translationGroupId when language is ALL so EN and BN versions never both appear", async () => {
++    const { user, examA, subject, chapter } = await createBase();
++
++    await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "Force equals mass times acceleration", language: "EN", translationGroupId: "grp-newton-2", examIds: [examA._id],
++    });
++    await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "বল সমান ভর গুণ ত্বরণ", language: "BN", translationGroupId: "grp-newton-2", examIds: [examA._id],
++    });
++    await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "Another distinct question", language: "EN", translationGroupId: null, examIds: [examA._id],
++    });
++
++    const bp = await Blueprint.create({
++      domain: "ACADEMIC",
++      examId: examA._id,
++      title: "Bilingual Test",
++      code: "BILINGUAL_BP",
++      status: "PUBLISHED",
++      createdBy: user._id,
++      durationSeconds: 1800,
++      totalMarks: 8,
++      sections: [{
++        key: "SEC_A",
++        title: "Section A",
++        order: 1,
++        questionCount: 2,
++        selectionRules: {
++          questionTypes: ["SINGLE_CORRECT"],
++          difficultyMix: { easy: 0, medium: 100, hard: 0 },
++        },
++        marking: { positive: 4, negative: 1 },
++      }],
++    });
++
++    const test = await generateAutoTest({ blueprintId: bp._id.toString(), language: "ALL" }, { id: user._id.toString(), role: ROLES.STUDENT });
++    expect(test.questionSnapshots).toHaveLength(2);
++    const texts = test.questionSnapshots.map((q) => q.contentSnapshot.text);
++    const hasEn = texts.includes("Force equals mass times acceleration");
++    const hasBn = texts.includes("বল সমান ভর গুণ ত্বরণ");
++    expect(hasEn && hasBn).toBe(false);
++    expect(texts).toContain("Another distinct question");
++  });
++
++  it("applies mistakeRevisionRatio to include previously wrong questions", async () => {
++    const { user, examA, subject, chapter } = await createBase();
++    const wrongQ = await makeQuestion({
++      userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++      text: "Previously wrong question", examIds: [examA._id],
++    });
++    const freshQs = [];
++    for (let i = 0; i < 4; i++) {
++      freshQs.push(
++        await makeQuestion({
++          userId: user._id, subjectId: subject._id, chapterId: chapter._id,
++          text: `Fresh unseen question ${i}`, examIds: [examA._id],
++        })
++      );
++    }
++
++    // Create a past submitted attempt where user got wrongQ wrong (picked B instead of A)
++    const pastTest = await Test.create({
++      title: "Past Test",
++      domain: "ACADEMIC",
++      creationMode: "MANUAL",
++      testKind: "CHAPTER_WISE",
++      language: "EN",
++      durationSeconds: 600,
++      totalMarks: 4,
++      sections: [{ key: "SEC_A", title: "A", order: 1 }],
++      questionSnapshots: [{
++        position: 1,
++        sectionKey: "SEC_A",
++        questionId: wrongQ._id,
++        type: "SINGLE_CORRECT",
++        difficulty: "MEDIUM",
++        contentSnapshot: wrongQ.content,
++        optionsSnapshot: wrongQ.options,
++        marksSnapshot: wrongQ.marks,
++        answerSnapshot: { correctOptions: ["A"] },
++      }],
++      createdBy: user._id,
++    });
++    await TestAttempt.create({
++      testId: pastTest._id,
++      userId: user._id,
++      state: "SUBMITTED",
++      startedAt: new Date(Date.now() - 60000),
++      expiresAt: new Date(Date.now() + 60000),
++      submittedAt: new Date(),
++      responses: [{
++        questionId: wrongQ._id,
++        sectionKey: "SEC_A",
++        selectedOptions: ["B"], // Wrong!
++      }],
++    });
++
++    const bp = await Blueprint.create({
++      domain: "ACADEMIC",
++      examId: examA._id,
++      title: "Mistake Revision BP",
++      code: "MISTAKE_REV_BP",
++      status: "PUBLISHED",
++      createdBy: user._id,
++      durationSeconds: 1800,
++      totalMarks: 8,
++      intelligencePolicy: {
++        avoidRecentlyAttemptedDays: 30,
++        mistakeRevisionRatio: 50,
++        fallbackStrategy: "RELAX_DIFFICULTY",
++      },
++      sections: [{
++        key: "SEC_A",
++        title: "Section A",
++        order: 1,
++        questionCount: 2,
++        selectionRules: {
++          questionTypes: ["SINGLE_CORRECT"],
++          difficultyMix: { easy: 0, medium: 100, hard: 0 },
++        },
++        marking: { positive: 4, negative: 1 },
++      }],
++    });
++
++    const test = await generateAutoTest({ blueprintId: bp._id.toString(), language: "EN" }, { id: user._id.toString(), role: ROLES.STUDENT });
++    const pickedIds = test.questionSnapshots.map((q) => q.questionId.toString());
++    expect(pickedIds).toContain(wrongQ._id.toString());
++  });
++});
+diff --git a/server/tests/integration/phase3-bug21-blueprint-integrity.test.js b/server/tests/integration/phase3-bug21-blueprint-integrity.test.js
+new file mode 100644
+index 0000000..c865cad
+--- /dev/null
++++ b/server/tests/integration/phase3-bug21-blueprint-integrity.test.js
+@@ -0,0 +1,230 @@
++import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
++import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
++import { User } from "../../src/models/user.model.js";
++import { Subject } from "../../src/models/subject.model.js";
++import { Chapter } from "../../src/models/chapter.model.js";
++import { AcademicQuestion } from "../../src/models/question.model.js";
++import { Blueprint } from "../../src/models/blueprint.model.js";
++import {
++  createBlueprint,
++  updateBlueprint,
++  updateBlueprintStatus,
++} from "../../src/services/blueprint.service.js";
++import { ROLES } from "../../src/constants/roles.constants.js";
++import { BLUEPRINT_STATUSES } from "../../src/constants/pattern.constants.js";
++
++beforeAll(async () => { await connectTestDb(); });
++afterEach(async () => { await clearTestDb(); });
++afterAll(async () => { await disconnectTestDb(); });
++
++const createAdminAndSubject = async () => {
++  const admin = await User.create({
++    fullName: "Admin",
++    username: `adm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
++    email: `adm_${Date.now()}_${Math.random().toString(36).slice(2, 6)}@qurix.test`,
++    passwordHash: "hash",
++    role: ROLES.ADMIN,
++    isEmailVerified: true,
++    isActive: true,
++  });
++  const subject = await Subject.create({ name: "Math", slug: `math-${Date.now()}`, code: `M${Date.now().toString().slice(-4)}` });
++  const chapter = await Chapter.create({ subjectId: subject._id, title: "Algebra", slug: `alg-${Date.now()}` });
++  return { admin, subject, chapter };
++};
++
++describe("Bug #21 — Blueprint integrity validation & versioning on published edit", () => {
++  it("rejects mismatched totalMarks, attemptLimit > questionCount, and duplicate section keys", async () => {
++    const { admin } = await createAdminAndSubject();
++
++    // 1. Mismatched totalMarks (10 * 4 = 40, not 100)
++    await expect(
++      createBlueprint(
++        {
++          domain: "ACADEMIC",
++          title: "Bad Total Marks",
++          code: "BAD_TOTAL",
++          durationSeconds: 1800,
++          totalMarks: 100,
++          sections: [{
++            key: "SEC_A",
++            title: "Sec A",
++            order: 1,
++            questionCount: 10,
++            selectionRules: { questionTypes: ["SINGLE_CORRECT"] },
++            marking: { positive: 4, negative: 1 },
++          }],
++        },
++        { actorId: admin._id.toString() }
++      )
++    ).rejects.toThrow(/totalMarks/i);
++
++    // 2. attemptLimit > questionCount
++    await expect(
++      createBlueprint(
++        {
++          domain: "ACADEMIC",
++          title: "Bad Attempt Limit",
++          code: "BAD_LIMIT",
++          durationSeconds: 1800,
++          totalMarks: 40,
++          sections: [{
++            key: "SEC_A",
++            title: "Sec A",
++            order: 1,
++            questionCount: 10,
++            attemptLimit: 12,
++            selectionRules: { questionTypes: ["SINGLE_CORRECT"] },
++            marking: { positive: 4, negative: 1 },
++          }],
++        },
++        { actorId: admin._id.toString() }
++      )
++    ).rejects.toThrow(/attemptLimit/i);
++
++    // 3. Duplicate section keys
++    await expect(
++      createBlueprint(
++        {
++          domain: "ACADEMIC",
++          title: "Dup Keys",
++          code: "DUP_KEYS",
++          durationSeconds: 1800,
++          totalMarks: 80,
++          sections: [
++            {
++              key: "SEC_A",
++              title: "Sec A1",
++              order: 1,
++              questionCount: 10,
++              selectionRules: { questionTypes: ["SINGLE_CORRECT"] },
++              marking: { positive: 4, negative: 1 },
++            },
++            {
++              key: "SEC_A",
++              title: "Sec A2",
++              order: 2,
++              questionCount: 10,
++              selectionRules: { questionTypes: ["SINGLE_CORRECT"] },
++              marking: { positive: 4, negative: 1 },
++            },
++          ],
++        },
++        { actorId: admin._id.toString() }
++      )
++    ).rejects.toThrow(/duplicate section key/i);
++  });
++
++  it("blocks publishing a blueprint when not enough approved questions exist", async () => {
++    const { admin, subject, chapter } = await createAdminAndSubject();
++    const bp = await createBlueprint(
++      {
++        domain: "ACADEMIC",
++        title: "Need 2 Questions",
++        code: "NEED_TWO",
++        durationSeconds: 1800,
++        totalMarks: 8,
++        sections: [{
++          key: "SEC_A",
++          title: "Sec A",
++          order: 1,
++          questionCount: 2,
++          selectionRules: { subjectIds: [subject._id.toString()], questionTypes: ["SINGLE_CORRECT"] },
++          marking: { positive: 4, negative: 1 },
++        }],
++      },
++      { actorId: admin._id.toString() }
++    );
++
++    // Only 1 approved question -> publish should fail
++    await AcademicQuestion.create({
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      difficulty: "MEDIUM",
++      language: "EN",
++      subjectId: subject._id,
++      chapterId: chapter._id,
++      status: "APPROVED",
++      content: { text: "Q1", assets: [] },
++      options: [{ key: "A", content: { text: "1" } }, { key: "B", content: { text: "2" } }],
++      answer: { correctOptions: ["A"] },
++      createdBy: admin._id,
++      contentHash: `h1_${Date.now()}`,
++    });
++
++    await expect(
++      updateBlueprintStatus(bp._id.toString(), BLUEPRINT_STATUSES.PUBLISHED)
++    ).rejects.toThrow(/enough approved questions|insufficient approved questions/i);
++
++    // Add 2nd approved question -> publish succeeds
++    await AcademicQuestion.create({
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      difficulty: "MEDIUM",
++      language: "EN",
++      subjectId: subject._id,
++      chapterId: chapter._id,
++      status: "APPROVED",
++      content: { text: "Q2", assets: [] },
++      options: [{ key: "A", content: { text: "1" } }, { key: "B", content: { text: "2" } }],
++      answer: { correctOptions: ["A"] },
++      createdBy: admin._id,
++      contentHash: `h2_${Date.now()}`,
++    });
++
++    const published = await updateBlueprintStatus(bp._id.toString(), BLUEPRINT_STATUSES.PUBLISHED);
++    expect(published.status).toBe(BLUEPRINT_STATUSES.PUBLISHED);
++  });
++
++  it("creates a new DRAFT version (version + 1) when editing a PUBLISHED blueprint instead of mutating in place", async () => {
++    const { admin, subject, chapter } = await createAdminAndSubject();
++    await AcademicQuestion.create({
++      domain: "ACADEMIC",
++      type: "SINGLE_CORRECT",
++      difficulty: "MEDIUM",
++      language: "EN",
++      subjectId: subject._id,
++      chapterId: chapter._id,
++      status: "APPROVED",
++      content: { text: "Q1", assets: [] },
++      options: [{ key: "A", content: { text: "1" } }, { key: "B", content: { text: "2" } }],
++      answer: { correctOptions: ["A"] },
++      createdBy: admin._id,
++      contentHash: `h3_${Date.now()}`,
++    });
++
++    const bpV1 = await createBlueprint(
++      {
++        domain: "ACADEMIC",
++        title: "Official Blueprint v1",
++        code: "OFFICIAL_BP",
++        durationSeconds: 1800,
++        totalMarks: 4,
++        sections: [{
++          key: "SEC_A",
++          title: "Sec A",
++          order: 1,
++          questionCount: 1,
++          selectionRules: { subjectIds: [subject._id.toString()], questionTypes: ["SINGLE_CORRECT"] },
++          marking: { positive: 4, negative: 1 },
++        }],
++      },
++      { actorId: admin._id.toString() }
++    );
++    await updateBlueprintStatus(bpV1._id.toString(), BLUEPRINT_STATUSES.PUBLISHED);
++
++    const edited = await updateBlueprint(bpV1._id.toString(), {
++      title: "Official Blueprint v2",
++    });
++
++    expect(edited._id.toString()).not.toBe(bpV1._id.toString());
++    expect(edited.version).toBe(2);
++    expect(edited.status).toBe(BLUEPRINT_STATUSES.DRAFT);
++    expect(edited.title).toBe("Official Blueprint v2");
++
++    // Original v1 must remain intact and PUBLISHED
++    const reloadedV1 = await Blueprint.findById(bpV1._id).lean();
++    expect(reloadedV1.title).toBe("Official Blueprint v1");
++    expect(reloadedV1.status).toBe(BLUEPRINT_STATUSES.PUBLISHED);
++    expect(reloadedV1.version).toBe(1);
++  });
++});
+diff --git a/server/tests/integration/phase3-bug22-section-limits.test.js b/server/tests/integration/phase3-bug22-section-limits.test.js
+new file mode 100644
+index 0000000..70b9542
+--- /dev/null
++++ b/server/tests/integration/phase3-bug22-section-limits.test.js
+@@ -0,0 +1,130 @@
++import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
++import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
++import { User } from "../../src/models/user.model.js";
++import { Subject } from "../../src/models/subject.model.js";
++import { Chapter } from "../../src/models/chapter.model.js";
++import { AcademicQuestion } from "../../src/models/question.model.js";
++import { Test } from "../../src/models/test.model.js";
++import { TestAttempt } from "../../src/models/attempt.model.js";
++import { startAttempt, saveResponse } from "../../src/services/attempt.service.js";
++import { ROLES } from "../../src/constants/roles.constants.js";
++
++beforeAll(async () => { await connectTestDb(); });
++afterEach(async () => { await clearTestDb(); });
++afterAll(async () => { await disconnectTestDb(); });
++
++const createSectionLimitTest = async ({ attemptLimit = null, sectionTimeLimitSec = null }) => {
++  const user = await User.create({
++    fullName: "Student Limit",
++    username: `slim_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
++    email: `slim_${Date.now()}_${Math.random().toString(36).slice(2, 6)}@qurix.test`,
++    passwordHash: "hash",
++    role: ROLES.STUDENT,
++    isEmailVerified: true,
++    isActive: true,
++  });
++  const subject = await Subject.create({ name: "Physics", slug: `phy-${Date.now()}`, code: `P${Date.now().toString().slice(-4)}` });
++  const chapter = await Chapter.create({ subjectId: subject._id, title: "Optics", slug: `opt-${Date.now()}` });
++
++  const questions = [];
++  for (let i = 1; i <= 3; i++) {
++    questions.push(
++      await AcademicQuestion.create({
++        domain: "ACADEMIC",
++        type: "SINGLE_CORRECT",
++        difficulty: "MEDIUM",
++        language: "EN",
++        subjectId: subject._id,
++        chapterId: chapter._id,
++        status: "APPROVED",
++        content: { text: `Question ${i}`, assets: [] },
++        options: [
++          { key: "A", content: { text: "Opt A" } },
++          { key: "B", content: { text: "Opt B" } },
++        ],
++        answer: { correctOptions: ["A"] },
++        createdBy: user._id,
++        contentHash: `h_${i}_${Date.now()}`,
++      })
++    );
++  }
++
++  const test = await Test.create({
++    title: "Section Limit Test",
++    domain: "ACADEMIC",
++    creationMode: "MANUAL",
++    testKind: "CHAPTER_WISE",
++    language: "EN",
++    durationSeconds: 3600,
++    totalMarks: 8,
++    sections: [
++      {
++        key: "SEC_B",
++        title: "Section B",
++        order: 1,
++        attemptLimit,
++        sectionTimeLimitSec,
++      },
++    ],
++    questionSnapshots: questions.map((q, idx) => ({
++      position: idx + 1,
++      sectionKey: "SEC_B",
++      questionId: q._id,
++      type: "SINGLE_CORRECT",
++      difficulty: "MEDIUM",
++      contentSnapshot: q.content,
++      optionsSnapshot: q.options,
++      marksSnapshot: { positive: 4, negative: 1, partial: 0, strategy: "EXACT_MATCH" },
++      answerSnapshot: { correctOptions: ["A"] },
++    })),
++    isPublic: true,
++    createdBy: user._id,
++  });
++
++  const { attempt } = await startAttempt({ testId: test._id.toString() }, user._id.toString());
++  return { user, test, attempt, questions };
++};
++
++describe("Bug #22 — Server-side section attemptLimit & sectionTimeLimitSec enforcement", () => {
++  it("blocks answering more than section.attemptLimit questions until another answer in that section is cleared", async () => {
++    const { user, attempt, questions } = await createSectionLimitTest({ attemptLimit: 2 });
++    const aId = attempt._id.toString();
++    const uId = user._id.toString();
++
++    await saveResponse(aId, uId, { questionId: questions[0]._id.toString(), selectedOptions: ["A"], seq: 1 });
++    await saveResponse(aId, uId, { questionId: questions[1]._id.toString(), selectedOptions: ["A"], seq: 2 });
++
++    // 3rd distinct answer in SEC_B should be rejected (attemptLimit = 2)
++    await expect(
++      saveResponse(aId, uId, { questionId: questions[2]._id.toString(), selectedOptions: ["B"], seq: 3 })
++    ).rejects.toThrow(/at most 2/i);
++
++    // Updating an already-answered question (Q1) is still allowed
++    const upd = await saveResponse(aId, uId, { questionId: questions[0]._id.toString(), selectedOptions: ["B"], seq: 4 });
++    expect(upd.saved).toBe(true);
++
++    // Clearing Q1 frees a slot so Q3 can now be answered
++    await saveResponse(aId, uId, { questionId: questions[0]._id.toString(), selectedOptions: [], seq: 5 });
++    const q3 = await saveResponse(aId, uId, { questionId: questions[2]._id.toString(), selectedOptions: ["A"], seq: 6 });
++    expect(q3.saved).toBe(true);
++  });
++
++  it("blocks saving responses to a section after its sectionTimeLimitSec has elapsed", async () => {
++    const { user, attempt, questions } = await createSectionLimitTest({ sectionTimeLimitSec: 60 });
++    const aId = attempt._id.toString();
++    const uId = user._id.toString();
++
++    // First save starts the section timer
++    await saveResponse(aId, uId, { questionId: questions[0]._id.toString(), selectedOptions: ["A"], seq: 1 });
++
++    // Backdate sectionStartedAt.SEC_B by 120 seconds (> 60s limit)
++    await TestAttempt.updateOne(
++      { _id: attempt._id },
++      { $set: { "sectionStartedAt.SEC_B": new Date(Date.now() - 120 * 1000) } }
++    );
++
++    await expect(
++      saveResponse(aId, uId, { questionId: questions[1]._id.toString(), selectedOptions: ["A"], seq: 2 })
++    ).rejects.toThrow(/time limit.*SEC_B.*expired/i);
++  });
++});
+diff --git a/server/tests/integration/phase3-bug23-manual-grading.test.js b/server/tests/integration/phase3-bug23-manual-grading.test.js
+new file mode 100644
+index 0000000..ba1346f
+--- /dev/null
++++ b/server/tests/integration/phase3-bug23-manual-grading.test.js
+@@ -0,0 +1,178 @@
++import { describe, it, expect, beforeAll, afterAll, afterEach } from "vitest";
++import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
++import { User } from "../../src/models/user.model.js";
++import { Subject } from "../../src/models/subject.model.js";
++import { Chapter } from "../../src/models/chapter.model.js";
++import { AcademicQuestion } from "../../src/models/question.model.js";
++import { Test } from "../../src/models/test.model.js";
++import { Result } from "../../src/models/result.model.js";
++import {
++  startAttempt,
++  saveResponse,
++  submitAttempt,
++  listPendingManualGrading,
++  gradeManualResponses,
++} from "../../src/services/attempt.service.js";
++import { ROLES } from "../../src/constants/roles.constants.js";
++
++beforeAll(async () => { await connectTestDb(); });
++afterEach(async () => { await clearTestDb(); });
++afterAll(async () => { await disconnectTestDb(); });
++
++const makeUser = (role, tag) =>
++  User.create({
++    fullName: `${role} ${tag}`,
++    username: `${tag}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
++    email: `${tag}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}@qurix.test`,
++    passwordHash: "hash",
++    role,
++    isEmailVerified: true,
++    isActive: true,
++  });
++
++const createSubjectiveAttemptFixture = async ({ creator, taker }) => {
++  const subject = await Subject.create({ name: "Physics", slug: `phy-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, code: `P${Math.floor(Math.random() * 9000 + 1000)}` });
++  const chapter = await Chapter.create({ subjectId: subject._id, title: "Waves", slug: `wav-${Date.now()}-${Math.random().toString(36).slice(2, 5)}` });
++
++  const q = await AcademicQuestion.create({
++    domain: "ACADEMIC",
++    type: "SHORT_ANSWER",
++    difficulty: "MEDIUM",
++    language: "EN",
++    subjectId: subject._id,
++    chapterId: chapter._id,
++    status: "APPROVED",
++    content: { text: "Explain Doppler effect.", assets: [] },
++    options: [],
++    answer: { modelAnswerText: "Apparent frequency shift due to relative motion." },
++    marks: { positive: 4, negative: 0, partial: 0, strategy: "EXACT_MATCH" },
++    createdBy: creator._id,
++    contentHash: `sub_${Date.now()}_${Math.random()}`,
++  });
++
++  const test = await Test.create({
++    title: `Subjective Test by ${creator.fullName}`,
++    domain: "ACADEMIC",
++    creationMode: "MANUAL",
++    testKind: "CHAPTER_WISE",
++    language: "EN",
++    durationSeconds: 1800,
++    totalMarks: 4,
++    sections: [{ key: "SEC_SUB", title: "Subjective", order: 1, evaluationMode: "MANUAL_REVIEW" }],
++    questionSnapshots: [{
++      position: 1,
++      sectionKey: "SEC_SUB",
++      questionId: q._id,
++      type: "SHORT_ANSWER",
++      difficulty: "MEDIUM",
++      contentSnapshot: q.content,
++      optionsSnapshot: [],
++      marksSnapshot: { positive: 4, negative: 0, partial: 0, strategy: "EXACT_MATCH" },
++      answerSnapshot: { modelAnswerText: "Apparent frequency shift." },
++    }],
++    isPublic: true,
++    createdBy: creator._id,
++  });
++
++  const { attempt } = await startAttempt({ testId: test._id.toString() }, taker._id.toString());
++  await saveResponse(attempt._id.toString(), taker._id.toString(), {
++    questionId: q._id.toString(),
++    textAnswer: "Frequency changes when source or observer moves.",
++    seq: 1,
++  });
++  const submitted = await submitAttempt(attempt._id.toString(), taker._id.toString());
++  return { test, question: q, attempt: submitted.attempt, result: submitted.result };
++};
++
++describe("Bug #23 — Manual grading points recalculation, teacher scoping, and self-grading block", () => {
++  it("recalculates user points and Result.pointsAwarded after manual grading", async () => {
++    const teacher = await makeUser(ROLES.TEACHER, "t1");
++    const student = await makeUser(ROLES.STUDENT, "s1");
++    const { attempt, question } = await createSubjectiveAttemptFixture({
++      creator: teacher,
++      taker: student,
++    });
++
++    // Before manual grading: 0 points awarded (pending manual)
++    const beforeUser = await User.findById(student._id).lean();
++    expect(beforeUser.gamification.totalPoints).toBe(0);
++
++    // Teacher grades full marks (4/4 -> CORRECT -> +2 points)
++    const graded = await gradeManualResponses(
++      attempt._id.toString(),
++      [{ questionId: question._id.toString(), manualMarksAwarded: 4 }],
++      { actorId: teacher._id.toString() },
++      { id: teacher._id.toString(), role: ROLES.TEACHER }
++    );
++
++    expect(graded.result.correctCount).toBe(1);
++    expect(graded.result.pendingManualCount).toBe(0);
++    expect(graded.result.pointsAwarded).toBe(2);
++
++    const afterUser = await User.findById(student._id).lean();
++    expect(afterUser.gamification.totalPoints).toBe(2);
++    expect(afterUser.gamification.academicPoints).toBe(2);
++
++    // Re-grading to partial marks (2/4 -> PARTIAL -> should adjust to 1 point total, delta -1)
++    const regraded = await gradeManualResponses(
++      attempt._id.toString(),
++      [{ questionId: question._id.toString(), manualMarksAwarded: 2 }],
++      { actorId: teacher._id.toString() },
++      { id: teacher._id.toString(), role: ROLES.TEACHER }
++    );
++    expect(regraded.result.partialCount).toBe(1);
++    expect(regraded.result.pointsAwarded).toBe(1);
++    const afterRegradeUser = await User.findById(student._id).lean();
++    expect(afterRegradeUser.gamification.totalPoints).toBe(1);
++  });
++
++  it("scopes pending grading queue and grading permission to teacher's own tests (admins see all) and blocks self-grading", async () => {
++    const teacherA = await makeUser(ROLES.TEACHER, "ta");
++    const teacherB = await makeUser(ROLES.TEACHER, "tb");
++    const admin = await makeUser(ROLES.ADMIN, "adm");
++    const student = await makeUser(ROLES.STUDENT, "stu");
++
++    const fixA = await createSubjectiveAttemptFixture({ creator: teacherA, taker: student });
++    const fixB = await createSubjectiveAttemptFixture({ creator: teacherB, taker: student });
++    // TeacherA takes their own test -> self-grading must be blocked!
++    const fixSelf = await createSubjectiveAttemptFixture({ creator: teacherA, taker: teacherA });
++
++    // TeacherA only sees fixA (not fixB, and not fixSelf)
++    const queueA = await listPendingManualGrading({}, { id: teacherA._id.toString(), role: ROLES.TEACHER });
++    const idsA = queueA.items.map((r) => r.attemptId._id.toString());
++    expect(idsA).toEqual([fixA.attempt._id.toString()]);
++
++    // Admin sees all 3 pending attempts
++    const queueAdmin = await listPendingManualGrading({}, { id: admin._id.toString(), role: ROLES.ADMIN });
++    expect(queueAdmin.items.length).toBe(3);
++
++    // TeacherA CANNOT grade TeacherB's test
++    await expect(
++      gradeManualResponses(
++        fixB.attempt._id.toString(),
++        [{ questionId: fixB.question._id.toString(), manualMarksAwarded: 4 }],
++        { actorId: teacherA._id.toString() },
++        { id: teacherA._id.toString(), role: ROLES.TEACHER }
++      )
++    ).rejects.toThrow(/only grade.*created/i);
++
++    // TeacherA CANNOT self-grade their own attempt
++    await expect(
++      gradeManualResponses(
++        fixSelf.attempt._id.toString(),
++        [{ questionId: fixSelf.question._id.toString(), manualMarksAwarded: 4 }],
++        { actorId: teacherA._id.toString() },
++        { id: teacherA._id.toString(), role: ROLES.TEACHER }
++      )
++    ).rejects.toThrow(/own.*attempt/i);
++
++    // Admin CAN grade TeacherB's test
++    const adminGraded = await gradeManualResponses(
++      fixB.attempt._id.toString(),
++      [{ questionId: fixB.question._id.toString(), manualMarksAwarded: 4 }],
++      { actorId: admin._id.toString() },
++      { id: admin._id.toString(), role: ROLES.ADMIN }
++    );
++    expect(adminGraded.result.pendingManualCount).toBe(0);
++  });
++});
+diff --git a/server/tests/integration/phase3-bug24-persistence-quotas-ratelimit.test.js b/server/tests/integration/phase3-bug24-persistence-quotas-ratelimit.test.js
+new file mode 100644
+index 0000000..2904fec
+--- /dev/null
++++ b/server/tests/integration/phase3-bug24-persistence-quotas-ratelimit.test.js
+@@ -0,0 +1,128 @@
++import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
++import request from "supertest";
++import mongoose from "mongoose";
++import app from "../../src/app.js";
++import { connectTestDb, clearTestDb, disconnectTestDb } from "../helpers/db.helper.js";
++import { User } from "../../src/models/user.model.js";
++import { Subject } from "../../src/models/subject.model.js";
++import { Chapter } from "../../src/models/chapter.model.js";
++import { ROLES } from "../../src/constants/roles.constants.js";
++import { QUESTION_DOMAINS, QUESTION_TYPES } from "../../src/constants/question.constants.js";
++import { assertAnswerSheetQuota, enqueueOcrJob, getOcrJobStatus } from "../../src/services/upload.service.js";
++import { bulkCreateQuestions } from "../../src/services/question.service.js";
++
++beforeAll(async () => {
++  await connectTestDb();
++});
++
++afterAll(async () => {
++  await disconnectTestDb();
++});
++
++beforeEach(async () => {
++  await clearTestDb();
++});
++
++const makeAdmin = async () =>
++  User.create({
++    fullName: "Bug24 Admin",
++    username: `bug24adm_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
++    email: `bug24adm_${Date.now()}_${Math.floor(Math.random() * 1000)}@example.com`,
++    passwordHash: "hashed",
++    role: ROLES.ADMIN,
++  });
++
++describe("Bug #24 — Persistent OCR jobs & bulk idempotency, answer-sheet quota require attemptId, avatar rate limit", () => {
++  it("persists OCR job state in MongoDB OcrJob collection with TTL", async () => {
++    const admin = await makeAdmin();
++    const fakePdf = {
++      originalname: "sample.txt",
++      mimetype: "text/plain",
++      buffer: Buffer.from("Q1. What is 2+2? (A) 3 (B) 4"),
++    };
++
++    const queued = await enqueueOcrJob(fakePdf, {
++      lang: "eng",
++      userId: admin._id.toString(),
++    });
++    expect(queued.jobId).toBeTruthy();
++
++    // Must exist in MongoDB (not only in-memory Map)
++    const dbDoc = await mongoose.connection.db
++      .collection("ocrjobs")
++      .findOne({ jobId: queued.jobId });
++    expect(dbDoc).toBeTruthy();
++    expect(dbDoc.expiresAt).toBeInstanceOf(Date);
++
++    const status = await getOcrJobStatus(queued.jobId, {
++      id: admin._id.toString(),
++      role: ROLES.ADMIN,
++    });
++    expect(status.jobId).toBe(queued.jobId);
++  });
++
++  it("persists bulkCreateQuestions idempotency in MongoDB BulkIdempotency collection with TTL", async () => {
++    const admin = await makeAdmin();
++    const sub = await Subject.create({ name: "Geo", slug: "geo", code: "GEO" });
++    const chap = await Chapter.create({ subjectId: sub._id, title: "World", slug: "world" });
++    const item = {
++      domain: QUESTION_DOMAINS.ACADEMIC,
++      type: QUESTION_TYPES.SINGLE_CORRECT,
++      language: "EN",
++      difficulty: "EASY",
++      subjectId: sub._id.toString(),
++      chapterId: chap._id.toString(),
++      content: { text: "Bug24 persistent idempotency capital of France?" },
++      options: [
++        { key: "A", content: { text: "Paris" } },
++        { key: "B", content: { text: "Lyon" } },
++      ],
++      answer: { correctOptions: ["A"] },
++    };
++
++    const idemKey = `bug24-idem-${Date.now()}`;
++    const first = await bulkCreateQuestions(
++      { items: [item], idempotencyKey: idemKey },
++      { actorId: admin._id, actorRole: ROLES.ADMIN },
++      ROLES.ADMIN
++    );
++    expect(first.summary.created).toBe(1);
++
++    const dbDoc = await mongoose.connection.db
++      .collection("bulkidempotencies")
++      .findOne({ cacheKey: `${admin._id.toString()}:${idemKey}` });
++    expect(dbDoc).toBeTruthy();
++    expect(dbDoc.expiresAt).toBeInstanceOf(Date);
++
++    const second = await bulkCreateQuestions(
++      { items: [item], idempotencyKey: idemKey },
++      { actorId: admin._id, actorRole: ROLES.ADMIN },
++      ROLES.ADMIN
++    );
++    expect(second.replayed).toBe(true);
++    expect(second.summary.created).toBe(1);
++  });
++
++  it("rejects assertAnswerSheetQuota when attemptId is omitted", async () => {
++    const admin = await makeAdmin();
++    await expect(
++      assertAnswerSheetQuota({
++        attemptId: null,
++        questionId: null,
++        userId: admin._id.toString(),
++      })
++    ).rejects.toThrow(/attemptId is required/i);
++  });
++
++  it("applies stricter dedicated rate limit (5 req / 15 min) on unauthenticated POST /uploads/avatar", async () => {
++    let lastStatus = 0;
++    for (let i = 0; i < 6; i += 1) {
++      const res = await request(app)
++        .post("/api/v1/uploads/avatar")
++        .set("x-test-rate-limit", "1")
++        .set("x-forwarded-for", "203.0.113.24");
++      lastStatus = res.status;
++    }
++    expect(lastStatus).toBe(429);
++  });
++});

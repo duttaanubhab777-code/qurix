@@ -19,9 +19,9 @@ import {
 import { LayersIcon, PlusIcon, ClockIcon } from "../../../components/ui/Icons.jsx";
 
 const EXAM_CATEGORIES = [
-  { value: "ENTRANCE", label: "Entrance (JEE / WBJEE / NEET)" },
+  { value: "COMPETITIVE", label: "Competitive / Entrance (JEE / WBJEE / NEET)" },
   { value: "BOARD", label: "Board Exam (WBCHSE / CBSE / ICSE)" },
-  { value: "COMPETITIVE", label: "Competitive / Olympiad" },
+  { value: "OTHER", label: "Other / Olympiad" },
 ];
 
 export default function AdminExamsBlueprintsPage() {
@@ -37,17 +37,20 @@ export default function AdminExamsBlueprintsPage() {
   const [examModalOpen, setExamModalOpen] = useState(false);
   const [examName, setExamName] = useState("");
   const [examCode, setExamCode] = useState("");
-  const [examCategory, setExamCategory] = useState("ENTRANCE");
+  const [examCategory, setExamCategory] = useState("COMPETITIVE");
   const [creatingExam, setCreatingExam] = useState(false);
 
   // Create Blueprint Sheet
   const [bpModalOpen, setBpModalOpen] = useState(false);
   const [bpTitle, setBpTitle] = useState("");
+  const [bpCode, setBpCode] = useState("");
   const [bpExamId, setBpExamId] = useState("");
   const [bpDurationMin, setBpDurationMin] = useState(60);
   const [bpQuestionCount, setBpQuestionCount] = useState(30);
   const [bpMarksPerQ, setBpMarksPerQ] = useState(4);
   const [creatingBp, setCreatingBp] = useState(false);
+  const [editingBp, setEditingBp] = useState(null);
+  const [bpActionId, setBpActionId] = useState(null);
 
   const loadAll = useCallback(() => {
     setLoading(true);
@@ -94,36 +97,112 @@ export default function AdminExamsBlueprintsPage() {
     }
   };
 
+  const openCreateBpModal = () => {
+    setEditingBp(null);
+    setBpTitle("");
+    setBpCode("");
+    setBpExamId("");
+    setBpDurationMin(60);
+    setBpQuestionCount(30);
+    setBpMarksPerQ(4);
+    setBpModalOpen(true);
+  };
+
+  const openEditBpModal = (bp) => {
+    const firstSec = bp.sections?.[0];
+    setEditingBp(bp);
+    setBpTitle(bp.title || "");
+    setBpCode(bp.code || "");
+    setBpExamId(bp.examId?._id || bp.examId || "");
+    setBpDurationMin(Math.max(5, Math.round((bp.durationSeconds || 3600) / 60)));
+    setBpQuestionCount(firstSec?.questionCount || 30);
+    setBpMarksPerQ(firstSec?.marking?.positive ?? 4);
+    setBpModalOpen(true);
+  };
+
+  const handleBlueprintStatus = async (bp, nextStatus) => {
+    setBpActionId(bp._id);
+    try {
+      await testApi.updateBlueprintStatus(bp._id, nextStatus);
+      toast.success(`Blueprint "${bp.title}" marked as ${nextStatus}.`);
+      loadAll();
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not update blueprint status"));
+    } finally {
+      setBpActionId(null);
+    }
+  };
+
+  const handleDeleteBlueprint = async (bp) => {
+    setBpActionId(bp._id);
+    try {
+      await testApi.deleteBlueprint(bp._id);
+      toast.success(`Blueprint "${bp.title}" deleted.`);
+      loadAll();
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not delete blueprint"));
+    } finally {
+      setBpActionId(null);
+    }
+  };
+
   const handleCreateBlueprint = async (e) => {
     e.preventDefault();
     if (!bpTitle.trim()) return;
     setCreatingBp(true);
     const qCount = Math.max(1, Number(bpQuestionCount) || 30);
     const posMarks = Math.max(1, Number(bpMarksPerQ) || 4);
+    const derivedCode = (bpCode.trim() || bpTitle.trim())
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]+/g, "_")
+      .replace(/^_+|_+$/g, "")
+      .slice(0, 60);
+    const safeCode = derivedCode.length >= 2 ? derivedCode : `BP_${Date.now().toString().slice(-6)}`;
+    const sectionPayload = [
+      {
+        key: "SECTION_A",
+        title: "Section A",
+        order: 1,
+        questionCount: qCount,
+        selectionRules: {
+          questionTypes: ["SINGLE_CORRECT", "NUMERICAL"],
+        },
+        marking: {
+          positive: posMarks,
+          negative: 1,
+          partial: 0,
+          strategy: "EXACT_MATCH",
+        },
+      },
+    ];
     try {
-      await testApi.createBlueprint({
-        title: bpTitle.trim(),
-        domain: "ACADEMIC",
-        ...(bpExamId && { examId: bpExamId }),
-        durationSeconds: Math.max(300, (Number(bpDurationMin) || 60) * 60),
-        totalMarks: qCount * posMarks,
-        sections: [
-          {
-            key: "SECTION_A",
-            title: "Section A",
-            order: 1,
-            questionCount: qCount,
-            allowedTypes: ["SINGLE_CORRECT", "NUMERICAL"],
-            marks: { positive: posMarks, negative: 1 },
-          },
-        ],
-      });
-      toast.success(`Blueprint "${bpTitle.trim()}" created.`);
+      if (editingBp) {
+        await testApi.updateBlueprint(editingBp._id, {
+          title: bpTitle.trim(),
+          durationSeconds: Math.max(300, (Number(bpDurationMin) || 60) * 60),
+          totalMarks: qCount * posMarks,
+          sections: sectionPayload,
+        });
+        toast.success(`Blueprint "${bpTitle.trim()}" updated.`);
+      } else {
+        await testApi.createBlueprint({
+          title: bpTitle.trim(),
+          code: safeCode,
+          domain: "ACADEMIC",
+          ...(bpExamId && { examId: bpExamId }),
+          durationSeconds: Math.max(300, (Number(bpDurationMin) || 60) * 60),
+          totalMarks: qCount * posMarks,
+          sections: sectionPayload,
+        });
+        toast.success(`Blueprint "${bpTitle.trim()}" created.`);
+      }
       setBpModalOpen(false);
+      setEditingBp(null);
       setBpTitle("");
+      setBpCode("");
       loadAll();
     } catch (err) {
-      toast.error(getErrorMessage(err, "Could not create blueprint"));
+      toast.error(getErrorMessage(err, editingBp ? "Could not update blueprint" : "Could not create blueprint"));
     } finally {
       setCreatingBp(false);
     }
@@ -154,7 +233,7 @@ export default function AdminExamsBlueprintsPage() {
             size="sm"
             variant="primary"
             leftIcon={<PlusIcon className="h-4 w-4" />}
-            onClick={() => setBpModalOpen(true)}
+            onClick={openCreateBpModal}
           >
             New Blueprint
           </Button>
@@ -200,24 +279,74 @@ export default function AdminExamsBlueprintsPage() {
           </Card>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
-            {blueprints.map((bp) => (
-              <Card key={bp._id} className="space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <Badge tone="primary">{bp.domain}</Badge>
-                  <span className="text-xs font-bold text-fg">
-                    {bp.totalMarks} Marks
-                  </span>
-                </div>
-                <h2 className="text-base font-bold text-fg">{bp.title}</h2>
-                <div className="flex flex-wrap gap-3 text-xs text-fg-muted">
-                  <span className="inline-flex items-center gap-1">
-                    <ClockIcon className="h-3.5 w-3.5" />
-                    {formatDuration(bp.durationSeconds)}
-                  </span>
-                  <span>{bp.sections?.length || 0} section(s)</span>
-                </div>
-              </Card>
-            ))}
+            {blueprints.map((bp) => {
+              const statusTone =
+                bp.status === "PUBLISHED"
+                  ? "success"
+                  : bp.status === "ARCHIVED"
+                  ? "neutral"
+                  : "warning";
+              const busy = bpActionId === bp._id;
+              return (
+                <Card key={bp._id} className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge tone="primary">{bp.domain}</Badge>
+                      <Badge tone={statusTone}>{bp.status || "DRAFT"}</Badge>
+                    </div>
+                    <span className="text-xs font-bold text-fg">
+                      {bp.totalMarks} Marks
+                    </span>
+                  </div>
+                  <h2 className="text-base font-bold text-fg">{bp.title}</h2>
+                  <div className="flex flex-wrap gap-3 text-xs text-fg-muted">
+                    <span className="inline-flex items-center gap-1">
+                      <ClockIcon className="h-3.5 w-3.5" />
+                      {formatDuration(bp.durationSeconds)}
+                    </span>
+                    <span>{bp.sections?.length || 0} section(s)</span>
+                    {bp.version ? <span>v{bp.version}</span> : null}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {bp.status !== "PUBLISHED" ? (
+                      <Button
+                        size="xs"
+                        variant="primary"
+                        loading={busy}
+                        onClick={() => handleBlueprintStatus(bp, "PUBLISHED")}
+                      >
+                        Publish
+                      </Button>
+                    ) : (
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        loading={busy}
+                        onClick={() => handleBlueprintStatus(bp, "ARCHIVED")}
+                      >
+                        Archive
+                      </Button>
+                    )}
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      disabled={busy}
+                      onClick={() => openEditBpModal(bp)}
+                    >
+                      Edit
+                    </Button>
+                    <Button
+                      size="xs"
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => handleDeleteBlueprint(bp)}
+                    >
+                      Delete
+                    </Button>
+                  </div>
+                </Card>
+              );
+            })}
           </div>
         )
       ) : tab === "exams" ? (
@@ -250,9 +379,19 @@ export default function AdminExamsBlueprintsPage() {
                   {t.domain} • {t.totalMarks} Marks • {formatDuration(t.durationSeconds)}
                 </p>
               </div>
-              <Badge tone={t.isPublished === false ? "warning" : "success"}>
-                {t.isPublished === false ? "Draft" : "Active"}
-              </Badge>
+              {(() => {
+                const st = String(t.status || "").toUpperCase();
+                if (st === "ARCHIVED") {
+                  return <Badge tone="neutral">Archived</Badge>;
+                }
+                if (st === "DRAFT") {
+                  return <Badge tone="warning">Draft</Badge>;
+                }
+                if (t.isPublic === false) {
+                  return <Badge tone="info">Private</Badge>;
+                }
+                return <Badge tone="success">Published</Badge>;
+              })()}
             </Card>
           ))}
         </div>
@@ -297,7 +436,7 @@ export default function AdminExamsBlueprintsPage() {
       </Sheet>
 
       {/* Create Blueprint Sheet */}
-      <Sheet open={bpModalOpen} onClose={() => setBpModalOpen(false)} title="Create Exam Blueprint">
+      <Sheet open={bpModalOpen} onClose={() => setBpModalOpen(false)} title={editingBp ? "Edit Exam Blueprint" : "Create Exam Blueprint"}>
         <form onSubmit={handleCreateBlueprint} className="space-y-4">
           <Field label="Blueprint Title" htmlFor="new-bp-title">
             <Input
@@ -306,6 +445,14 @@ export default function AdminExamsBlueprintsPage() {
               value={bpTitle}
               onChange={(e) => setBpTitle(e.target.value)}
               placeholder="e.g. JEE Main Physics Sprint"
+            />
+          </Field>
+          <Field label="Blueprint Code" htmlFor="new-bp-code">
+            <Input
+              id="new-bp-code"
+              value={bpCode}
+              onChange={(e) => setBpCode(e.target.value.toUpperCase())}
+              placeholder="e.g. JEE_MAIN_PHYSICS (auto-generated if blank)"
             />
           </Field>
           <PopupSelect
@@ -354,7 +501,7 @@ export default function AdminExamsBlueprintsPage() {
               Cancel
             </Button>
             <Button type="submit" variant="primary" loading={creatingBp}>
-              Create Blueprint
+              {editingBp ? "Save Blueprint" : "Create Blueprint"}
             </Button>
           </div>
         </form>

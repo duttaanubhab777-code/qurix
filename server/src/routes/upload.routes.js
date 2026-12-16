@@ -8,6 +8,7 @@ import {
   uploadOcrMiddleware,
 } from "../middleware/upload.middleware.js";
 import {
+  avatarUploadRateLimiter,
   ocrRateLimiter,
   uploadRateLimiter,
 } from "../middleware/rate-limit.middleware.js";
@@ -17,7 +18,7 @@ const router = Router();
 // Profile / registration avatar upload (max 5MB image, rate-limited, usable during registration & profile edit)
 router.post(
   "/avatar",
-  uploadRateLimiter,
+  avatarUploadRateLimiter,
   uploadImageMiddleware,
   uploadController.uploadAvatar
 );

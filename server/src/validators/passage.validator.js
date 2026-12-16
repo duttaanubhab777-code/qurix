@@ -36,6 +36,7 @@ export const assetInputSchema = z.object({
     .nullable()
     .optional()
     .default(null),
+  ocrText: z.string().trim().max(4000).optional().default(""),
 });
 
 export const contentInputSchema = z

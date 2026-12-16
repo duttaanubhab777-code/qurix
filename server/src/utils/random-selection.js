@@ -120,6 +120,29 @@ const prioritizeCandidates = (
  * - Chapter Weightage & maxPerChapter
  * - Weak Topic prioritization + Recently Attempted avoidance
  */
+/**
+ * Deduplicates candidates sharing the same non-empty translationGroupId
+ * (used when language === "ALL" so EN & BN copies of one question never appear together).
+ */
+export const deduplicateByTranslationGroup = (candidates = [], preferredLanguage = "EN") => {
+  const byGroup = new Map();
+  const result = [];
+  for (const q of candidates) {
+    const gid = q.translationGroupId ? String(q.translationGroupId).trim() : "";
+    if (!gid) {
+      result.push(q);
+      continue;
+    }
+    const existing = byGroup.get(gid);
+    if (!existing) {
+      byGroup.set(gid, q);
+    } else if (q.language === preferredLanguage && existing.language !== preferredLanguage) {
+      byGroup.set(gid, q);
+    }
+  }
+  return [...result, ...byGroup.values()];
+};
+
 export const selectQuestionsForSection = ({
   sectionKey = "SECTION",
   candidates = [],
@@ -127,7 +150,10 @@ export const selectQuestionsForSection = ({
   difficultyMix = { easy: 20, medium: 40, hard: 40 },
   chapterRules = {},
   passageRules = { allowPassages: false, maxPassages: 0, atomicGroup: true },
+  pyqMix = null,
   recentlyAttemptedIds = [],
+  mistakeQuestionIds = [],
+  mistakeRevisionRatio = 0,
   weakTopicSlugs = [],
   prioritizeWeakTopics = true,
   shuffleQuestions = true,
@@ -253,6 +279,87 @@ export const selectQuestionsForSection = ({
     }
   }
 
+  // ২.৫ Mistake Revision Ratio: prioritize previously wrong questions up to configured %
+  const mistakeSet = new Set((mistakeQuestionIds || []).map((id) => id.toString()));
+  const safeMistakeRatio = Math.max(0, Math.min(50, Number(mistakeRevisionRatio || 0)));
+  if (safeMistakeRatio > 0 && mistakeSet.size > 0 && selectedTotal < questionCount) {
+    const targetMistakes = Math.min(
+      questionCount - selectedTotal,
+      Math.max(1, Math.round((safeMistakeRatio / 100) * questionCount))
+    );
+    const mistakePool = shuffleArray(
+      remainingStandalone().filter((q) => mistakeSet.has(q._id.toString()))
+    );
+    let pickedMistakes = 0;
+    for (const q of mistakePool) {
+      if (pickedMistakes >= targetMistakes || selectedTotal >= questionCount) break;
+      if (!canPickChapter(q, true)) continue;
+      markPicked(q);
+      selectedBlocks.push([q]);
+      pickedMistakes += 1;
+    }
+  }
+
+  // ২.৭ PYQ Mix (pyqRatio, minYear, maxYear)
+  const hasPyqRatio =
+    pyqMix &&
+    pyqMix.pyqRatio !== null &&
+    pyqMix.pyqRatio !== undefined &&
+    Number.isFinite(Number(pyqMix.pyqRatio));
+  const minYear = pyqMix?.minYear != null ? Number(pyqMix.minYear) : null;
+  const maxYear = pyqMix?.maxYear != null ? Number(pyqMix.maxYear) : null;
+
+  const isEligiblePyq = (q) => {
+    if (!q.source?.isPyq) return false;
+    const yr = q.source?.year != null ? Number(q.source.year) : null;
+    if (minYear !== null && (yr === null || yr < minYear)) return false;
+    if (maxYear !== null && (yr === null || yr > maxYear)) return false;
+    return true;
+  };
+
+  if (hasPyqRatio && selectedTotal < questionCount) {
+    const slotsForMix = questionCount - selectedTotal;
+    const ratio = Math.max(0, Math.min(100, Number(pyqMix.pyqRatio)));
+    const targetPyq = Math.round((ratio / 100) * slotsForMix);
+    const targetNonPyq = slotsForMix - targetPyq;
+
+    const poolNow = remainingStandalone();
+    const pyqPool = prioritizeCandidates(poolNow.filter(isEligiblePyq), {
+      recentlyAttemptedSet,
+      weakTopicSet,
+      prioritizeWeakTopics,
+    });
+    const nonPyqPool = prioritizeCandidates(
+      poolNow.filter((q) => !q.source?.isPyq),
+      { recentlyAttemptedSet, weakTopicSet, prioritizeWeakTopics }
+    );
+
+    const pickFromList = (list, count, enforceCap) => {
+      let got = 0;
+      for (const q of list) {
+        if (got >= count || selectedTotal >= questionCount) break;
+        if (selectedIds.has(q._id.toString())) continue;
+        if (!canPickChapter(q, enforceCap)) continue;
+        markPicked(q);
+        selectedBlocks.push([q]);
+        got += 1;
+      }
+      return got;
+    };
+
+    const pyqOrdered =
+      fallbackStrategy !== FALLBACK_STRATEGIES.STRICT
+        ? [...pyqPool.unseen, ...pyqPool.recent]
+        : pyqPool.unseen;
+    const nonPyqOrdered =
+      fallbackStrategy !== FALLBACK_STRATEGIES.STRICT
+        ? [...nonPyqPool.unseen, ...nonPyqPool.recent]
+        : nonPyqPool.unseen;
+
+    pickFromList(pyqOrdered, targetPyq, true);
+    pickFromList(nonPyqOrdered, targetNonPyq, true);
+  }
+
   // ৩. বাকি স্লটগুলোর জন্য 40/40/20 (Largest Remainder) + Smart Cascade
   const remainingSlots = questionCount - selectedTotal;
   if (remainingSlots > 0) {
@@ -323,7 +430,7 @@ export const selectQuestionsForSection = ({
       // পাস D: RELAX_REPEAT হলে (অথবা একদমই প্রশ্ন কম থাকলে) Recently Attempted থেকে পূরণ
       if (
         selectedTotal < questionCount &&
-        fallbackStrategy === FALLBACK_STRATEGIES.RELAX_REPEAT
+        fallbackStrategy !== FALLBACK_STRATEGIES.STRICT
       ) {
         const allBuckets = buildBuckets(remainingStandalone(), true);
         for (const level of DIFFICULTY_PRIORITY) {

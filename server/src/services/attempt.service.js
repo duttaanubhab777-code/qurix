@@ -9,7 +9,11 @@ import { PERMISSIONS, hasPermission } from "../constants/permissions.constants.j
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { evaluateTestAttempt } from "../utils/calculate-score.js";
-import { awardAttemptPoints } from "./points.service.js";
+import { ROLES } from "../constants/roles.constants.js";
+import {
+  awardAttemptPoints,
+  recalculateAttemptPointsAfterGrading,
+} from "./points.service.js";
 import { recordAuditLog } from "../utils/audit.js";
 import { notifyUser } from "./notification.service.js";
 import { env } from "../config/env.js";
@@ -280,10 +284,18 @@ export const startAttempt = async ({ testId, platform = "WEB" }, userId) => {
  * Helper: validates a response against the test's question snapshot map and performs an
  * atomic per-question upsert ($set with arrayFilters + $push fallback) with monotonic seq guard.
  */
+const isResponseAttempted = (r = {}) =>
+  (Array.isArray(r.selectedOptions) && r.selectedOptions.length > 0) ||
+  (r.numericalAnswer !== null && r.numericalAnswer !== undefined && r.numericalAnswer !== "") ||
+  Boolean(r.textAnswer && String(r.textAnswer).trim().length > 0) ||
+  (Array.isArray(r.answerSheetUrls) && r.answerSheetUrls.length > 0);
+
 const atomicUpsertSingleResponse = async ({
   attemptId,
   userId,
   qSnapMap,
+  sectionMetaMap = null,
+  attemptContext = null,
   payload,
   now = new Date(),
 }) => {
@@ -356,6 +368,57 @@ const atomicUpsertSingleResponse = async ({
     clientUpdatedAt: safeClientUpdatedAt,
     answeredAt: now,
   };
+
+  // Bug #22: Enforce section-level attemptLimit and sectionTimeLimitSec
+  const secKey = entry.sectionKey;
+  const secMeta = sectionMetaMap?.get(secKey);
+  if (secMeta) {
+    if (secMeta.sectionTimeLimitSec && Number(secMeta.sectionTimeLimitSec) > 0) {
+      const startedMap = attemptContext?.sectionStartedAt || {};
+      const existingStart =
+        startedMap instanceof Map ? startedMap.get(secKey) : startedMap[secKey];
+      if (existingStart) {
+        const deadlineMs =
+          new Date(existingStart).getTime() + Number(secMeta.sectionTimeLimitSec) * 1000;
+        if (now.getTime() > deadlineMs) {
+          throw ApiError.badRequest(`Time limit for section "${secKey}" has expired`);
+        }
+      } else {
+        await TestAttempt.updateOne(
+          {
+            _id: attemptId,
+            userId,
+            state: ATTEMPT_STATES.IN_PROGRESS,
+            [`sectionStartedAt.${secKey}`]: { $exists: false },
+          },
+          { $set: { [`sectionStartedAt.${secKey}`]: now } }
+        );
+        if (attemptContext) {
+          if (!attemptContext.sectionStartedAt) attemptContext.sectionStartedAt = {};
+          if (attemptContext.sectionStartedAt instanceof Map) {
+            attemptContext.sectionStartedAt.set(secKey, now);
+          } else {
+            attemptContext.sectionStartedAt[secKey] = now;
+          }
+        }
+      }
+    }
+
+    if (secMeta.attemptLimit && Number(secMeta.attemptLimit) > 0 && isResponseAttempted(entry)) {
+      const currentResponses = attemptContext?.responses || [];
+      const otherAttempted = currentResponses.filter(
+        (r) =>
+          (r.sectionKey || "GENERAL") === secKey &&
+          String(r.questionId) !== qIdStr &&
+          isResponseAttempted(r)
+      ).length;
+      if (otherAttempted >= Number(secMeta.attemptLimit)) {
+        throw ApiError.badRequest(
+          `Section "${secKey}" allows at most ${secMeta.attemptLimit} attempted question(s). Clear another answer in this section first.`
+        );
+      }
+    }
+  }
 
   const buildSetUpdate = () => ({
     $set: {
@@ -443,7 +506,7 @@ const atomicUpsertSingleResponse = async ({
 
 const loadAttemptAndSnapshotMap = async (attemptId, userId) => {
   const attempt = await TestAttempt.findById(attemptId)
-    .select("_id testId userId state expiresAt")
+    .select("_id testId userId state expiresAt sectionStartedAt responses")
     .lean();
 
   if (!attempt) {
@@ -461,7 +524,7 @@ const loadAttemptAndSnapshotMap = async (attemptId, userId) => {
 
   const test = await Test.findById(attempt.testId)
     .select(
-      "questionSnapshots.questionId questionSnapshots.sectionKey questionSnapshots.type questionSnapshots.optionsSnapshot.key"
+      "sections questionSnapshots.questionId questionSnapshots.sectionKey questionSnapshots.type questionSnapshots.optionsSnapshot.key"
     )
     .lean();
 
@@ -472,20 +535,25 @@ const loadAttemptAndSnapshotMap = async (attemptId, userId) => {
   const qSnapMap = new Map(
     (test.questionSnapshots || []).map((q) => [q.questionId.toString(), q])
   );
+  const sectionMetaMap = new Map(
+    (test.sections || []).map((sec) => [sec.key, sec])
+  );
 
-  return { attempt, qSnapMap };
+  return { attempt, qSnapMap, sectionMetaMap };
 };
 
 /**
  * C2: Atomic single-question autosave (zero lost answers under parallel writes).
  */
 export const saveResponse = async (attemptId, userId, payload) => {
-  const { qSnapMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
+  const { attempt, qSnapMap, sectionMetaMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
   const now = new Date();
   const result = await atomicUpsertSingleResponse({
     attemptId,
     userId,
     qSnapMap,
+    sectionMetaMap,
+    attemptContext: attempt,
     payload,
     now,
   });
@@ -500,7 +568,7 @@ export const saveResponse = async (attemptId, userId, payload) => {
  * C2: Atomic bulk response autosave (used for outbox flush & offline sync).
  */
 export const saveBulkResponses = async (attemptId, userId, responsesList = []) => {
-  const { qSnapMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
+  const { attempt, qSnapMap, sectionMetaMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
   const now = new Date();
   const savedIds = [];
   const staleIds = [];
@@ -510,9 +578,18 @@ export const saveBulkResponses = async (attemptId, userId, responsesList = []) =
       attemptId,
       userId,
       qSnapMap,
+      sectionMetaMap,
+      attemptContext: attempt,
       payload: item,
       now,
     });
+    if (res.saved && !res.stale && res.response) {
+      const idx = (attempt.responses || []).findIndex(
+        (r) => String(r.questionId) === String(item.questionId)
+      );
+      if (idx >= 0) attempt.responses[idx] = res.response;
+      else attempt.responses.push(res.response);
+    }
     if (res.stale) staleIds.push(String(item.questionId));
     else if (res.saved) savedIds.push(String(item.questionId));
   }
@@ -808,9 +885,18 @@ export const submitAttempt = async (
   };
 };
 
-export const listPendingManualGrading = async (query = {}) => {
+const isAdminActor = (actor) =>
+  actor?.role === ROLES.ADMIN || actor?.role === ROLES.SUPER_ADMIN;
+
+export const listPendingManualGrading = async (query = {}, actor = null) => {
   const { page, limit, skip } = parsePagination(query);
   const filter = { pendingManualCount: { $gt: 0 } };
+
+  if (actor?.id && !isAdminActor(actor)) {
+    const ownedTests = await Test.find({ createdBy: actor.id }).select("_id").lean();
+    filter.testId = { $in: ownedTests.map((t) => t._id) };
+    filter.userId = { $ne: actor.id };
+  }
 
   const [items, total] = await Promise.all([
     Result.find(filter)
@@ -829,7 +915,12 @@ export const listPendingManualGrading = async (query = {}) => {
   };
 };
 
-export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}) => {
+export const gradeManualResponses = async (
+  attemptId,
+  grades = [],
+  auditCtx = {},
+  actor = null
+) => {
   const attempt = await TestAttempt.findById(attemptId);
   if (!attempt) {
     throw ApiError.notFound("Attempt not found");
@@ -838,11 +929,22 @@ export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}
     throw ApiError.badRequest("Cannot grade an attempt that is still in progress");
   }
 
+  if (actor?.id && attempt.userId && attempt.userId.toString() === actor.id.toString()) {
+    throw ApiError.forbidden("You cannot grade your own attempt");
+  }
+
   const test = await Test.findById(attempt.testId)
     .select("+questionSnapshots.answerSnapshot +questionSnapshots.solutionSnapshot")
     .lean();
   if (!test) {
     throw ApiError.notFound("Associated test not found");
+  }
+
+  if (actor?.id && !isAdminActor(actor)) {
+    const creatorId = test.createdBy?.toString?.() || null;
+    if (!creatorId || creatorId !== actor.id.toString()) {
+      throw ApiError.forbidden("Teachers can only grade attempts on tests they created");
+    }
   }
 
   const maxMarksByQid = new Map(
@@ -875,7 +977,7 @@ export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}
   await attempt.save();
 
   const evaluated = evaluateTestAttempt({ testDoc: test, attemptDoc: attempt });
-  const result = await Result.findOneAndUpdate(
+  let result = await Result.findOneAndUpdate(
     { attemptId: attempt._id },
     {
       $set: {
@@ -896,6 +998,24 @@ export const gradeManualResponses = async (attemptId, grades = [], auditCtx = {}
     },
     { returnDocument: "after" }
   ).lean();
+
+  if (attempt.userId && result) {
+    const pointsRes = await recalculateAttemptPointsAfterGrading({
+      userId: attempt.userId,
+      attemptDoc: attempt,
+      resultDoc: result,
+    });
+    if (
+      typeof pointsRes?.totalPointsAwarded === "number" &&
+      pointsRes.totalPointsAwarded !== result.pointsAwarded
+    ) {
+      result = await Result.findOneAndUpdate(
+        { _id: result._id },
+        { $set: { pointsAwarded: pointsRes.totalPointsAwarded } },
+        { returnDocument: "after" }
+      ).lean();
+    }
+  }
 
   await recordAuditLog({
     ...auditCtx,

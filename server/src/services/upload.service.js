@@ -1,5 +1,4 @@
 import crypto from "node:crypto";
-import crypto from "crypto";
 import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
 import { env } from "../config/env.js";
 import { TestAttempt } from "../models/attempt.model.js";
@@ -8,6 +7,7 @@ import { Question } from "../models/question.model.js";
 import { Passage } from "../models/passage.model.js";
 import { Test } from "../models/test.model.js";
 import { UploadAsset } from "../models/upload.model.js";
+import { OcrJob } from "../models/ocr-job.model.js";
 import { ROLES, normalizeRole } from "../constants/roles.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { recordAuditLog } from "../utils/audit.js";
@@ -82,7 +82,9 @@ export const assertCanDeleteQuestionAsset = async (publicId, actor = null) => {
  * when attemptId / questionId are supplied.
  */
 export const assertAnswerSheetQuota = async ({ attemptId, questionId, userId }) => {
-  if (!attemptId) return;
+  if (!attemptId) {
+    throw ApiError.badRequest("attemptId is required for answer sheet uploads");
+  }
   const attempt = await TestAttempt.findById(attemptId)
     .select("userId state responses.questionId responses.answerSheetUrls")
     .lean();
@@ -134,6 +136,8 @@ export const uploadBufferToCloudinary = async ({
   uploadedBy = null,
   attemptId = null,
   questionId = null,
+  extractOcrText = false,
+  ocrLang = "eng",
   transformation = [{ quality: "auto:good", fetch_format: "auto" }],
 }) => {
   if (!isCloudinaryConfigured()) {
@@ -161,6 +165,11 @@ export const uploadBufferToCloudinary = async ({
     stream.end(buffer);
   });
 
+  const ocrText =
+    extractOcrText && folder === "qurix/question-assets"
+      ? await extractImageOcrTextSafe(buffer, { lang: ocrLang })
+      : "";
+
   if (
     (folder === "qurix/question-assets" || folder === "qurix/answer-sheets") &&
     uploadedBy
@@ -176,6 +185,7 @@ export const uploadBufferToCloudinary = async ({
       bytes: uploaded.bytes || 0,
       sha256,
       phash: uploaded.phash ? String(uploaded.phash).trim().toLowerCase() : null,
+      extractedText: ocrText,
     }).catch(() => {});
   }
 
@@ -194,6 +204,7 @@ export const uploadBufferToCloudinary = async ({
     format: uploaded.format,
     sha256,
     phash: uploaded.phash ? String(uploaded.phash).trim().toLowerCase() : null,
+    ...(ocrText ? { ocrText } : {}),
   };
 };
 
@@ -298,21 +309,11 @@ export const parsePastedQuestionText = (rawText = "") => {
 /* B6: Bounded in-process OCR Queue + Reusable Tesseract Worker + Jobs */
 /* ------------------------------------------------------------------ */
 
-const ocrJobs = new Map();
 const ocrTaskQueue = [];
 let activeOcrWorkers = 0;
 
 const getMaxOcrConcurrency = () =>
   Math.max(1, Math.min(4, Number(env.OCR_CONCURRENCY || 1)));
-
-const pruneExpiredOcrJobs = () => {
-  const now = Date.now();
-  for (const [id, job] of ocrJobs.entries()) {
-    if (now - job.createdAtMs > OCR_JOB_TTL_MS) {
-      ocrJobs.delete(id);
-    }
-  }
-};
 
 const runInOcrQueue = (fn) =>
   new Promise((resolve, reject) => {
@@ -342,6 +343,17 @@ const drainOcrQueue = () => {
 
 // Reusable Tesseract worker per language to prevent per-request RAM spikes on 512 MB Render
 const tesseractWorkers = new Map();
+
+export const extractImageOcrTextSafe = async (buffer, { lang = "eng" } = {}) => {
+  if (!buffer || !Buffer.isBuffer(buffer) || buffer.length < 32) return "";
+  const ocrLang = ALLOWED_OCR_LANGS.has(String(lang).trim()) ? String(lang).trim() : "eng";
+  try {
+    const raw = await runInOcrQueue(() => recognizeWithReusableWorker(buffer, ocrLang));
+    return String(raw || "").replace(/\s+/g, " ").trim().slice(0, 4000);
+  } catch {
+    return "";
+  }
+};
 
 const recognizeWithReusableWorker = async (buffer, lang) => {
   const Tesseract = await import("tesseract.js");
@@ -480,72 +492,94 @@ export const extractTextFromUploadedFile = async (file, { lang = "eng" } = {}) =
 /**
  * B6: Asynchronous OCR Job API — enqueues file into bounded OCR queue and returns jobId immediately.
  */
-export const enqueueOcrJob = (file, { lang = "eng", userId = null } = {}) => {
+export const enqueueOcrJob = async (file, { lang = "eng", userId = null } = {}) => {
   if (!file?.buffer) {
     throw ApiError.badRequest("No file uploaded");
   }
-  pruneExpiredOcrJobs();
 
   if (ocrTaskQueue.length >= MAX_OCR_QUEUE_LENGTH) {
     throw ApiError.tooManyRequests("OCR queue is currently full. Please retry shortly.");
   }
 
   const jobId = crypto.randomUUID();
-  const job = {
+  const safeLang = ALLOWED_OCR_LANGS.has(String(lang).trim()) ? String(lang).trim() : "eng";
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + OCR_JOB_TTL_MS);
+
+  const created = await OcrJob.create({
     jobId,
     userId: userId ? String(userId) : null,
     fileName: file.originalname,
     mimeType: file.mimetype,
-    lang: ALLOWED_OCR_LANGS.has(String(lang).trim()) ? String(lang).trim() : "eng",
+    lang: safeLang,
     status: "QUEUED",
     progress: 0,
     result: null,
     error: null,
-    createdAt: new Date().toISOString(),
-    createdAtMs: Date.now(),
     completedAt: null,
-  };
-
-  ocrJobs.set(jobId, job);
+    expiresAt,
+  });
 
   // Fire-and-forget execution inside the bounded queue
   runInOcrQueue(async () => {
-    job.status = "PROCESSING";
-    job.progress = 5;
+    await OcrJob.updateOne({ jobId }, { $set: { status: "PROCESSING", progress: 5 } }).catch(() => {});
     try {
       const result = await extractFileCore(file, {
-        lang: job.lang,
+        lang: safeLang,
         onProgress: (pct) => {
-          job.progress = pct;
+          OcrJob.updateOne({ jobId }, { $set: { progress: pct } }).catch(() => {});
         },
       });
-      job.result = result;
-      job.status = "COMPLETED";
-      job.progress = 100;
-      job.completedAt = new Date().toISOString();
+      await OcrJob.updateOne(
+        { jobId },
+        {
+          $set: {
+            result,
+            status: "COMPLETED",
+            progress: 100,
+            completedAt: new Date(),
+          },
+        }
+      ).catch(() => {});
     } catch (err) {
-      job.status = "FAILED";
-      job.error = err?.message || "OCR processing failed";
-      job.completedAt = new Date().toISOString();
+      await OcrJob.updateOne(
+        { jobId },
+        {
+          $set: {
+            status: "FAILED",
+            error: err?.message || "OCR processing failed",
+            completedAt: new Date(),
+          },
+        }
+      ).catch(() => {});
     }
   }).catch((err) => {
-    job.status = "FAILED";
-    job.error = err?.message || "OCR queue rejected job";
-    job.completedAt = new Date().toISOString();
+    OcrJob.updateOne(
+      { jobId },
+      {
+        $set: {
+          status: "FAILED",
+          error: err?.message || "OCR queue rejected job",
+          completedAt: new Date(),
+        },
+      }
+    ).catch(() => {});
   });
 
   return {
-    jobId: job.jobId,
-    status: job.status,
-    progress: job.progress,
-    fileName: job.fileName,
-    createdAt: job.createdAt,
+    jobId: created.jobId,
+    status: created.status,
+    progress: created.progress,
+    fileName: created.fileName,
+    createdAt: created.createdAt?.toISOString?.() || now.toISOString(),
   };
 };
 
-export const getOcrJobStatus = (jobId, actor = null) => {
-  pruneExpiredOcrJobs();
-  const job = ocrJobs.get(String(jobId));
+export const getOcrJobStatus = async (jobId, actor = null) => {
+  const job = await OcrJob.findOne({
+    jobId: String(jobId),
+    expiresAt: { $gt: new Date() },
+  }).lean();
   if (!job) {
     throw ApiError.notFound("OCR job not found or expired");
   }
@@ -569,8 +603,8 @@ export const getOcrJobStatus = (jobId, actor = null) => {
     lang: job.lang,
     result: job.result,
     error: job.error,
-    createdAt: job.createdAt,
-    completedAt: job.completedAt,
+    createdAt: job.createdAt ? new Date(job.createdAt).toISOString() : null,
+    completedAt: job.completedAt ? new Date(job.completedAt).toISOString() : null,
   };
 };
 
@@ -578,5 +612,4 @@ export const getOcrQueueStats = () => ({
   active: activeOcrWorkers,
   queued: ocrTaskQueue.length,
   concurrency: getMaxOcrConcurrency(),
-  trackedJobs: ocrJobs.size,
 });

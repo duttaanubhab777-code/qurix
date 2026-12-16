@@ -66,7 +66,8 @@ export const submitAttempt = async (req, res) => {
 
 export const listPendingManualGrading = async (req, res) => {
   const { items, meta } = await attemptService.listPendingManualGrading(
-    req.validated.query
+    req.validated.query,
+    req.user
   );
   return ApiResponse.send(
     res,
@@ -81,7 +82,8 @@ export const gradeManualResponses = async (req, res) => {
   const data = await attemptService.gradeManualResponses(
     req.validated.params.id,
     req.validated.body.grades,
-    extractAuditContext(req)
+    extractAuditContext(req),
+    req.user
   );
   return ApiResponse.send(res, 200, "Manual grades updated and result recalculated", data);
 };

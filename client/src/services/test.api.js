@@ -4,6 +4,12 @@ export const testApi = {
   listBlueprints: (params = {}) =>
     api.get("/blueprints", { params }).then((r) => r.data),
   createBlueprint: (payload) => api.post("/blueprints", payload).then((r) => r.data),
+  updateBlueprint: (id, payload) =>
+    api.patch(`/blueprints/${id}`, payload).then((r) => r.data),
+  updateBlueprintStatus: (id, status) =>
+    api.patch(`/blueprints/${id}/status`, { status }).then((r) => r.data),
+  deleteBlueprint: (id) =>
+    api.delete(`/blueprints/${id}`).then((r) => r.data),
   generateAuto: (payload) =>
     api.post("/tests/generate", payload).then((r) => r.data),
   createManual: (payload) =>

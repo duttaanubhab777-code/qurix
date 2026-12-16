@@ -419,6 +419,16 @@ export default function TestRunnerPage() {
 
   const currentQuestion = questions[activeIndex] || null;
   const currentQId = currentQuestion ? String(currentQuestion.questionId) : "";
+  const currentSection = useMemo(
+    () => sections.find((s) => s.key === currentQuestion?.sectionKey) || null,
+    [sections, currentQuestion?.sectionKey]
+  );
+  const currentSectionAnsweredCount = useMemo(() => {
+    if (!currentSection) return 0;
+    return questions.filter(
+      (q) => q.sectionKey === currentSection.key && hasAnswer(responses[String(q.questionId)], q.type)
+    ).length;
+  }, [questions, responses, currentSection]);
   const currentResp = responses[currentQId] || {
     selectedOptions: [],
     numericalAnswer: "",
@@ -1383,6 +1393,33 @@ export default function TestRunnerPage() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {/* Section Rules Banner (attemptLimit / sectionTimeLimitSec) */}
+        {(currentSection?.attemptLimit || currentSection?.sectionTimeLimitSec) && (
+          <div className="border-t border-white/10 bg-white/5 px-3.5 py-1.5 text-xs text-white/90 sm:px-4">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3">
+              <span className="font-semibold text-white">
+                {currentSection.title || currentSection.key} Rules:
+              </span>
+              {currentSection.attemptLimit ? (
+                <span
+                  className={`rounded-md px-2 py-0.5 font-bold ${
+                    currentSectionAnsweredCount >= currentSection.attemptLimit
+                      ? "bg-amber-500/25 text-amber-200"
+                      : "bg-white/10 text-white"
+                  }`}
+                >
+                  Attempt limit: {currentSectionAnsweredCount} / {currentSection.attemptLimit}
+                </span>
+              ) : null}
+              {currentSection.sectionTimeLimitSec ? (
+                <span className="rounded-md bg-white/10 px-2 py-0.5 font-bold text-white">
+                  Section time limit: {formatDuration(currentSection.sectionTimeLimitSec)}
+                </span>
+              ) : null}
             </div>
           </div>
         )}

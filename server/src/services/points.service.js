@@ -228,3 +228,123 @@ export const awardAttemptPoints = async ({ userId, attemptDoc, resultDoc, now = 
 
   return { pointsAwarded: awarded, streak: nextStreak, streakBonusAwarded: streakAwarded };
 };
+
+/**
+ * Bug #23: Recalculates and applies any point delta after manual grading (or re-grading)
+ * of subjective questions, without double-awarding completion points.
+ */
+export const recalculateAttemptPointsAfterGrading = async ({
+  userId,
+  attemptDoc,
+  resultDoc,
+  now = new Date(),
+}) => {
+  if (Number(attemptDoc.attemptNumber) > 1) {
+    return { deltaAwarded: 0, totalPointsAwarded: resultDoc.pointsAwarded || 0 };
+  }
+  if (attemptDoc.proctoring?.isDisqualifiedFromPoints) {
+    return { deltaAwarded: 0, totalPointsAwarded: resultDoc.pointsAwarded || 0 };
+  }
+
+  const domain = resultDoc.domain;
+  const isAcademic = domain === QUESTION_DOMAINS.ACADEMIC;
+  const correctCount = Math.max(0, Number(resultDoc.correctCount || 0));
+  const partialCount = Math.max(0, Number(resultDoc.partialCount || 0));
+
+  // Sum previously awarded completion/manual-grade points for this attempt
+  const existingAgg = await PointTransaction.aggregate([
+    {
+      $match: {
+        userId: attemptDoc.userId,
+        refType: "TestAttempt",
+        refId: attemptDoc._id,
+        reason: {
+          $in: [
+            POINT_REASONS.TEST_COMPLETED,
+            POINT_REASONS.QUIZ_COMPLETED,
+          ],
+        },
+      },
+    },
+    { $group: { _id: null, total: { $sum: "$amount" } } },
+  ]);
+  const previouslyAwarded = existingAgg[0]?.total || 0;
+
+  // If no completion points were ever awarded and now there are correct/partial answers,
+  // delegate to awardAttemptPoints so streak + milestone bonus also fire properly.
+  if (previouslyAwarded === 0 && (correctCount > 0 || partialCount > 0)) {
+    const res = await awardAttemptPoints({ userId, attemptDoc, resultDoc, now });
+    return {
+      deltaAwarded: res.pointsAwarded,
+      totalPointsAwarded: res.pointsAwarded,
+    };
+  }
+
+  let expectedTotal =
+    correctCount * POINTS_PER_CORRECT + partialCount * POINTS_PER_PARTIAL;
+
+  if (!isAcademic && expectedTotal > previouslyAwarded) {
+    const usedToday = await getNonAcademicDailyPointsUsed(userId);
+    const remainingCap = Math.max(0, FUN_QUIZ_DAILY_CAP - usedToday);
+    expectedTotal = Math.min(expectedTotal, previouslyAwarded + remainingCap);
+  }
+
+  const delta = expectedTotal - previouslyAwarded;
+  if (delta === 0) {
+    return { deltaAwarded: 0, totalPointsAwarded: resultDoc.pointsAwarded || previouslyAwarded };
+  }
+
+  await PointTransaction.create({
+    userId,
+    domain,
+    amount: delta,
+    reason: isAcademic ? POINT_REASONS.TEST_COMPLETED : POINT_REASONS.QUIZ_COMPLETED,
+    refType: "TestAttempt",
+    refId: attemptDoc._id,
+    idempotencyKey: `attempt:${attemptDoc._id.toString()}:manual-grade:${now.getTime()}:${expectedTotal}`,
+    note: `Manual grading points adjustment (${delta > 0 ? "+" : ""}${delta} pts)`,
+  });
+
+  const currentWeekKey = getISTWeekKey(now);
+  try {
+    await User.updateOne(
+      { _id: userId, "gamification.weekKey": { $ne: currentWeekKey } },
+      {
+        $set: {
+          "gamification.weekKey": currentWeekKey,
+          "gamification.weeklyPoints": 0,
+        },
+      }
+    );
+
+    const incPayload = {
+      "gamification.totalPoints": delta,
+      "gamification.weeklyPoints": delta,
+      ...(isAcademic
+        ? { "gamification.academicPoints": delta }
+        : { "gamification.nonAcademicPoints": delta }),
+    };
+
+    const updatedUser = await User.findOneAndUpdate(
+      { _id: userId },
+      { $inc: incPayload },
+      { returnDocument: "after", projection: { "gamification.totalPoints": 1, "gamification.level": 1 } }
+    ).lean();
+
+    if (updatedUser) {
+      const safeTotal = Math.max(0, updatedUser.gamification?.totalPoints || 0);
+      const nextLevel = Math.floor(safeTotal / 250) + 1;
+      if (nextLevel !== (updatedUser.gamification?.level || 1)) {
+        await User.updateOne(
+          { _id: userId },
+          { $set: { "gamification.level": nextLevel } }
+        );
+      }
+    }
+  } catch (err) {
+    logger.warn({ err, userId }, "Failed to apply manual grading points adjustment");
+  }
+
+  const nextResultPoints = Math.max(0, (resultDoc.pointsAwarded || 0) + delta);
+  return { deltaAwarded: delta, totalPointsAwarded: nextResultPoints };
+};

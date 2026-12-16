@@ -44,6 +44,11 @@ export const assetSchema = new mongoose.Schema(
             trim: true,
             lowercase: true,
             default: null
+        },
+        ocrText: {
+            type: String,
+            trim: true,
+            default: ""
         }
     },
     { _id: false }

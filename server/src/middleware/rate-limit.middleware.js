@@ -74,3 +74,10 @@ export const attemptSaveRateLimiter = buildLimiter({
   keyGenerator: userOrIpKey,
   message: "Too many rapid save requests. Please slow down.",
 });
+
+export const avatarUploadRateLimiter = buildLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  keyGenerator: (req) => `avatar-ip:${ipKeyGenerator(req.ip || "127.0.0.1")}`,
+  message: "Too many avatar upload requests. Please try again later.",
+});
