@@ -41,6 +41,18 @@ export const bootstrapSuperAdmins = async () => {
     }
   );
 
+  const verifiedBootstrapCount = await User.countDocuments({
+    email: { $in: emails },
+    isEmailVerified: true,
+  });
+
+  if (verifiedBootstrapCount === 0) {
+    const warning =
+      "No email in SUPER_ADMIN_EMAILS belongs to a verified user; skipping demotion to avoid locking out all super admins.";
+    logger.warn({ emails }, warning);
+    return { promoted: promoteRes.modifiedCount || 0, demoted: 0, emails, warning };
+  }
+
   const staleSuperAdmins = await User.find({
     role: ROLES.SUPER_ADMIN,
     $or: [{ email: { $nin: emails } }, { isEmailVerified: { $ne: true } }],

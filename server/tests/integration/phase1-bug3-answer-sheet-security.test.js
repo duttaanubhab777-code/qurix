@@ -63,17 +63,20 @@ describe("Phase 1 Bug #3 — Answer-sheet URL ownership & Cloudinary destroy sco
     return { student, test, attempt, qId };
   };
 
-  it("rejects arbitrary or question-asset URLs in answerSheetUrls", async () => {
+  it("strips arbitrary or question-asset URLs in answerSheetUrls with warning without losing textAnswer", async () => {
     const { student, attempt, qId } = await setupAttempt();
 
-    await expect(
-      saveResponse(attempt._id.toString(), student._id.toString(), {
-        questionId: qId.toString(),
-        answerSheetUrls: [
-          "https://res.cloudinary.com/demo/image/upload/v123/qurix/question-assets/diagram.png",
-        ],
-      })
-    ).rejects.toThrow(/answer sheet/i);
+    const res = await saveResponse(attempt._id.toString(), student._id.toString(), {
+      questionId: qId.toString(),
+      textAnswer: "Derived F = ma",
+      answerSheetUrls: [
+        "https://res.cloudinary.com/demo/image/upload/v123/qurix/question-assets/diagram.png",
+      ],
+    });
+    expect(res.saved).toBe(true);
+    expect(res.response.answerSheetUrls).toEqual([]);
+    expect(res.response.textAnswer).toBe("Derived F = ma");
+    expect(res.warnings?.[0]).toMatch(/Ignored invalid or expired answer sheet URL/i);
   });
 
   it("accepts answerSheetUrls only when uploaded by the same user for the same attempt", async () => {

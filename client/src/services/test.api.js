@@ -26,6 +26,8 @@ export const testApi = {
     api.put(`/attempts/${attemptId}/responses`, payload).then((r) => r.data),
   saveBulkResponses: (attemptId, responses) =>
     api.put(`/attempts/${attemptId}/responses/bulk`, { responses }).then((r) => r.data),
+  startSection: (attemptId, sectionKey) =>
+    api.post(`/attempts/${attemptId}/sections/start`, { sectionKey }).then((r) => r.data),
   recordProctoring: (attemptId, eventType) =>
     api
       .post(`/attempts/${attemptId}/proctoring`, { eventType })

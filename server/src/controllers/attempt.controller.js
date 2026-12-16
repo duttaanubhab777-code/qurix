@@ -34,6 +34,15 @@ export const saveResponse = async (req, res) => {
   return ApiResponse.send(res, 200, "Response saved", data);
 };
 
+export const startSection = async (req, res) => {
+  const data = await attemptService.markSectionStarted(
+    req.validated.params.id,
+    req.user.id,
+    req.validated.body.sectionKey
+  );
+  return ApiResponse.send(res, 200, "Section timer started", data);
+};
+
 export const saveBulkResponses = async (req, res) => {
   const data = await attemptService.saveBulkResponses(
     req.validated.params.id,

@@ -19,7 +19,7 @@ services:
         sync: false
       - key: APP_DOMAIN
         sync: false
-      - key: ADMIN_EMAILS
+      - key: SUPER_ADMIN_EMAILS
         sync: false
       - key: JWT_ACCESS_SECRET
         generateValue: true

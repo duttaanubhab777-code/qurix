@@ -106,3 +106,10 @@ export const listResultsSchema = z.object({
 export const resultIdParamSchema = z.object({
   params: z.object({ id: objectIdSchema }),
 });
+
+export const startSectionSchema = z.object({
+  params: z.object({ id: objectIdSchema }),
+  body: z.object({
+    sectionKey: z.string().trim().toUpperCase().min(1).max(40),
+  }),
+});

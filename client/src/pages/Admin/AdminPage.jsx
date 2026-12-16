@@ -992,6 +992,9 @@ export default function AdminPage() {
         role,
         width: uploaded.width || dims?.width || null,
         height: uploaded.height || dims?.height || null,
+        sha256: uploaded.sha256 || null,
+        phash: uploaded.phash || null,
+        ocrText: uploaded.ocrText || "",
         altText:
           cropJob.target === "option"
             ? `Option ${options[cropJob.optionIdx]?.key || ""}`
@@ -1924,13 +1927,39 @@ export default function AdminPage() {
                       <Spinner className="h-3.5 w-3.5" /> Checking for duplicates...
                     </span>
                   ) : dupStatus ? (
-                    dupStatus.isDuplicate ? (
-                      <span className="text-red-700">
-                        Already in the Question Bank — avoid saving it twice.
-                      </span>
-                    ) : (
-                      <span className="text-emerald-700">No duplicate found.</span>
-                    )
+                    <div className="space-y-2">
+                      {dupStatus.isDuplicate ? (
+                        <span className="text-red-700">
+                          Already in the Question Bank — avoid saving it twice.
+                        </span>
+                      ) : (
+                        <span className="text-emerald-700">No exact text duplicate found.</span>
+                      )}
+                      {Array.isArray(dupStatus.possibleImageDuplicates) &&
+                        dupStatus.possibleImageDuplicates.length > 0 && (
+                          <div className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-amber-950 space-y-2">
+                            <p className="text-xs font-extrabold">
+                              Possible Image Duplicate ({dupStatus.possibleImageDuplicates[0].similarity}%{" "}
+                              {dupStatus.possibleImageDuplicates[0].matchType === "IMAGE_OCR_TEXT"
+                                ? "OCR text match"
+                                : "visual similarity"}
+                              ) — review side by side (saving is not blocked):
+                            </p>
+                            <div className="grid gap-2 sm:grid-cols-2 text-[11px] font-medium">
+                              <div className="rounded-lg border border-amber-200 bg-white p-2 text-slate-800">
+                                <p className="text-[10px] font-extrabold uppercase text-slate-500">Incoming Question</p>
+                                <p className="mt-0.5 line-clamp-3">{stemText.trim() || "(Image-based question)"}</p>
+                              </div>
+                              <div className="rounded-lg border border-amber-200 bg-white p-2 text-slate-800">
+                                <p className="text-[10px] font-extrabold uppercase text-slate-500">Existing Match in Bank</p>
+                                <p className="mt-0.5 line-clamp-3">
+                                  {dupStatus.possibleImageDuplicates[0].preview || "(Image-based question)"}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                    </div>
                   ) : null}
                 </div>
               </div>

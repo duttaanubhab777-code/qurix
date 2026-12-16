@@ -336,7 +336,17 @@ const atomicUpsertSingleResponse = async ({
   const incomingSheetUrls = Array.isArray(payload.answerSheetUrls)
     ? [...new Set(payload.answerSheetUrls.map((u) => String(u).trim()).filter(Boolean))]
     : [];
+  const existingRespForQ = (attemptContext?.responses || []).find(
+    (r) => String(r.questionId) === qIdStr
+  );
+  const existingUrlSet = new Set(
+    Array.isArray(existingRespForQ?.answerSheetUrls)
+      ? existingRespForQ.answerSheetUrls.map((u) => String(u).trim()).filter(Boolean)
+      : []
+  );
 
+  let validSheetUrls = [];
+  const itemWarnings = [];
   if (incomingSheetUrls.length > 0) {
     const ownedAssets = await UploadAsset.find({
       uploadedBy: userId,
@@ -347,11 +357,12 @@ const atomicUpsertSingleResponse = async ({
       .select("secureUrl")
       .lean();
     const ownedUrlSet = new Set(ownedAssets.map((a) => a.secureUrl));
-    const unauthorized = incomingSheetUrls.find((u) => !ownedUrlSet.has(u));
-    if (unauthorized) {
-      throw ApiError.badRequest(
-        "Invalid or unauthorized answer sheet URL for this attempt"
-      );
+    for (const u of incomingSheetUrls) {
+      if (ownedUrlSet.has(u) || existingUrlSet.has(u)) {
+        validSheetUrls.push(u);
+      } else {
+        itemWarnings.push(`Ignored invalid or expired answer sheet URL for question ${qIdStr}`);
+      }
     }
   }
 
@@ -361,7 +372,7 @@ const atomicUpsertSingleResponse = async ({
     selectedOptions,
     numericalAnswer: payload.numericalAnswer ?? null,
     textAnswer: payload.textAnswer ?? null,
-    answerSheetUrls: incomingSheetUrls,
+    answerSheetUrls: validSheetUrls,
     markedForReview: Boolean(payload.markedForReview),
     timeSpentSec: payload.timeSpentSec ?? 0,
     seq: incomingSeq ?? 0,
@@ -378,9 +389,13 @@ const atomicUpsertSingleResponse = async ({
       const existingStart =
         startedMap instanceof Map ? startedMap.get(secKey) : startedMap[secKey];
       if (existingStart) {
-        const deadlineMs =
-          new Date(existingStart).getTime() + Number(secMeta.sectionTimeLimitSec) * 1000;
-        if (now.getTime() > deadlineMs) {
+        const startMs = new Date(existingStart).getTime();
+        const deadlineMs = startMs + Number(secMeta.sectionTimeLimitSec) * 1000;
+        const effectiveTimeMs =
+          safeClientUpdatedAt && safeClientUpdatedAt.getTime() <= now.getTime()
+            ? safeClientUpdatedAt.getTime()
+            : now.getTime();
+        if (effectiveTimeMs > deadlineMs) {
           throw ApiError.badRequest(`Time limit for section "${secKey}" has expired`);
         }
       } else {
@@ -482,7 +497,7 @@ const atomicUpsertSingleResponse = async ({
   );
 
   if (pushRes.modifiedCount === 1) {
-    return { saved: true, stale: false, response: entry };
+    return { saved: true, stale: false, response: entry, warnings: itemWarnings };
   }
 
   // Step 3: Another concurrent request pushed this exact questionId moments ago; retry $set once
@@ -567,36 +582,95 @@ export const saveResponse = async (attemptId, userId, payload) => {
 /**
  * C2: Atomic bulk response autosave (used for outbox flush & offline sync).
  */
+export const markSectionStarted = async (attemptId, userId, sectionKey) => {
+  const attempt = await TestAttempt.findById(attemptId)
+    .select("_id testId userId state expiresAt sectionStartedAt")
+    .lean();
+  if (!attempt || String(attempt.userId) !== String(userId)) {
+    throw ApiError.notFound("Attempt not found");
+  }
+  if (attempt.state !== ATTEMPT_STATES.IN_PROGRESS) {
+    throw ApiError.badRequest("Attempt is no longer in progress");
+  }
+  const secKey = String(sectionKey || "").trim().toUpperCase();
+  if (!secKey) {
+    throw ApiError.badRequest("sectionKey is required");
+  }
+  const now = new Date();
+  const startedMap = attempt.sectionStartedAt || {};
+  const existingStart =
+    startedMap instanceof Map ? startedMap.get(secKey) : startedMap[secKey];
+  if (!existingStart) {
+    await TestAttempt.updateOne(
+      {
+        _id: attemptId,
+        userId,
+        state: ATTEMPT_STATES.IN_PROGRESS,
+        [`sectionStartedAt.${secKey}`]: { $exists: false },
+      },
+      { $set: { [`sectionStartedAt.${secKey}`]: now } }
+    );
+  }
+  const updatedMap =
+    startedMap instanceof Map ? Object.fromEntries(startedMap.entries()) : { ...startedMap };
+  if (!updatedMap[secKey]) updatedMap[secKey] = now;
+  return {
+    sectionStartedAt: updatedMap,
+    serverNow: now.toISOString(),
+  };
+};
+
 export const saveBulkResponses = async (attemptId, userId, responsesList = []) => {
   const { attempt, qSnapMap, sectionMetaMap } = await loadAttemptAndSnapshotMap(attemptId, userId);
   const now = new Date();
   const savedIds = [];
   const staleIds = [];
+  const rejected = [];
+  const warnings = [];
 
   for (const item of responsesList) {
-    const res = await atomicUpsertSingleResponse({
-      attemptId,
-      userId,
-      qSnapMap,
-      sectionMetaMap,
-      attemptContext: attempt,
-      payload: item,
-      now,
-    });
-    if (res.saved && !res.stale && res.response) {
-      const idx = (attempt.responses || []).findIndex(
-        (r) => String(r.questionId) === String(item.questionId)
-      );
-      if (idx >= 0) attempt.responses[idx] = res.response;
-      else attempt.responses.push(res.response);
+    try {
+      const res = await atomicUpsertSingleResponse({
+        attemptId,
+        userId,
+        qSnapMap,
+        sectionMetaMap,
+        attemptContext: attempt,
+        payload: item,
+        now,
+      });
+      if (res.saved && !res.stale && res.response) {
+        const idx = (attempt.responses || []).findIndex(
+          (r) => String(r.questionId) === String(item.questionId)
+        );
+        if (idx >= 0) attempt.responses[idx] = res.response;
+        else attempt.responses.push(res.response);
+      }
+      if (Array.isArray(res.warnings) && res.warnings.length > 0) {
+        warnings.push(...res.warnings);
+      }
+      if (res.stale) staleIds.push(String(item.questionId));
+      else if (res.saved) savedIds.push(String(item.questionId));
+    } catch (err) {
+      if (err instanceof ApiError && err.statusCode >= 400 && err.statusCode < 500) {
+        rejected.push({
+          questionId: String(item.questionId),
+          seq: item.seq ?? null,
+          reason: err.message || "Response rejected",
+          code: err.code || "REJECTED",
+        });
+      } else {
+        throw err;
+      }
     }
-    if (res.stale) staleIds.push(String(item.questionId));
-    else if (res.saved) savedIds.push(String(item.questionId));
   }
 
   return {
     savedCount: savedIds.length,
     staleCount: staleIds.length,
+    rejectedCount: rejected.length,
+    rejected,
+    warnings,
     serverNow: now.toISOString(),
   };
 };

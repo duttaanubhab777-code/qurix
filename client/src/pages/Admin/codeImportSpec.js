@@ -672,6 +672,9 @@ export const buildPassagePayload = (passage, { subjectId = null, chapterId = nul
       order: 0,
       width: passage.uploadedAsset.width ?? null,
       height: passage.uploadedAsset.height ?? null,
+      sha256: passage.uploadedAsset.sha256 || null,
+      phash: passage.uploadedAsset.phash || null,
+      ocrText: passage.uploadedAsset.ocrText || "",
       altText: passage.uploadedAsset.altText || passage.media?.alt || "Passage diagram",
     });
   } else if (passage.media?.url) {

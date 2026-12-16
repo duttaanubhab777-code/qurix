@@ -67,6 +67,7 @@ export const uploadQuestionAsset = async (req, res) => {
     tags: ["qurix_question_asset", `user_${req.user.id}`],
     replacePublicId,
     uploadedBy: req.user.id,
+    extractOcrText: true,
   });
 
   return ApiResponse.send(res, 201, "Question asset uploaded successfully", {

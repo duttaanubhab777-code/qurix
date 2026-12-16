@@ -442,6 +442,9 @@ export default function AdminPassagesPage() {
         role: "QUESTION_IMAGE",
         width: uploaded.width || dims?.width || null,
         height: uploaded.height || dims?.height || null,
+        sha256: uploaded.sha256 || null,
+        phash: uploaded.phash || null,
+        ocrText: uploaded.ocrText || "",
         altText:
           cropJob.target === "question"
             ? "Passage question diagram"
@@ -512,6 +515,9 @@ export default function AdminPassagesPage() {
           order: idx,
           width: a.width ?? null,
           height: a.height ?? null,
+          sha256: a.sha256 || null,
+          phash: a.phash || null,
+          ocrText: a.ocrText || "",
           altText: a.altText || "",
         })),
       },
@@ -631,6 +637,9 @@ export default function AdminPassagesPage() {
           order: idx,
           width: a.width ?? null,
           height: a.height ?? null,
+          sha256: a.sha256 || null,
+          phash: a.phash || null,
+          ocrText: a.ocrText || "",
           altText: a.altText || "",
         })),
       },

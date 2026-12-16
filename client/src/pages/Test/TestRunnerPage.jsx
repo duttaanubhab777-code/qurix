@@ -205,6 +205,15 @@ export default function TestRunnerPage() {
   });
 
   const [activeIndex, setActiveIndex] = useState(0);
+  const serverResponsesRef = useRef(
+    initResponseMap(
+      location.state?.attempt?.responses || cachedSession?.attempt?.responses || []
+    )
+  );
+  const [sectionStartedAt, setSectionStartedAt] = useState(
+    () => location.state?.attempt?.sectionStartedAt || cachedSession?.attempt?.sectionStartedAt || {}
+  );
+  const startedSectionsRef = useRef(new Set(Object.keys(sectionStartedAt || {})));
   const serverOffsetRef = useRef(
     computeServerOffsetMs(location.state?.serverNow || cachedSession?.serverNow)
   );
@@ -357,6 +366,11 @@ export default function TestRunnerPage() {
         setDisqualified(Boolean(p.isDisqualifiedFromPoints));
 
         const merged = initResponseMap(data.attempt.responses || []);
+        serverResponsesRef.current = { ...merged };
+        if (data.attempt.sectionStartedAt) {
+          setSectionStartedAt(data.attempt.sectionStartedAt);
+          startedSectionsRef.current = new Set(Object.keys(data.attempt.sectionStartedAt));
+        }
         const localOutbox = outboxRef.current || {};
         for (const [qId, item] of Object.entries(localOutbox)) {
           const srvSeq = merged[qId]?.seq || 0;
@@ -429,6 +443,43 @@ export default function TestRunnerPage() {
       (q) => q.sectionKey === currentSection.key && hasAnswer(responses[String(q.questionId)], q.type)
     ).length;
   }, [questions, responses, currentSection]);
+
+  const currentSectionKey = currentSection?.key || "";
+  const currentSectionStartIso = currentSectionKey ? sectionStartedAt?.[currentSectionKey] : null;
+  const isCurrentSectionTimeExpired = Boolean(
+    currentSection?.sectionTimeLimitSec &&
+      Number(currentSection.sectionTimeLimitSec) > 0 &&
+      currentSectionStartIso &&
+      Date.now() + serverOffsetRef.current >
+        new Date(currentSectionStartIso).getTime() + Number(currentSection.sectionTimeLimitSec) * 1000
+  );
+  const currentQHasAnswer = currentQuestion
+    ? hasAnswer(responses[currentQId], currentQuestion.type)
+    : false;
+  const isCurrentSectionAttemptLimitReached = Boolean(
+    currentSection?.attemptLimit &&
+      Number(currentSection.attemptLimit) > 0 &&
+      currentSectionAnsweredCount >= Number(currentSection.attemptLimit) &&
+      !currentQHasAnswer
+  );
+  const isCurrentQuestionLocked = isCurrentSectionTimeExpired || isCurrentSectionAttemptLimitReached;
+
+  useEffect(() => {
+    if (!attemptId || !currentSectionKey || submittedRef.current) return;
+    if (!currentSection?.sectionTimeLimitSec || Number(currentSection.sectionTimeLimitSec) <= 0) return;
+    if (sectionStartedAt?.[currentSectionKey] || startedSectionsRef.current.has(currentSectionKey)) return;
+    startedSectionsRef.current.add(currentSectionKey);
+    testApi
+      .startSection?.(attemptId, currentSectionKey)
+      ?.then((res) => {
+        if (res?.data?.sectionStartedAt) {
+          setSectionStartedAt((prev) => ({ ...prev, ...res.data.sectionStartedAt }));
+        }
+      })
+      ?.catch(() => {
+        startedSectionsRef.current.delete(currentSectionKey);
+      });
+  }, [attemptId, currentSectionKey, currentSection?.sectionTimeLimitSec, sectionStartedAt]);
   const currentResp = responses[currentQId] || {
     selectedOptions: [],
     numericalAnswer: "",
@@ -465,25 +516,83 @@ export default function TestRunnerPage() {
         serverOffsetRef.current = computeServerOffsetMs(res.data.serverNow);
       }
 
+      const rejectedList = Array.isArray(res?.data?.rejected) ? res.data.rejected : [];
+      const rejectedMap = new Map(rejectedList.map((r) => [String(r.questionId), r]));
+
       for (const [qId, sentSeq] of snapshotSeqs.entries()) {
         if (outboxRef.current[qId]?.seq === sentSeq) {
+          if (!rejectedMap.has(qId)) {
+            serverResponsesRef.current[qId] = {
+              ...(serverResponsesRef.current[qId] || { localSnapshots: [] }),
+              ...outboxRef.current[qId],
+            };
+          }
           delete outboxRef.current[qId];
         }
+      }
+      if (rejectedList.length > 0) {
+        setResponses((prev) => {
+          const next = { ...prev };
+          for (const rej of rejectedList) {
+            const rqId = String(rej.questionId);
+            next[rqId] = serverResponsesRef.current[rqId] || {
+              selectedOptions: [],
+              numericalAnswer: "",
+              textAnswer: "",
+              answerSheetUrls: [],
+              localSnapshots: [],
+              markedForReview: false,
+              timeSpentSec: 0,
+            };
+          }
+          return next;
+        });
       }
       writeSessionJson(getAttemptOutboxKey(attemptId), outboxRef.current);
       const remaining = Object.keys(outboxRef.current).length;
       setUnsyncedCount(remaining);
       retryCountRef.current = 0;
-      setSaveState(remaining > 0 ? "unsynced" : "saved");
-      setError("");
+      setSaveState(remaining > 0 ? "unsynced" : rejectedList.length > 0 ? "error" : "saved");
+      setError(
+        rejectedList.length > 0
+          ? rejectedList.map((r) => r.reason).filter(Boolean).join(" • ")
+          : ""
+      );
       flushingRef.current = false;
 
       if (remaining > 0) {
         return flushOutbox();
       }
-      return true;
+      return rejectedList.length === 0;
     } catch (err) {
       flushingRef.current = false;
+      const status = err?.response?.status;
+      const isPermanentReject = Boolean(status && status >= 400 && status < 500 && status !== 408 && status !== 429);
+      if (isPermanentReject && entries.length === 1) {
+        const rejQId = String(entries[0].questionId);
+        if (outboxRef.current[rejQId]?.seq === entries[0].seq) {
+          delete outboxRef.current[rejQId];
+          writeSessionJson(getAttemptOutboxKey(attemptId), outboxRef.current);
+        }
+        setResponses((prev) => ({
+          ...prev,
+          [rejQId]: serverResponsesRef.current[rejQId] || {
+            selectedOptions: [],
+            numericalAnswer: "",
+            textAnswer: "",
+            answerSheetUrls: [],
+            localSnapshots: [],
+            markedForReview: false,
+            timeSpentSec: 0,
+          },
+        }));
+        const remaining = Object.keys(outboxRef.current).length;
+        setUnsyncedCount(remaining);
+        setSaveState("error");
+        setError(getErrorMessage(err, "Answer could not be saved due to section rules"));
+        return false;
+      }
+
       const remaining = Object.keys(outboxRef.current).length;
       setUnsyncedCount(remaining);
       setSaveState("error");
@@ -999,7 +1108,7 @@ export default function TestRunnerPage() {
   };
 
   const handleOptionClick = (optKey) => {
-    if (!currentQuestion) return;
+    if (!currentQuestion || isCurrentQuestionLocked) return;
     if (
       currentQuestion.type === "MULTIPLE_CORRECT" ||
       currentQuestion.type === "MATRIX_MATCH"
@@ -1015,7 +1124,7 @@ export default function TestRunnerPage() {
   };
 
   const handleNumericChange = (raw) => {
-    if (!currentQuestion) return;
+    if (!currentQuestion || isCurrentQuestionLocked) return;
     const isInteger = currentQuestion.type === "INTEGER";
     const cfg = currentQuestion.numericConfig || {
       allowDecimal: !isInteger,
@@ -1034,6 +1143,7 @@ export default function TestRunnerPage() {
   };
 
   const toggleNumericSign = () => {
+    if (isCurrentQuestionLocked) return;
     const val = String(currentResp.numericalAnswer ?? "");
     const next = val.startsWith("-") ? val.slice(1) : `-${val}`;
     updateCurrentResp({ numericalAnswer: next }, false);
@@ -1607,6 +1717,13 @@ export default function TestRunnerPage() {
             )}
 
             {/* Answer Input Area */}
+            {isCurrentQuestionLocked && (
+              <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-bold text-amber-900">
+                {isCurrentSectionTimeExpired
+                  ? `Section "${currentSection?.title || currentSection?.key}" time has expired — this section is locked.`
+                  : `Attempt limit (${currentSectionAnsweredCount}/${currentSection?.attemptLimit}) reached for this section. Clear another answer in this section first.`}
+              </div>
+            )}
             <div className="mt-6 border-t border-border pt-5">
               {NUMERIC_TYPES.has(currentQuestion.type) ? (
                 <div className="max-w-md space-y-3 rounded-2xl border border-border bg-surface-2 p-4">
@@ -1633,6 +1750,7 @@ export default function TestRunnerPage() {
                     </button>
                     <input
                       id="numeric-answer-input"
+                      disabled={isCurrentQuestionLocked}
                       type="text"
                       inputMode={allowDec ? "decimal" : "numeric"}
                       autoComplete="off"
@@ -1665,6 +1783,7 @@ export default function TestRunnerPage() {
                         updateCurrentResp({ textAnswer: e.target.value }, false)
                       }
                       onBlur={() => persistResponse(currentQuestion, currentResp)}
+                      disabled={isCurrentQuestionLocked}
                       placeholder="Write your step-by-step board answer here..."
                       className="mt-1.5 w-full rounded-xl border border-border-strong bg-surface p-3.5 text-[15px] font-semibold leading-relaxed text-fg focus:border-primary focus:outline-none focus:ring-3 focus:ring-primary/25"
                     />
@@ -1732,6 +1851,7 @@ export default function TestRunnerPage() {
                         role="button"
                         tabIndex={0}
                         aria-pressed={selected}
+                        aria-disabled={isCurrentQuestionLocked}
                         onClick={() => handleOptionClick(opt.key)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ") {

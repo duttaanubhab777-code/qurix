@@ -12,6 +12,7 @@ import {
   submitAttemptSchema,
   proctoringEventSchema,
   attemptIdParamSchema,
+  startSectionSchema,
   gradeManualResponsesSchema,
   listPendingGradingSchema,
 } from "../validators/attempt.validator.js";
@@ -45,6 +46,14 @@ router.get(
   requireAuth,
   validate(attemptIdParamSchema),
   attemptController.getAttemptById
+);
+
+router.post(
+  "/:id/sections/start",
+  requireAuth,
+  attemptSaveRateLimiter,
+  validate(startSectionSchema),
+  attemptController.startSection
 );
 
 router.put(

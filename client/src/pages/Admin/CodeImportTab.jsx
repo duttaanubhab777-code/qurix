@@ -45,6 +45,8 @@ const DUPLICATE_BADGE = {
   PYQ_MATCH: { label: "Same PYQ + Options (DB)", cls: "bg-orange-50 text-orange-800 border-orange-200" },
   NEAR_DB: { label: "Near Duplicate (DB)", cls: "bg-amber-50 text-amber-800 border-amber-200" },
   NEAR_BATCH: { label: "Near Duplicate in File", cls: "bg-amber-50 text-amber-800 border-amber-200" },
+  POSSIBLE_IMAGE_DUPLICATE: { label: "Possible Image Duplicate", cls: "bg-amber-50 text-amber-900 border-amber-300" },
+  POSSIBLE_IMAGE_TEXT_DUPLICATE: { label: "Possible Image OCR Duplicate", cls: "bg-amber-50 text-amber-900 border-amber-300" },
 };
 
 const norm = (s = "") =>
@@ -210,7 +212,7 @@ export default function CodeImportTab({
             domain: it.domain,
             type: it.type,
             language: it.language,
-            content: { text: it.text },
+            content: { text: it.text, assets: it.uploadedQuestionAsset ? [it.uploadedQuestionAsset] : [] },
             options: it.options.map((o) => ({ key: o.key, content: { text: o.text } })),
             source: it.pyq,
             hasDiagram: Boolean(it.questionMedia?.svg || it.questionMedia?.base64 || it.questionMedia?.url),
