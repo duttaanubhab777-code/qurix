@@ -123,6 +123,11 @@ export default function AdminPage() {
   const [syllabusLocked, setSyllabusLocked] = useState(() => Boolean(savedLock?.locked));
   const [editingQuestionId, setEditingQuestionId] = useState("");
   const [loadingEdit, setLoadingEdit] = useState(false);
+  const editingQuestionIdRef = useRef("");
+  const loadingEditRef = useRef(false);
+  const loadedEditQuestionRef = useRef(null);
+  const examsRef = useRef([]);
+  const isAdminRef = useRef(isAdmin);
 
   const visibleTabs = useMemo(
     () =>
@@ -309,6 +314,28 @@ export default function AdminPage() {
   }, [subjectId, loadChapters]);
 
   useEffect(() => {
+    editingQuestionIdRef.current = editingQuestionId;
+  }, [editingQuestionId]);
+
+  useEffect(() => {
+    loadingEditRef.current = loadingEdit;
+  }, [loadingEdit]);
+
+  useEffect(() => {
+    examsRef.current = exams;
+  }, [exams]);
+
+  useEffect(() => {
+    isAdminRef.current = isAdmin;
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (editingQuestionIdRef.current || loadingEditRef.current || searchParams.get("edit")) {
+      if (loadedEditQuestionRef.current && exams.length > 0) {
+        setProfileId(inferProfileIdForQuestion(loadedEditQuestionRef.current, exams));
+      }
+      return;
+    }
     setSelectedExamIds(matchExamIds(exams, profile));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exams]);
@@ -371,6 +398,7 @@ export default function AdminPage() {
   const loadQuestionForEdit = useCallback(
     async (questionId) => {
       if (!questionId) return;
+      loadingEditRef.current = true;
       setLoadingEdit(true);
       setTab("create");
       try {
@@ -378,29 +406,32 @@ export default function AdminPage() {
         const q = res?.data?.question;
         if (!q) throw new Error("Question not found");
 
+        loadedEditQuestionRef.current = q;
+        editingQuestionIdRef.current = q._id;
         setEditingQuestionId(q._id);
         setSyllabusLocked(false);
+        setMoreOpen(true);
 
-        setProfileId(inferProfileIdForQuestion(q, exams));
+        setProfileId(inferProfileIdForQuestion(q, examsRef.current));
         if (q.domain === "NON_ACADEMIC") {
           setCategorySlug(q.categorySlug || "pop-culture-fun");
         } else {
-          const sid = q.subjectId?._id || q.subjectId || "";
-          const cid = q.chapterId?._id || q.chapterId || "";
+          const sid = String(q.subjectId?._id || q.subjectId || "");
+          const cid = String(q.chapterId?._id || q.chapterId || "");
           setSubjectId(sid);
           setChapterId(cid);
           setTopicSlug(q.topicSlug || "");
           setClassLevels(q.academic?.classLevels?.length ? q.academic.classLevels : ["11", "12"]);
           setTerm(q.academic?.term || "");
-          const eIds = (q.academic?.examIds || []).map((e) => e?._id || e);
-          if (eIds.length) setSelectedExamIds(eIds);
+          const eIds = (q.academic?.examIds || []).map((e) => String(e?._id || e)).filter(Boolean);
+          setSelectedExamIds(eIds);
         }
 
         setType(q.type || "SINGLE_CORRECT");
         setDifficulty(q.difficulty || "MEDIUM");
         setNature(q.nature || "");
         setLanguage(q.language || "EN");
-        setStatus(q.status || (isAdmin ? "APPROVED" : "DRAFT"));
+        setStatus(q.status || (isAdminRef.current ? "APPROVED" : "DRAFT"));
         setEstimatedTimeSec(q.estimatedTimeSec || 120);
         setTagsInput((q.tags || []).join(", "));
 
@@ -468,6 +499,7 @@ export default function AdminPage() {
       } catch (err) {
         setNotice({ type: "error", text: getErrorMessage(err, "Could not load question for editing") });
       } finally {
+        loadingEditRef.current = false;
         setLoadingEdit(false);
       }
     },
@@ -487,8 +519,22 @@ export default function AdminPage() {
     }
   }, [editParam, loadQuestionForEdit, setSearchParams]);
 
+  const resetEditMetadata = () => {
+    loadedEditQuestionRef.current = null;
+    editingQuestionIdRef.current = "";
+    setTagsInput("");
+    setIsPyq(false);
+    setPyqShift("");
+    setPyqReference("");
+    setMoreOpen(false);
+    setNature("CONCEPTUAL");
+    setTerm(profile?.term || "");
+    setSelectedExamIds(matchExamIds(examsRef.current, profile));
+  };
+
   const cancelEditing = () => {
     setEditingQuestionId("");
+    resetEditMetadata();
     resetAfterSave();
     setNotice({ type: "success", text: "Exited edit mode — ready to create a new question." });
   };
@@ -499,20 +545,29 @@ export default function AdminPage() {
   );
 
   useEffect(() => {
-    if (!activeChapter) return;
+    if (!activeChapter || editingQuestionIdRef.current) return;
     if (activeChapter.classLevels?.length > 0) setClassLevels(activeChapter.classLevels);
     if (!profile.term && activeChapter.term) setTerm(activeChapter.term);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeChapter]);
 
-  const visibleSubjects = useMemo(
-    () => filterSubjectsForProfile(subjects, profile, showAllSyllabus),
-    [subjects, profile, showAllSyllabus]
-  );
-  const visibleChapters = useMemo(
-    () => filterChaptersForProfile(chapters, profile, showAllSyllabus),
-    [chapters, profile, showAllSyllabus]
-  );
+  const visibleSubjects = useMemo(() => {
+    const list = filterSubjectsForProfile(subjects, profile, showAllSyllabus);
+    if (subjectId && !list.some((s) => s._id === subjectId)) {
+      const selected = subjects.find((s) => s._id === subjectId);
+      if (selected) return [selected, ...list];
+    }
+    return list;
+  }, [subjects, profile, showAllSyllabus, subjectId]);
+
+  const visibleChapters = useMemo(() => {
+    const list = filterChaptersForProfile(chapters, profile, showAllSyllabus);
+    if (chapterId && !list.some((c) => c._id === chapterId)) {
+      const selected = chapters.find((c) => c._id === chapterId);
+      if (selected) return [selected, ...list];
+    }
+    return list;
+  }, [chapters, profile, showAllSyllabus, chapterId]);
   const subjectsFiltered = visibleSubjects.length !== subjects.length;
   const chaptersFiltered = visibleChapters.length !== chapters.length;
 
@@ -644,6 +699,10 @@ export default function AdminPage() {
     const next = PROFILE_BY_ID[id];
     if (!next || next.id === profileId) return;
     setProfileId(id);
+    if (editingQuestionIdRef.current) {
+      setShowAllSyllabus(false);
+      return;
+    }
     setClassLevels(next.classLevels);
     setTerm(next.term || "");
     setSelectedExamIds(matchExamIds(exams, next));
@@ -1057,6 +1116,7 @@ export default function AdminPage() {
           buildQuestionPayload(form, { allowDuplicate })
         );
         setEditingQuestionId("");
+        resetEditMetadata();
         setSavedPopup({
           status: res?.data?.question?.status || status,
           updated: true,
@@ -1553,17 +1613,102 @@ export default function AdminPage() {
             </div>
           )}
 
-          {editingQuestionId && (
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-300 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-              <div className="flex items-center gap-2 font-bold">
-                <EditIcon className="h-4 w-4 text-blue-600" />
-                <span>Editing existing question</span>
+          {editingQuestionId && (() => {
+            const loadedQ = loadedEditQuestionRef.current;
+            const resolvedSubjectName =
+              activeSubject?.name || loadedQ?.subjectId?.name || "";
+            const resolvedChapterTitle =
+              activeChapter?.title || loadedQ?.chapterId?.title || "";
+            const resolvedExamNames = selectedExamIds.map((eid) => {
+              const fromList = exams.find((ex) => String(ex._id) === String(eid));
+              if (fromList) return fromList.name;
+              const fromLoaded = (loadedQ?.academic?.examIds || []).find(
+                (ex) => String(ex?._id || ex) === String(eid)
+              );
+              return fromLoaded?.name || eid;
+            });
+            const parsedTags = String(tagsInput || "")
+              .split(",")
+              .map((t) => t.trim())
+              .filter(Boolean);
+
+            return (
+              <div
+                data-testid="edit-metadata-summary"
+                className="space-y-2.5 rounded-2xl border border-blue-300 bg-blue-50/90 px-4 py-3 text-sm text-blue-950"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 font-bold">
+                    <EditIcon className="h-4 w-4 text-blue-600" />
+                    <span>Editing existing question</span>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-extrabold text-blue-800 ring-1 ring-blue-200">
+                      {status}
+                    </span>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200">
+                      {TYPE_META[type]?.short || type}
+                    </span>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-slate-700 ring-1 ring-slate-200">
+                      {difficulty} • {language}
+                    </span>
+                  </div>
+                  <Button size="xs" variant="outline" onClick={cancelEditing}>
+                    Cancel Edit
+                  </Button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  {domain === "ACADEMIC" ? (
+                    <>
+                      <span className="rounded-lg bg-white/90 px-2 py-1 font-semibold text-slate-700 ring-1 ring-blue-200/80">
+                        {resolvedSubjectName || "No Subject"}
+                        {resolvedChapterTitle ? ` / ${resolvedChapterTitle}` : ""}
+                      </span>
+                      {resolvedExamNames.length > 0 ? (
+                        resolvedExamNames.map((name, idx) => (
+                          <span
+                            key={`${name}-${idx}`}
+                            className="rounded-lg bg-indigo-100 px-2 py-1 font-bold text-indigo-800"
+                          >
+                            Exam: {name}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="rounded-lg bg-amber-100 px-2 py-1 font-bold text-amber-800">
+                          No exam tagged
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="rounded-lg bg-fuchsia-100 px-2 py-1 font-bold text-fuchsia-800">
+                      Category: {categorySlug}
+                    </span>
+                  )}
+
+                  {isPyq && (
+                    <span className="rounded-lg bg-purple-100 px-2 py-1 font-bold text-purple-800">
+                      PYQ: {pyqExamCode} {pyqYear}
+                      {pyqShift ? ` (${pyqShift})` : ""}
+                    </span>
+                  )}
+
+                  {parsedTags.length > 0 ? (
+                    parsedTags.map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded-lg bg-emerald-100 px-2 py-1 font-semibold text-emerald-800"
+                      >
+                        #{tag}
+                      </span>
+                    ))
+                  ) : (
+                    <span className="rounded-lg bg-white/80 px-2 py-1 font-medium text-slate-500 ring-1 ring-slate-200">
+                      No tags
+                    </span>
+                  )}
+                </div>
               </div>
-              <Button size="xs" variant="outline" onClick={cancelEditing}>
-                Cancel Edit
-              </Button>
-            </div>
-          )}
+            );
+          })()}
 
           {lockedBarElement || profilePickerElement}
 

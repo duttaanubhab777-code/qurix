@@ -287,7 +287,7 @@ export const buildQuestionPayload = (form, { status, allowDuplicate = false } = 
                 shift: String(form.pyqShift || "").trim() || null,
                 reference: String(form.pyqReference || "").trim(),
               }
-            : { isPyq: false },
+            : { isPyq: false, examCode: null, year: null, shift: null, reference: "" },
         }
       : { categorySlug: normalizeSlug(form.categorySlug) }),
     topicSlug: academic ? form.topicSlug || null : null,
