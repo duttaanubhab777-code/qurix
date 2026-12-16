@@ -21,12 +21,12 @@ const ROLE_OPTIONS = [
   { value: "STUDENT", label: "Student", sublabel: "Can practice & take tests only" },
   { value: "TEACHER", label: "Teacher", sublabel: "Can create & edit own questions & tests" },
   { value: "ADMIN", label: "Admin", sublabel: "Can review, approve & manage users" },
-  { value: "SUPER_ADMIN", label: "Super Admin", sublabel: "Full platform & settings control" },
 ];
 
 const ROLE_FILTER_OPTIONS = [
   { value: "", label: "All Roles" },
   ...ROLE_OPTIONS,
+  { value: "SUPER_ADMIN", label: "Super Admin", sublabel: "Controlled via SUPER_ADMIN_EMAILS env" },
 ];
 
 /**

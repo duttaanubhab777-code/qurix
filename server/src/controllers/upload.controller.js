@@ -40,6 +40,9 @@ export const uploadAnswerSheet = async (req, res) => {
     buffer: req.file.buffer,
     folder: "qurix/answer-sheets",
     tags: ["qurix_answer_sheet", `user_${req.user.id}`],
+    uploadedBy: req.user.id,
+    attemptId: req.body?.attemptId || null,
+    questionId: req.body?.questionId || null,
   });
 
   return ApiResponse.send(res, 201, "Answer sheet uploaded (auto-deletes in 7 days)", {

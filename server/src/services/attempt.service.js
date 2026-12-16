@@ -3,6 +3,7 @@ import { Test } from "../models/test.model.js";
 import { TestAttempt } from "../models/attempt.model.js";
 import { Result } from "../models/result.model.js";
 import { Question } from "../models/question.model.js";
+import { UploadAsset } from "../models/upload.model.js";
 import { ATTEMPT_STATES } from "../constants/status.constants.js";
 import { PERMISSIONS, hasPermission } from "../constants/permissions.constants.js";
 import { ApiError } from "../utils/ApiError.js";
@@ -14,6 +15,7 @@ import { notifyUser } from "./notification.service.js";
 import { env } from "../config/env.js";
 
 const PROCTORING_STRIKE_LIMIT = 3;
+export const SUBMIT_GRACE_PERIOD_MS = 30 * 1000;
 const SWEEP_THROTTLE_MS = 5 * 60 * 1000;
 let lastGlobalSweepAt = 0;
 
@@ -319,13 +321,35 @@ const atomicUpsertSingleResponse = async ({
       ? clientUpdatedAt
       : null;
 
+  const incomingSheetUrls = Array.isArray(payload.answerSheetUrls)
+    ? [...new Set(payload.answerSheetUrls.map((u) => String(u).trim()).filter(Boolean))]
+    : [];
+
+  if (incomingSheetUrls.length > 0) {
+    const ownedAssets = await UploadAsset.find({
+      uploadedBy: userId,
+      attemptId,
+      secureUrl: { $in: incomingSheetUrls },
+      publicId: { $regex: /^qurix\/answer-sheets\// },
+    })
+      .select("secureUrl")
+      .lean();
+    const ownedUrlSet = new Set(ownedAssets.map((a) => a.secureUrl));
+    const unauthorized = incomingSheetUrls.find((u) => !ownedUrlSet.has(u));
+    if (unauthorized) {
+      throw ApiError.badRequest(
+        "Invalid or unauthorized answer sheet URL for this attempt"
+      );
+    }
+  }
+
   const entry = {
     questionId: qOid,
     sectionKey: qSnap.sectionKey || payload.sectionKey || "GENERAL",
     selectedOptions,
     numericalAnswer: payload.numericalAnswer ?? null,
     textAnswer: payload.textAnswer ?? null,
-    answerSheetUrls: payload.answerSheetUrls || [],
+    answerSheetUrls: incomingSheetUrls,
     markedForReview: Boolean(payload.markedForReview),
     timeSpentSec: payload.timeSpentSec ?? 0,
     seq: incomingSeq ?? 0,
@@ -603,16 +627,22 @@ export const submitAttempt = async (
     throw ApiError.notFound("Associated test not found");
   }
 
-  // C2 safety net: if client included local responses with submit while still IN_PROGRESS, flush them atomically
+  // C2 safety net: if client included local responses with submit while still IN_PROGRESS,
+  // accept them only within the short post-expiry grace period.
+  const flushNow = new Date();
+  const expiresAtMs = new Date(attemptMeta.expiresAt).getTime();
+  const withinGracePeriod =
+    Number.isFinite(expiresAtMs) && flushNow.getTime() <= expiresAtMs + SUBMIT_GRACE_PERIOD_MS;
+
   if (
     attemptMeta.state === ATTEMPT_STATES.IN_PROGRESS &&
+    withinGracePeriod &&
     Array.isArray(safetyNetResponses) &&
     safetyNetResponses.length > 0
   ) {
     const qSnapMap = new Map(
       (test.questionSnapshots || []).map((q) => [q.questionId.toString(), q])
     );
-    const flushNow = new Date();
     for (const item of safetyNetResponses) {
       if (qSnapMap.has(String(item.questionId))) {
         await atomicUpsertSingleResponse({

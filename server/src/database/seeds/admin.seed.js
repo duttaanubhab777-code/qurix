@@ -1,27 +1,32 @@
 import { pathToFileURL } from "node:url";
 import { connectDatabase, disconnectDatabase } from "../../config/database.js";
-import { getSuperAdminBootstrapEmails } from "../../config/env.js";
+import {
+  getSuperAdminBootstrapEmails,
+  isSuperAdminBootstrapEmail,
+} from "../../config/env.js";
 import { logger } from "../../config/logger.js";
 import { User } from "../../models/user.model.js";
+import { revokeAllUserSessions } from "../../services/auth.service.js";
 import { ROLES, USER_STATUSES } from "../../constants/roles.constants.js";
 
 /**
- * Idempotently bootstraps existing verified accounts listed in SUPER_ADMIN_EMAILS
- * (or legacy ADMIN_EMAILS) to SUPER_ADMIN. Never downgrades any user.
+ * Idempotently synchronizes SUPER_ADMIN accounts strictly with SUPER_ADMIN_EMAILS:
+ * - Promotes verified accounts in SUPER_ADMIN_EMAILS to SUPER_ADMIN.
+ * - Demotes any other SUPER_ADMIN (or unverified account) to ADMIN and revokes their sessions.
+ * - If SUPER_ADMIN_EMAILS is empty, demotes nobody and logs a warning.
  */
-export const bootstrapSuperAdmins = async (explicitEmails = []) => {
-  const emails = [
-    ...new Set([
-      ...getSuperAdminBootstrapEmails(),
-      ...explicitEmails.map((e) => String(e).trim().toLowerCase()).filter(Boolean),
-    ]),
-  ];
+export const bootstrapSuperAdmins = async () => {
+  const emails = getSuperAdminBootstrapEmails();
 
   if (emails.length === 0) {
-    return { promoted: 0, emails: [] };
+    const warning =
+      "SUPER_ADMIN_EMAILS is empty; skipping SUPER_ADMIN sync and demoting nobody.";
+    logger.warn(warning);
+    return { promoted: 0, demoted: 0, emails: [], warning };
   }
 
-  const res = await User.updateMany(
+  const now = new Date();
+  const promoteRes = await User.updateMany(
     {
       email: { $in: emails },
       isEmailVerified: true,
@@ -31,12 +36,27 @@ export const bootstrapSuperAdmins = async (explicitEmails = []) => {
       $set: {
         role: ROLES.SUPER_ADMIN,
         status: USER_STATUSES.ACTIVE,
-        roleChangedAt: new Date(),
+        roleChangedAt: now,
       },
     }
   );
 
-  return { promoted: res.modifiedCount || 0, emails };
+  const staleSuperAdmins = await User.find({
+    role: ROLES.SUPER_ADMIN,
+    $or: [{ email: { $nin: emails } }, { isEmailVerified: { $ne: true } }],
+  });
+
+  let demoted = 0;
+  for (const user of staleSuperAdmins) {
+    user.role = ROLES.ADMIN;
+    user.roleChangedAt = now;
+    user.tokenVersion = (user.tokenVersion || 0) + 1;
+    await user.save();
+    await revokeAllUserSessions(user._id);
+    demoted += 1;
+  }
+
+  return { promoted: promoteRes.modifiedCount || 0, demoted, emails };
 };
 
 const parseCliArgs = () => {
@@ -62,6 +82,11 @@ if (isDirectRun) {
 
     if (email) {
       const normalized = email.trim().toLowerCase();
+      if (!isSuperAdminBootstrapEmail(normalized)) {
+        throw new Error(
+          `Refused: ${normalized} is not listed in SUPER_ADMIN_EMAILS. Add it to SUPER_ADMIN_EMAILS in .env first.`
+        );
+      }
       const existing = await User.findOne({ email: normalized });
       if (existing) {
         existing.role = ROLES.SUPER_ADMIN;

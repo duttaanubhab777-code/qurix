@@ -31,6 +31,15 @@ const nullableObjectId = z
   .optional()
   .transform((v) => (v === "" || v === undefined ? null : v));
 
+const optionalNullableTrimmed = (max = 80) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .transform((v) => (v === "" ? null : v))
+    .optional();
+
 const difficultyMixSchema = z
   .object({
     easy: z.coerce.number().min(0).max(100).default(20),
@@ -163,7 +172,7 @@ export const updateBlueprintSchema = z.object({
   body: z
     .object({
       title: z.string().trim().min(3).max(180).optional(),
-      term: nullableTrimmed(40),
+      term: optionalNullableTrimmed(40),
       durationSeconds: z.coerce.number().int().min(60).max(21600).optional(),
       totalMarks: z.coerce.number().min(1).optional(),
       sections: z.array(blueprintSectionSchema).min(1).optional(),

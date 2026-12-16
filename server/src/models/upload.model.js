@@ -93,6 +93,12 @@ const uploadAssetSchema = new mongoose.Schema(
       default: UPLOAD_STATUSES.UPLOADED,
     },
     extractedText: { type: String, default: "" },
+    attemptId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "TestAttempt",
+      default: null,
+      index: true,
+    },
     questionId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Question",

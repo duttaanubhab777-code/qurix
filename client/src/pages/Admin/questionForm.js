@@ -57,10 +57,13 @@ const isFiniteNumberString = (v) => v !== "" && v !== null && v !== undefined &&
 
 /** Keep the correct-answer selection valid for the chosen type. */
 export const normalizeCorrectOptions = (type, current = [], optionKeys = OPTION_KEYS) => {
-  const valid = current.filter((k) => optionKeys.includes(k));
-  if (type === "TRUE_FALSE") return [valid.find((k) => k === "A" || k === "B") || "A"];
-  if (SINGLE_CHOICE_TYPES.has(type)) return [valid[0] || "A"];
-  if (MULTI_CHOICE_TYPES.has(type)) return valid.length > 0 ? valid : ["A"];
+  const valid = (current || []).filter((k) => optionKeys.includes(k));
+  if (type === "TRUE_FALSE") {
+    const tf = valid.find((k) => k === "A" || k === "B");
+    return tf ? [tf] : [];
+  }
+  if (SINGLE_CHOICE_TYPES.has(type)) return valid.length > 0 ? [valid[0]] : [];
+  if (MULTI_CHOICE_TYPES.has(type)) return valid;
   return [];
 };
 
@@ -341,7 +344,8 @@ export const candidateToFormPatch = (cand) => {
     patch.options = createInitialOptions();
   }
 
-  patch.correctOptions = normalizeCorrectOptions(type, cand.correctOptions || []);
+  const patchOptionKeys = type === "TRUE_FALSE" ? ["A", "B"] : patch.options.map((o) => o.key);
+  patch.correctOptions = normalizeCorrectOptions(type, cand.correctOptions || [], patchOptionKeys);
   patch.numericValue = cand.numericValue ?? "";
   patch.unit = cand.unit || "";
   patch.subjectiveAnswer = cand.textAnswer || "";

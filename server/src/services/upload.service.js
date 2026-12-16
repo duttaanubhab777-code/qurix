@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { cloudinary, isCloudinaryConfigured } from "../config/cloudinary.js";
 import { env } from "../config/env.js";
 import { TestAttempt } from "../models/attempt.model.js";
+import { Result } from "../models/result.model.js";
 import { Question } from "../models/question.model.js";
 import { Passage } from "../models/passage.model.js";
 import { UploadAsset } from "../models/upload.model.js";
@@ -23,6 +24,7 @@ const MAX_OCR_QUEUE_LENGTH = 20;
 let lastOpportunisticCleanup = 0;
 
 const QUESTION_ASSET_PREFIX = "qurix/question-assets/";
+const ANSWER_SHEET_PREFIX = "qurix/answer-sheets/";
 
 /**
  * A5: Validates that a Cloudinary publicId is strictly under qurix/question-assets/,
@@ -120,6 +122,8 @@ export const uploadBufferToCloudinary = async ({
   tags = [],
   replacePublicId = "",
   uploadedBy = null,
+  attemptId = null,
+  questionId = null,
   transformation = [{ quality: "auto:good", fetch_format: "auto" }],
 }) => {
   if (!isCloudinaryConfigured()) {
@@ -144,9 +148,14 @@ export const uploadBufferToCloudinary = async ({
     stream.end(buffer);
   });
 
-  if (folder === "qurix/question-assets" && uploadedBy) {
+  if (
+    (folder === "qurix/question-assets" || folder === "qurix/answer-sheets") &&
+    uploadedBy
+  ) {
     await UploadAsset.create({
       uploadedBy,
+      attemptId: folder === "qurix/answer-sheets" ? attemptId || null : null,
+      questionId: folder === "qurix/answer-sheets" ? questionId || null : null,
       publicId: uploaded.public_id,
       secureUrl: uploaded.secure_url,
       resourceType: "IMAGE",
@@ -178,18 +187,36 @@ export const cleanupExpiredAnswerSheets = async (auditCtx = null) => {
     "responses.answerSheetUrls.0": { $exists: true },
   }).limit(100);
 
+  const attemptIds = expiredAttempts.map((a) => a._id);
+  const pendingResults = attemptIds.length
+    ? await Result.find({
+        attemptId: { $in: attemptIds },
+        pendingManualCount: { $gt: 0 },
+      })
+        .select("attemptId")
+        .lean()
+    : [];
+  const pendingAttemptIdSet = new Set(
+    pendingResults.map((r) => String(r.attemptId))
+  );
+
   let cleanedAttempts = 0;
   let destroyedAssets = 0;
 
   for (const attempt of expiredAttempts) {
+    if (pendingAttemptIdSet.has(String(attempt._id))) continue;
     let changed = false;
     for (const resp of attempt.responses) {
       if (resp.answerSheetUrls?.length > 0) {
         for (const url of resp.answerSheetUrls) {
           const match = String(url).match(/\/upload\/(?:v\d+\/)?(.+?)\.[a-z0-9]+$/i);
-          if (match?.[1]) {
-            const res = await destroyCloudinaryAsset(match[1]);
-            if (res.destroyed) destroyedAssets += 1;
+          const publicId = match?.[1] ? String(match[1]).trim() : "";
+          if (publicId && publicId.startsWith(ANSWER_SHEET_PREFIX) && !publicId.includes("..")) {
+            const res = await destroyCloudinaryAsset(publicId);
+            if (res.destroyed) {
+              destroyedAssets += 1;
+              await UploadAsset.deleteOne({ publicId }).catch(() => {});
+            }
           }
         }
         resp.answerSheetUrls = [];

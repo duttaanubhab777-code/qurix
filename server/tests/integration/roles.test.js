@@ -46,10 +46,10 @@ describe("Phase 1 — canManageUser() Pure RBAC Hierarchy (Unit)", () => {
     // SUPER_ADMIN managing everyone else (8 cases)
     [mk("1", "SUPER_ADMIN"), mk("11", "STUDENT"), { nextRole: "TEACHER" }, true],
     [mk("1", "SUPER_ADMIN"), mk("11", "STUDENT"), { nextRole: "ADMIN" }, true],
-    [mk("1", "SUPER_ADMIN"), mk("11", "STUDENT"), { nextRole: "SUPER_ADMIN" }, true],
+    [mk("1", "SUPER_ADMIN"), mk("11", "STUDENT"), { nextRole: "SUPER_ADMIN" }, false],
     [mk("1", "SUPER_ADMIN"), mk("12", "TEACHER"), { nextRole: "ADMIN" }, true],
     [mk("1", "SUPER_ADMIN"), mk("2", "ADMIN"), { nextRole: "TEACHER" }, true],
-    [mk("1", "SUPER_ADMIN"), mk("2", "ADMIN"), { nextRole: "SUPER_ADMIN" }, true],
+    [mk("1", "SUPER_ADMIN"), mk("2", "ADMIN"), { nextRole: "SUPER_ADMIN" }, false],
     [mk("1", "SUPER_ADMIN"), mk("2", "ADMIN"), { nextStatus: "SUSPENDED" }, true],
     [mk("1", "SUPER_ADMIN"), mk("99", "SUPER_ADMIN"), { nextRole: "ADMIN" }, true],
   ];

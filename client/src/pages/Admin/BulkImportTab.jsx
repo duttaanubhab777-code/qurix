@@ -77,7 +77,7 @@ function InlineCandidateEditor({ cand, onSave, onCancel }) {
       correctOptions: OPTION_BASED_TYPES.has(type)
         ? correctOptions.filter((k) => cleanOpts.some((o) => o.key === k))
         : type === "TRUE_FALSE"
-          ? correctOptions.length ? [correctOptions[0]] : ["TRUE"]
+          ? correctOptions.length ? [correctOptions[0]] : []
           : [],
       numericValue: Number.isFinite(parsedNum) ? parsedNum : null,
       unit: unit.trim(),
@@ -428,6 +428,12 @@ export default function BulkImportTab({
                         ) : problems.length === 0 ? (
                           <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-emerald-800">
                             Ready
+                          </span>
+                        ) : problems.some((e) =>
+                            /mark (?:exactly|at least) 1 correct option|enter the exact answer|add a model answer/i.test(e)
+                          ) ? (
+                          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-900">
+                            Answer needed
                           </span>
                         ) : (
                           <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-amber-900">

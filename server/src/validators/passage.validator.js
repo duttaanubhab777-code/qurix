@@ -50,6 +50,20 @@ const nullableTrimmedString = (max = 120) =>
     .optional()
     .transform((v) => (v === "" || v === undefined ? null : v));
 
+const optionalNullableObjectIdSchema = z
+  .union([objectIdSchema, z.literal(""), z.null()])
+  .transform((v) => (v === "" ? null : v))
+  .optional();
+
+const optionalNullableTrimmedString = (max = 120) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .transform((v) => (v === "" ? null : v))
+    .optional();
+
 export const createPassageSchema = z.object({
   body: z.object({
     title: z.string().trim().max(200).optional().default(""),
@@ -72,9 +86,9 @@ export const updatePassageSchema = z.object({
       title: z.string().trim().max(200).optional(),
       difficulty: z.enum(DIFFICULTY_VALUES).optional(),
       language: z.enum(LANGUAGE_VALUES).optional(),
-      translationGroupId: nullableTrimmedString(100),
-      subjectId: nullableObjectIdSchema,
-      chapterId: nullableObjectIdSchema,
+      translationGroupId: optionalNullableTrimmedString(100),
+      subjectId: optionalNullableObjectIdSchema,
+      chapterId: optionalNullableObjectIdSchema,
       tags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
       content: contentInputSchema.optional(),
     })

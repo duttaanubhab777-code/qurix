@@ -12,8 +12,6 @@ const envSchema = z.object({
 
   CLIENT_URL: z.string().default("http://localhost:5173"),
   SUPER_ADMIN_EMAILS: z.string().default(""),
-  /** @deprecated Kept as alias for SUPER_ADMIN_EMAILS bootstrap */
-  ADMIN_EMAILS: z.string().default(""),
   MONGODB_URI: z.string().min(1, "MONGODB_URI is required"),
 
   JWT_ACCESS_SECRET: z
@@ -78,27 +76,23 @@ export const parseDurationToMs = (raw, fallbackMs) => {
   return Math.max(1000, Math.round(val * mult));
 };
 
-const combinedBootstrapRaw = [
-  parsed.data.SUPER_ADMIN_EMAILS,
-  parsed.data.ADMIN_EMAILS,
-]
-  .filter(Boolean)
-  .join(",");
+const getSuperAdminEmailSet = () => {
+  const raw =
+    process.env.SUPER_ADMIN_EMAILS !== undefined
+      ? process.env.SUPER_ADMIN_EMAILS
+      : parsed.data.SUPER_ADMIN_EMAILS;
+  return new Set(
+    String(raw || "")
+      .split(",")
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean)
+  );
+};
 
-const superAdminEmailSet = new Set(
-  combinedBootstrapRaw
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean)
-);
-
-export const getSuperAdminBootstrapEmails = () => [...superAdminEmailSet];
+export const getSuperAdminBootstrapEmails = () => [...getSuperAdminEmailSet()];
 
 export const isSuperAdminBootstrapEmail = (email) =>
-  Boolean(email && superAdminEmailSet.has(String(email).trim().toLowerCase()));
-
-/** @deprecated Alias kept for backward compatibility */
-export const isAdminEmail = isSuperAdminBootstrapEmail;
+  Boolean(email && getSuperAdminEmailSet().has(String(email).trim().toLowerCase()));
 
 export const ACCESS_TOKEN_TTL_MS = parseDurationToMs(
   parsed.data.JWT_ACCESS_EXPIRES_IN,

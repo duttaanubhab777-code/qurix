@@ -42,6 +42,26 @@ const nullableIntInRange = (min, max) =>
     z.coerce.number().int().min(min).max(max).nullable()
   );
 
+const optionalNullableTrimmed = (max = 100) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .nullable()
+    .transform((v) => (v === "" ? null : v))
+    .optional();
+
+const optionalNullableObjectId = z
+  .union([objectIdSchema, z.literal(""), z.null()])
+  .transform((v) => (v === "" ? null : v))
+  .optional();
+
+const optionalNullableIntInRange = (min, max) =>
+  z.preprocess(
+    (v) => (v === undefined ? undefined : v === "" || v === null ? null : v),
+    z.coerce.number().int().min(min).max(max).nullable().optional()
+  );
+
 const optionInputSchema = z.object({
   key: z.string().trim().toUpperCase().min(1).max(10),
   content: contentInputSchema,
@@ -218,9 +238,9 @@ export const updateQuestionSchema = z.object({
       difficulty: z.enum(DIFFICULTY_VALUES).optional(),
       nature: z.enum(QUESTION_NATURE_VALUES).nullable().optional(),
       language: z.enum(LANGUAGE_VALUES).optional(),
-      translationGroupId: nullableTrimmed(100),
-      passageId: nullableObjectId,
-      passageOrder: nullableIntInRange(1, 10000).optional(),
+      translationGroupId: optionalNullableTrimmed(100),
+      passageId: optionalNullableObjectId,
+      passageOrder: optionalNullableIntInRange(1, 10000),
       topicSlug: z
         .string()
         .trim()
@@ -251,8 +271,8 @@ export const updateQuestionSchema = z.object({
             })
             .optional(),
           tolerance: z.number().min(0).nullable().optional(),
-          unit: nullableTrimmed(40),
-          textAnswer: nullableTrimmed(4000),
+          unit: optionalNullableTrimmed(40),
+          textAnswer: optionalNullableTrimmed(4000),
         })
         .optional(),
       marks: marksInputSchema,
@@ -273,7 +293,7 @@ export const updateQuestionSchema = z.object({
           classLevels: z.array(z.string().trim().min(1).max(30)).optional(),
           boardIds: z.array(objectIdSchema).optional(),
           examIds: z.array(objectIdSchema).optional(),
-          term: nullableTrimmed(40),
+          term: optionalNullableTrimmed(40),
         })
         .optional(),
       source: z
@@ -287,8 +307,8 @@ export const updateQuestionSchema = z.object({
             .nullable()
             .transform((v) => (v === "" ? null : v))
             .optional(),
-          year: nullableIntInRange(1950, 2100).optional(),
-          shift: nullableTrimmed(80),
+          year: optionalNullableIntInRange(1950, 2100),
+          shift: optionalNullableTrimmed(80),
           reference: z.string().trim().max(200).optional(),
         })
         .optional(),

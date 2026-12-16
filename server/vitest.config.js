@@ -12,7 +12,7 @@ export default defineConfig({
       CLIENT_URL: "http://localhost:5173",
       APP_DOMAIN: "localhost:5001",
       EMAIL_SENDER_OTP_KEY: "qurix_test_zero_proxy_hmac_secret_key",
-      ADMIN_EMAILS: "admin@qurix.test",
+      SUPER_ADMIN_EMAILS: "admin@qurix.test",
     },
   },
 });

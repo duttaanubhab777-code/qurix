@@ -10,13 +10,13 @@ const startServer = async () => {
   try {
     await connectDatabase();
 
-    // Idempotently bootstrap verified SUPER_ADMIN_EMAILS on startup (never downgrades)
+    // Synchronize verified SUPER_ADMIN_EMAILS on startup (promote env list, demote removed accounts)
     const bootstrapResult = await bootstrapSuperAdmins().catch((err) => {
-      logger.warn({ err }, "SUPER_ADMIN startup bootstrap skipped");
+      logger.warn({ err }, "SUPER_ADMIN startup sync skipped");
       return null;
     });
-    if (bootstrapResult?.promoted > 0) {
-      logger.info(bootstrapResult, "Bootstrapped verified SUPER_ADMIN accounts");
+    if (bootstrapResult?.promoted > 0 || bootstrapResult?.demoted > 0) {
+      logger.info(bootstrapResult, "Synchronized SUPER_ADMIN accounts with SUPER_ADMIN_EMAILS");
     }
 
     server = app.listen(env.PORT, () => {

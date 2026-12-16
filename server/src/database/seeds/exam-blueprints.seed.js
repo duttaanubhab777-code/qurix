@@ -1,6 +1,6 @@
 import { pathToFileURL } from "node:url";
 import { connectDatabase, disconnectDatabase } from "../../config/database.js";
-import { env } from "../../config/env.js";
+import { getSuperAdminBootstrapEmails } from "../../config/env.js";
 import { logger } from "../../config/logger.js";
 import { Exam } from "../../models/exam.model.js";
 import { Subject } from "../../models/subject.model.js";
@@ -80,9 +80,7 @@ const DEFAULT_PASSAGE_RULES = {
 };
 
 const findSeedActorId = async () => {
-  const adminEmails = env.ADMIN_EMAILS.split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
+  const adminEmails = getSuperAdminBootstrapEmails();
 
   if (adminEmails.length > 0) {
     const envAdmin = await User.findOne({ email: { $in: adminEmails } })
@@ -657,7 +655,7 @@ export const seedExamsAndBlueprints = async ({ createdBy = null } = {}) => {
 
   if (!actorId) {
     logger.warn(
-      "No ADMIN/SUPER_ADMIN user found in MongoDB yet. Exams were seeded, but Blueprint seeding was skipped (register an admin email from .env ADMIN_EMAILS first, then re-run seed:blueprints)."
+      "No ADMIN/SUPER_ADMIN user found in MongoDB yet. Exams were seeded, but Blueprint seeding was skipped (register an admin email from .env SUPER_ADMIN_EMAILS first, then re-run seed:blueprints)."
     );
   } else {
     const blueprintSeeds = buildBlueprintSeeds({ examMap, subjectMap, actorId });

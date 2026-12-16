@@ -239,6 +239,11 @@ export const updateUserRole = async (targetUserId, nextRoleRaw, actor, auditCtx 
   if (!target) throw ApiError.notFound("User not found");
 
   const nextRole = normalizeRole(nextRoleRaw);
+  if (nextRole === ROLES.SUPER_ADMIN) {
+    throw ApiError.forbidden(
+      "Super Admin role can only be assigned via SUPER_ADMIN_EMAILS environment variable"
+    );
+  }
   const check = canManageUser(actor, target, { nextRole });
   if (!check.allowed) {
     throw ApiError.forbidden(check.reason);

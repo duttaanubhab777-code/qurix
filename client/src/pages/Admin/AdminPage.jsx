@@ -168,7 +168,7 @@ export default function AdminPage() {
   const [stemText, setStemText] = useState("");
   const [questionAssets, setQuestionAssets] = useState([]);
   const [options, setOptions] = useState(createInitialOptions);
-  const [correctOptions, setCorrectOptions] = useState(["A"]);
+  const [correctOptions, setCorrectOptions] = useState([]);
 
   const [numericValue, setNumericValue] = useState("");
   const [tolerance, setTolerance] = useState("");
@@ -1037,7 +1037,7 @@ export default function AdminPage() {
     setDupStatus(null);
     setPasteSummary(null);
     setOptions(type === "ASSERTION_REASON" ? createAssertionReasonOptions() : createInitialOptions());
-    setCorrectOptions(normalizeCorrectOptions(type, []));
+    setCorrectOptions([]);
   };
 
   const submitQuestion = async ({ allowDuplicate = false } = {}) => {
@@ -1621,10 +1621,17 @@ export default function AdminPage() {
                       {pasteSummary.options.length} options
                     </span>
                   )}
-                  {pasteSummary.correctOptions?.length > 0 && (
+                  {pasteSummary.correctOptions?.length > 0 ? (
                     <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">
                       Answer: {pasteSummary.correctOptions.join(", ")}
                     </span>
+                  ) : (
+                    (OPTION_BASED_TYPES.has(pasteSummary.type || "SINGLE_CORRECT") ||
+                      pasteSummary.type === "TRUE_FALSE") && (
+                      <span className="rounded-full bg-amber-100 px-2.5 py-1 text-amber-900">
+                        Answer needed
+                      </span>
+                    )
                   )}
                   {pasteSummary.numericValue !== null && pasteSummary.numericValue !== undefined && (
                     <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-emerald-800">

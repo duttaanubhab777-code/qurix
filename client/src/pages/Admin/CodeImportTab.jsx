@@ -405,7 +405,10 @@ export default function CodeImportTab({
         }
 
         const matchedId = item.duplicate?.matchedQuestionId;
-        const shouldUpdateExisting = Boolean(updateDuplicates && matchedId);
+        const isExactDbMatch = item.duplicate?.status === "EXACT_DB";
+        const shouldUpdateExisting = Boolean(
+          matchedId && ((updateDuplicates && isExactDbMatch) || item.confirmOverwrite)
+        );
 
         const resolvedPassageId = item.passageRef
           ? await resolvePassageId(item.passageRef)
@@ -561,7 +564,12 @@ export default function CodeImportTab({
                   setUpdateDuplicates(checked);
                   setItems((prev) =>
                     prev.map((it) => {
-                      if (!it.duplicate?.matchedQuestionId || it.errors.length > 0 || it.uploadState === "saved") {
+                      if (
+                        !it.duplicate?.matchedQuestionId ||
+                        it.duplicate?.status !== "EXACT_DB" ||
+                        it.errors.length > 0 ||
+                        it.uploadState === "saved"
+                      ) {
                         return it;
                       }
                       return { ...it, selected: checked };
@@ -816,16 +824,60 @@ export default function CodeImportTab({
 
                   {/* Duplicate or Validation Banners */}
                   {dupBadge && (
-                    <div className={`rounded-xl border px-3 py-2 text-xs ${dupBadge.cls}`}>
+                    <div className={`rounded-xl border px-3 py-2.5 text-xs space-y-2 ${dupBadge.cls}`}>
                       <div className="flex flex-wrap items-center justify-between gap-2 font-bold">
                         <span>
                           {dupBadge.label} ({it.duplicate.similarity}%) — {it.duplicate.reason}
                         </span>
                       </div>
-                      {it.duplicate.matchedPreview && (
-                        <p className="mt-0.5 text-[11px] opacity-85">
-                          Existing: “{it.duplicate.matchedPreview}”
-                        </p>
+                      {it.duplicate.matchedQuestionId && it.duplicate.status !== "EXACT_DB" ? (
+                        <div className="space-y-2">
+                          <div className="grid gap-2 sm:grid-cols-2 text-[11px]">
+                            <div className="rounded-lg border border-current/15 bg-white/80 p-2 text-slate-800">
+                              <p className="font-extrabold uppercase tracking-wider text-[10px] text-slate-500">
+                                Incoming ({it.ref})
+                              </p>
+                              <p className="mt-0.5 line-clamp-3">{it.text || "—"}</p>
+                            </div>
+                            <div className="rounded-lg border border-current/15 bg-white/80 p-2 text-slate-800">
+                              <p className="font-extrabold uppercase tracking-wider text-[10px] text-slate-500">
+                                Existing in DB
+                              </p>
+                              <p className="mt-0.5 line-clamp-3">
+                                {it.duplicate.matchedPreview || "Matched question preview unavailable"}
+                              </p>
+                            </div>
+                          </div>
+                          <label className="inline-flex cursor-pointer items-center gap-2 text-[11px] font-bold">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(it.confirmOverwrite)}
+                              disabled={isSaved || uploading}
+                              onChange={(e) => {
+                                const confirmed = e.target.checked;
+                                setItems((prev) =>
+                                  prev.map((x) =>
+                                    x.index === it.index
+                                      ? {
+                                          ...x,
+                                          confirmOverwrite: confirmed,
+                                          selected: confirmed ? true : x.selected,
+                                        }
+                                      : x
+                                  )
+                                );
+                              }}
+                              className="h-3.5 w-3.5 rounded border-current text-indigo-600"
+                            />
+                            <span>Confirm overwrite of existing question ({it.ref})</span>
+                          </label>
+                        </div>
+                      ) : (
+                        it.duplicate.matchedPreview && (
+                          <p className="mt-0.5 text-[11px] opacity-85">
+                            Existing: “{it.duplicate.matchedPreview}”
+                          </p>
+                        )
                       )}
                     </div>
                   )}

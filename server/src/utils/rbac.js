@@ -66,10 +66,16 @@ export const canManageUser = (actor, target, { nextRole, nextStatus } = {}) => {
     }
   }
 
-  // SUPER_ADMIN can manage any non-protected user (last-SUPER_ADMIN check is done in service against DB)
+  // SUPER_ADMIN role is strictly controlled by SUPER_ADMIN_EMAILS in .env — never assignable via API
   if (nextRole !== undefined) {
     const normalizedNext = normalizeRole(nextRole);
-    if (![ROLES.STUDENT, ROLES.TEACHER, ROLES.ADMIN, ROLES.SUPER_ADMIN].includes(normalizedNext)) {
+    if (normalizedNext === ROLES.SUPER_ADMIN) {
+      return {
+        allowed: false,
+        reason: "Super Admin role can only be assigned via SUPER_ADMIN_EMAILS environment variable",
+      };
+    }
+    if (![ROLES.STUDENT, ROLES.TEACHER, ROLES.ADMIN].includes(normalizedNext)) {
       return { allowed: false, reason: `Invalid target role: ${nextRole}` };
     }
   }

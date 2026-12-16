@@ -85,10 +85,7 @@ export default function AdminUsersPage() {
     { value: "STUDENT", label: "Student" },
     { value: "TEACHER", label: "Teacher" },
     ...(isSuperAdmin
-      ? [
-          { value: "ADMIN", label: "Admin" },
-          { value: "SUPER_ADMIN", label: "Super Admin" },
-        ]
+      ? [{ value: "ADMIN", label: "Admin" }]
       : []),
   ];
 
