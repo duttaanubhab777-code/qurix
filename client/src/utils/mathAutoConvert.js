@@ -1,11 +1,12 @@
 const DIM_FORMULA_RE =
-  /(\[\s*)?((?:[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?)(?:\s+[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?){1,4})(\s*\])?/g;
+  /(\[\s*)?((?:[MLTAIK](?:\s*(?:[-−–+]?\s*\d+(?:\s*\/\s*\d+)?|[a-zP-S]))?)(?:\s*[MLTAIK](?:\s*(?:[-−–+]?\s*\d+(?:\s*\/\s*\d+)?|[a-zP-S]))?){1,4})(\s*\])?/g;
 
 const formatDimensionalFormulas = (s) =>
   s.replace(DIM_FORMULA_RE, (full, openB, body, closeB) => {
-    const tokens = body.trim().match(/[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?/g) || [];
+    const tokens =
+      body.trim().match(/[MLTAIK](?:\s*(?:[-−–+]?\s*\d+(?:\s*\/\s*\d+)?|[a-zP-S]))?/g) || [];
     if (tokens.length < 2) return full;
-    const hasNumericExp = tokens.some((t) => /[-−+]?\s*\d+/.test(t));
+    const hasNumericExp = tokens.some((t) => /[-−–+]?\s*\d+/.test(t));
     const hasBracket = Boolean(openB && closeB);
     const has3VarExp = tokens.length >= 3 && tokens.every((t) => /^[MLTAIK]\s*[a-zP-S]$/.test(t));
     if (!hasNumericExp && !(hasBracket && tokens.some((t) => /[a-zP-S]$/.test(t))) && !has3VarExp) {
@@ -13,10 +14,10 @@ const formatDimensionalFormulas = (s) =>
     }
     const formatted = tokens
       .map((t) => {
-        const mm = t.match(/^([MLTAIK])\s*([-−+]?\s*\d+|[a-zP-S])?$/);
+        const mm = t.match(/^([MLTAIK])\s*([-−–+]?\s*\d+(?:\s*\/\s*\d+)?|[a-zP-S])?$/);
         if (!mm) return t;
         if (!mm[2]) return mm[1];
-        const exp = mm[2].replace(/\s+/g, "").replace("−", "-");
+        const exp = mm[2].replace(/\s+/g, "").replace(/[−–]/g, "-");
         return `${mm[1]}^{${exp}}`;
       })
       .join(" ");
@@ -136,10 +137,10 @@ const convertPlainSegment = (plain = "") => {
 
   // 0. PDF-flattened physics dimensional formulas (any order, optional [...], numeric or var exponents)
   s = formatDimensionalFormulas(s);
-  s = s.replace(/\bN\s*s\s*m\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
-  s = s.replace(/\bN\s*sm\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
-  s = s.replace(/\bkg\s*m\s*[-−]\s*(\d+)\b/g, "$kg\\,m^{-$1}$");
-  s = s.replace(/\bm\s*s\s*[-−]\s*(\d+)\b/g, "$m\\,s^{-$1}$");
+  s = s.replace(/\bN\s*s\s*m\s*[-−–]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
+  s = s.replace(/\bN\s*sm\s*[-−–]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
+  s = s.replace(/\bkg\s*m\s*[-−–]\s*(\d+)\b/g, "$kg\\,m^{-$1}$");
+  s = s.replace(/\bm\s*s\s*[-−–]\s*(\d+)\b/g, "$m\\,s^{-$1}$");
 
   // 1. Unicode superscripts & subscripts attached to a base token: x², 10⁻³, H₂O
   s = s.replace(

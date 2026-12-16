@@ -28,7 +28,7 @@ describe("Question Parser — PYQ extraction, Matrix Match options, inline Q-spl
     expect(q.correctOptions).toEqual(["B"]);
   });
 
-  it("correctly splits Matrix Match options without breaking on inner (B) - (I), (C) - (II), (D) - (IV) pairs", () => {
+  it("correctly splits Matrix Match options and formats List-I / List-II into a Markdown pipe table", () => {
     const raw = [
       "Q4. Match List-I with List-II",
       "List-I List-II",
@@ -59,8 +59,55 @@ describe("Question Parser — PYQ extraction, Matrix Match options, inline Q-spl
     expect(q.options[2].text).toBe("(A) - (III), (B) - (I), (C) - (IV), (D) - (II)");
     expect(q.options[3].key).toBe("D");
     expect(q.options[3].text).toBe("(A) - (I), (B) - (I), (C) - (IV), (D) - (II)");
-    // Physics dimensional formulas converted to LaTeX
+    // Physics dimensional formulas converted to LaTeX & formatted as Markdown pipe table
     expect(q.stem).toContain("M L^{-1} T^{-2}");
+    expect(q.stem).toContain("| List-I | List-II |");
+    expect(q.stem).toContain("| (A) Angular Impulse | (I) $M L^{-1} T^{-2}$ |");
+    expect(q.stem).toContain("| (D) Electromotive force | (IV) $M L^{2} T^{-3} A^{-1}$ |");
+  });
+
+  it("formats dotted Matrix Match (A. ... I. ...), normalizes en-dash/minus in dimensions, and cleans decimal spaces", () => {
+    const raw = [
+      "Q43 Match List-I with List-II",
+      "List-I List-II",
+      "A. Angular momentum I. [M L 2 T –2 ]",
+      "B. Torque II. [ML –2 T –2 ]",
+      "C. Stress III. [M L 2 T –1 ]",
+      "D. Pressure gradient IV. [ML –1 T –2 ]",
+      "Choose the correct answer from the options given below:",
+      "(A) A – I, B – IV, C – III, D – II",
+      "(B) A – III, B – I, C – IV, D – II",
+      "(C) A – II, B – III, C – IV, D – I",
+      "(D) A – IV, B – II, C – I, D – III",
+    ].join("\n");
+
+    const parsed = parseCandidateQuestionsFromText(raw);
+    expect(parsed).toHaveLength(1);
+    const q = parsed[0];
+    expect(q.type).toBe("MATRIX_MATCH");
+    expect(q.stem).toContain("| List-I | List-II |");
+    expect(q.stem).toContain("| A. Angular momentum | I. $[M L^{2} T^{-2}]$ |");
+    expect(q.stem).toContain("| B. Torque | II. $[M L^{-2} T^{-2}]$ |");
+    expect(q.stem).toContain("| D. Pressure gradient | IV. $[M L^{-1} T^{-2}]$ |");
+    expect(q.stem).toContain("Choose the correct answer from the options given below:");
+  });
+
+  it("fixes fractional exponents, SI unit negative exponents, decimal spacing, and Practice Sheet watermark remnants", () => {
+    const raw = [
+      "Q16. : Practice Sheet If mass is written as m = kc P G −1/2 h 1/2 with error (0. 60 ± 0. 003) g and β = 0. 3 s −1 :",
+      "(A) 1/2",
+      "(B) -1/2",
+      "(C) 1",
+      "(D) 2",
+    ].join("\n");
+
+    const parsed = parseCandidateQuestionsFromText(raw);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].stem).not.toContain("Practice Sheet");
+    expect(parsed[0].stem).toContain("(0.60 ± 0.003)");
+    expect(parsed[0].stem).toContain("$G^{-1/2}$");
+    expect(parsed[0].stem).toContain("$h^{1/2}$");
+    expect(parsed[0].stem).toContain("$s^{-1}$");
   });
 
   it("splits inline Q13/Q14/Q15 even when Q12 is missing, strips PW watermarks, and fixes broken ligatures", () => {

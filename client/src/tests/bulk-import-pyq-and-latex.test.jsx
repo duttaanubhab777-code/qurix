@@ -133,5 +133,64 @@ describe("Bulk Import PYQ extraction, Auto-LaTeX & inline PYQ editing", () => {
     expect(convertNaturalMathToLatex("[ M a L b T c ]")).toBe("$[M^{a} L^{b} T^{c}]$");
     expect(convertNaturalMathToLatex("L -2 M 1 T 0")).toBe("$L^{-2} M^{1} T^{0}$");
     expect(convertNaturalMathToLatex("ϵ")).toContain("\\epsilon");
+    expect(convertNaturalMathToLatex("[ML –2 T –2 ]")).toBe("$[M L^{-2} T^{-2}]$");
+  });
+
+  it("renders Matrix Match Markdown pipe tables as responsive HTML tables with KaTeX in BulkImportTab", () => {
+    const stem = [
+      "Match List - I with List - II.",
+      "",
+      "| List - I | List - II |",
+      "| --- | --- |",
+      "| (A) Young's Modulus | (I) $M L^{-1} T^{-1}$ |",
+      "| (B) Torque | (II) $M L^{-1} T^{-2}$ |",
+      "| (C) Coefficient of Viscosity | (III) $M^{-1} L^{3} T^{-2}$ |",
+      "| (D) Gravitational Constant | (IV) $M L^{2} T^{-2}$ |",
+    ].join("\n");
+
+    const { container } = render(
+      <BulkImportTab
+        domain="ACADEMIC"
+        ocrLang="eng"
+        setOcrLang={vi.fn()}
+        ocrLoading={false}
+        ocrResult={{
+          fileName: "matrix.pdf",
+          candidates: [
+            {
+              index: 1,
+              number: 7,
+              type: "MATRIX_MATCH",
+              language: "EN",
+              confidence: 0.9,
+              stem,
+              options: [
+                { key: "A", text: "(A)-(II), (B)-(IV), (C)-(I), (D)-(III)" },
+                { key: "B", text: "(A)-(II), (B)-(I), (C)-(IV), (D)-(III)" },
+              ],
+              correctOptions: ["A"],
+              warnings: [],
+              pyq: { isPyq: false },
+            },
+          ],
+          warnings: [],
+        }}
+        handleOcrFileChange={vi.fn()}
+        selectedCands={new Set([1])}
+        setSelectedCands={vi.fn()}
+        savedCands={new Set()}
+        candidateChecks={new Map([[1, []]])}
+        loadCandidateIntoStudio={vi.fn()}
+        saveSelectedCandidates={vi.fn()}
+        onUpdateCandidate={vi.fn()}
+        bulk={{ running: false, done: 0, total: 0 }}
+      />
+    );
+
+    const table = container.querySelector("table");
+    expect(table).toBeTruthy();
+    expect(table.textContent).toContain("List - I");
+    expect(table.textContent).toContain("Young's Modulus");
+    expect(container.querySelector(".katex")).toBeTruthy();
   });
 });

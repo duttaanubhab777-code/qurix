@@ -45,6 +45,7 @@ const NOISE_LINE_PATTERNS = [
   /^\s*master\s+ncert\s+with\s+pw\s+books\s+app(?:\s+(?:jee|neet))?\s*$/i,
   /^\s*(?:physics\s+wallah|pw\s+books\s+app|scan\s+qr(?:\s+code)?|join\s+telegram(?:\s+channel)?)\s*$/i,
   /^\s*(?:jee|neet)\s*$/i,
+  /^\s*:\s*practice\s+sheet\s*$/i,
 ];
 
 const INLINE_WATERMARK_PATTERNS = [
@@ -54,6 +55,8 @@ const INLINE_WATERMARK_PATTERNS = [
   /\bScan\s+QR(?:\s+Code)?\b/gi,
   /\bJoin\s+Telegram(?:\s+Channel)?\b/gi,
   /\bDownload\s+(?:the\s+)?(?:PW|Physics\s+Wallah|Allen|Unacademy)\s+App\b/gi,
+  /\b(?:Physics|Chemistry|Mathematics|Maths|Biology)\s+[\w\s]{2,40}?\s*:\s*Practice\s+Sheet\b/gi,
+  /:\s*Practice\s+Sheet\b/gi,
 ];
 
 const fixPdfLigaturesAndSpacing = (text = "") =>
@@ -70,6 +73,9 @@ const fixPdfLigaturesAndSpacing = (text = "") =>
     .replace(/\bdi\s+ff/gi, "diff")
     .replace(/\bef\s+fi\s+c/gi, "effic")
     .replace(/\bco\s+ef\s+fi/gi, "coeffi")
+    .replace(/\bfi\s+nd\b/gi, "find")
+    .replace(/\bsigni\s+fi\s+cant\b/gi, "significant")
+    .replace(/(\d+)\.[ \t]+(\d+)/g, "$1.$2")
     .replace(/\bP\s+a\b/g, "Pa");
 
 export const cleanRawText = (rawText = "") => {
@@ -620,13 +626,14 @@ const extractPyqMetadata = (text = "") => {
 };
 
 const DIM_FORMULA_RE =
-  /(\[\s*)?((?:[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?)(?:\s+[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?){1,4})(\s*\])?/g;
+  /(\[\s*)?((?:[MLTAIK](?:\s*(?:[-−–+]?\s*\d+(?:\s*\/\s*\d+)?|[a-zP-S]))?)(?:\s*[MLTAIK](?:\s*(?:[-−–+]?\s*\d+(?:\s*\/\s*\d+)?|[a-zP-S]))?){1,4})(\s*\])?/g;
 
 const formatDimensionalFormulas = (s) =>
   s.replace(DIM_FORMULA_RE, (full, openB, body, closeB) => {
-    const tokens = body.trim().match(/[MLTAIK](?:\s*(?:[-−+]?\s*\d+|[a-zP-S]))?/g) || [];
+    const tokens =
+      body.trim().match(/[MLTAIK](?:\s*(?:[-−–+]?\s*\d+(?:\s*\/\s*\d+)?|[a-zP-S]))?/g) || [];
     if (tokens.length < 2) return full;
-    const hasNumericExp = tokens.some((t) => /[-−+]?\s*\d+/.test(t));
+    const hasNumericExp = tokens.some((t) => /[-−–+]?\s*\d+/.test(t));
     const hasBracket = Boolean(openB && closeB);
     const has3VarExp = tokens.length >= 3 && tokens.every((t) => /^[MLTAIK]\s*[a-zP-S]$/.test(t));
     if (!hasNumericExp && !(hasBracket && tokens.some((t) => /[a-zP-S]$/.test(t))) && !has3VarExp) {
@@ -634,10 +641,10 @@ const formatDimensionalFormulas = (s) =>
     }
     const formatted = tokens
       .map((t) => {
-        const mm = t.match(/^([MLTAIK])\s*([-−+]?\s*\d+|[a-zP-S])?$/);
+        const mm = t.match(/^([MLTAIK])\s*([-−–+]?\s*\d+(?:\s*\/\s*\d+)?|[a-zP-S])?$/);
         if (!mm) return t;
         if (!mm[2]) return mm[1];
-        const exp = mm[2].replace(/\s+/g, "").replace("−", "-");
+        const exp = mm[2].replace(/\s+/g, "").replace(/[−–]/g, "-");
         return `${mm[1]}^{${exp}}`;
       })
       .join(" ");
@@ -650,12 +657,115 @@ const formatPhysicsAndMathLatex = (text = "") => {
   let s = formatDimensionalFormulas(String(text));
 
   // Convert spaced SI unit negative exponents like "N sm -2", "N s m -2", "m s -2", "kg m -3"
-  s = s.replace(/\bN\s*s\s*m\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
+  s = s.replace(/\bN\s*s\s*m\s*[-−–]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
   s = s.replace(/\bN\s*sm\s*[-−]\s*(\d+)\b/g, "$N\\,s\\,m^{-$1}$");
-  s = s.replace(/\bkg\s*m\s*[-−]\s*(\d+)\b/g, "$kg\\,m^{-$1}$");
-  s = s.replace(/\bm\s*s\s*[-−]\s*(\d+)\b/g, "$m\\,s^{-$1}$");
+  s = s.replace(/\bkg\s*m\s*[-−–]\s*(\d+)\b/g, "$kg\\,m^{-$1}$");
+  s = s.replace(/\bm\s*s\s*[-−–]\s*(\d+)\b/g, "$m\\,s^{-$1}$");
+
+  // Standalone SI unit negative exponents like "s −1", "m –2" (skip already-$...$ blocks)
+  const parts = s.split(/(\$[^$]+\$)/g);
+  s = parts
+    .map((part) => {
+      if (part.startsWith("$") && part.endsWith("$")) return part;
+      return part
+        .replace(
+          /\b(m\/s|cm|mm|km|Hz|Pa|N|J|W|kg|s|m|g|A|K|mol)\s+([-−–]\d+)\b/g,
+          (_, unit, exp) => `$${unit}^{${exp.replace(/[−–]/g, "-")}}$`
+        )
+        .replace(
+          /\b([A-Za-z])\s+([-−–]?\d+\/\d+)\b/g,
+          (_, base, exp) => `$${base}^{${exp.replace(/[−–]/g, "-")}}$`
+        );
+    })
+    .join("");
 
   return s;
+};
+
+const MATRIX_HEADER_PAIR_RE =
+  /(List\s*[-–]?\s*(?:I|1)|Column\s*[-–]?\s*(?:I|1|A))\s+(List\s*[-–]?\s*(?:II|2)|Column\s*[-–]?\s*(?:II|2|B))\b/i;
+
+const MATRIX_TRAILING_RE =
+  /\s+(?=(?:Choose\s+the\s+correct|Select\s+the\s+correct|Match\s+the\s+following|Codes?\s*:))/i;
+
+const formatMatrixListTable = (stem = "") => {
+  if (!stem || stem.includes("| --- |")) return stem;
+  if (!RE_MATRIX.test(stem)) return stem;
+
+  let intro = "";
+  let body = stem;
+  let h1 = /column/i.test(stem) ? "Column - I" : "List - I";
+  let h2 = /column/i.test(stem) ? "Column - II" : "List - II";
+
+  const hm = stem.match(MATRIX_HEADER_PAIR_RE);
+  if (hm) {
+    h1 = hm[1].replace(/\s+/g, " ").trim();
+    h2 = hm[2].replace(/\s+/g, " ").trim();
+    intro = stem.slice(0, hm.index).trim();
+    body = stem.slice(hm.index + hm[0].length).trim();
+  }
+
+  let trailing = "";
+  const tm = body.match(MATRIX_TRAILING_RE);
+  if (tm) {
+    trailing = body.slice(tm.index).trim();
+    body = body.slice(0, tm.index).trim();
+  }
+
+  const leftLetters = ["A", "B", "C", "D", "E"];
+  const tryExtractRows = (isParen) => {
+    const leftPositions = [];
+    let searchFrom = 0;
+    for (const ch of leftLetters) {
+      const re = isParen
+        ? new RegExp(`(?:^|\\s)(\\(${ch}\\))\\s+`)
+        : new RegExp(`(?:^|\\s)(${ch}\\.)\\s+`);
+      const slice = body.slice(searchFrom);
+      const m = slice.match(re);
+      if (!m) break;
+      const fullStart = searchFrom + m.index + (m[0].startsWith(" ") ? 1 : 0);
+      leftPositions.push({
+        marker: m[1],
+        markerStart: fullStart,
+        contentStart: searchFrom + m.index + m[0].length,
+      });
+      searchFrom = searchFrom + m.index + m[0].length;
+    }
+    if (leftPositions.length < 3) return null;
+
+    if (!hm && leftPositions[0].markerStart > 0) {
+      intro = body.slice(0, leftPositions[0].markerStart).trim();
+    }
+
+    const rightRe = isParen
+      ? /(?:^|\s)(\((?:I|II|III|IV|V|i|ii|iii|iv|v|[1-5])\))\s+/
+      : /(?:^|\s)((?:I|II|III|IV|V|i|ii|iii|iv|v|[1-5])\.)\s+/;
+
+    const rows = [];
+    for (let i = 0; i < leftPositions.length; i += 1) {
+      const start = leftPositions[i].contentStart;
+      const end = i + 1 < leftPositions.length ? leftPositions[i + 1].markerStart : body.length;
+      const seg = body.slice(start, end).trim();
+      const rm = seg.match(rightRe);
+      if (!rm) return null;
+      const leftVal = seg.slice(0, rm.index).trim();
+      const rightVal = seg.slice(rm.index + rm[0].length).trim();
+      if (!leftVal || !rightVal) return null;
+      rows.push([`${leftPositions[i].marker} ${leftVal}`, `${rm[1]} ${rightVal}`]);
+    }
+    return rows;
+  };
+
+  const rows = tryExtractRows(true) || tryExtractRows(false);
+  if (!rows || rows.length < 3) return stem;
+
+  const tableLines = [
+    `| ${h1} | ${h2} |`,
+    "| --- | --- |",
+    ...rows.map(([l, r]) => `| ${l} | ${r} |`),
+  ].join("\n");
+
+  return [intro, tableLines, trailing].filter(Boolean).join("\n\n");
 };
 
 const MISSING_PDF_FORMULA_RE =
@@ -688,6 +798,7 @@ const buildCandidate = (block, idx, answerKeyMap = null) => {
   }
 
   stem = formatPhysicsAndMathLatex(stem);
+  stem = formatMatrixListTable(stem);
   options = options.map((o) => ({ ...o, text: formatPhysicsAndMathLatex(o.text) }));
 
   const marks = detectMarks(stemAndOptions);
