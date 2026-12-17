@@ -65,6 +65,7 @@ Copy `server/.env.example` to `server/.env` and configure:
 | `MAX_SESSIONS_PER_USER` | No | `10` | Max concurrent active sessions per account |
 | `ENABLE_CAPACITOR_ORIGINS` | No | `false` | Allow `capacitor://localhost` when building native Android wrapper |
 | `OCR_CONCURRENCY` | No | `1` | Concurrent OCR jobs (keep `1` on 512 MB RAM hosts) |
+| `OCR_MEMORY_LIMIT_MB` | No | `400` | Production only: above this RSS the server frees idle OCR workers and refuses new OCR jobs (protects the 512 MB Render limit) |
 | `EMAIL_SENDER_OTP_KEY` | For OTP | `""` | Hosted Zero-Proxy OTP API key |
 | `EMAIL_SENDER_OTP_BASE` | No | `https://email-sender-vercel-otp.vercel.app/api/v1/otp` | Hosted OTP base URL |
 | `APP_DOMAIN` | For OTP | `localhost` | Verified app domain for OTP emails |

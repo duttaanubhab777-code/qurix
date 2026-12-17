@@ -30,6 +30,8 @@ const envSchema = z.object({
     .transform((v) => v === true || String(v).toLowerCase() === "true"),
 
   OCR_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
+  // Production only: above this RSS (MB) new OCR work is refused and idle OCR workers are freed.
+  OCR_MEMORY_LIMIT_MB: z.coerce.number().int().min(200).max(4096).default(400),
 
   EMAIL_SENDER_OTP_KEY: z.string().default(""),
   EMAIL_SENDER_OTP_BASE: z

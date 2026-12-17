@@ -23,6 +23,12 @@ const MAX_SHEETS_PER_QUESTION = 5;
 const MAX_SHEETS_PER_ATTEMPT = 25;
 const OCR_JOB_TTL_MS = 30 * 60 * 1000;
 const MAX_OCR_QUEUE_LENGTH = 20;
+// Render free = 512 MB RAM. Every queued OCR job keeps its whole file in RAM,
+// so the queue is limited by total BYTES as well as by job count.
+const MAX_QUEUED_OCR_BYTES = 40 * 1024 * 1024;
+// A phone photo above this decodes to a huge bitmap inside Tesseract (WASM) and spikes RAM.
+const OCR_IMAGE_MAX_BYTES = 8 * 1024 * 1024;
+let queuedOcrBytes = 0;
 
 let lastOpportunisticCleanup = 0;
 
@@ -304,6 +310,39 @@ export const parsePastedQuestionText = (rawText = "") => {
 const ocrTaskQueue = [];
 let activeOcrWorkers = 0;
 
+export const getRssMb = () => Math.round(process.memoryUsage().rss / (1024 * 1024));
+
+// Only enforced in production (tests / local dev use far more RAM than a 512 MB host).
+export const isUnderMemoryPressure = () =>
+  env.isProd && getRssMb() >= env.OCR_MEMORY_LIMIT_MB;
+
+const isPdfUpload = (file = {}) =>
+  file.mimetype === "application/pdf" ||
+  file.mimetype === "application/x-pdf" ||
+  /\.pdf$/i.test(file.originalname || "") ||
+  (Buffer.isBuffer(file.buffer) && file.buffer.subarray(0, 5).toString("ascii") === "%PDF-");
+
+/**
+ * Rejects OCR work BEFORE it allocates more memory (image too big, server near its RAM limit).
+ */
+const assertOcrCapacity = (file, { reserveBytes = 0 } = {}) => {
+  const size = file?.buffer?.length || 0;
+  if (!isPdfUpload(file) && size > OCR_IMAGE_MAX_BYTES) {
+    throw ApiError.badRequest(
+      "This image is too large for OCR (max 8 MB). Please crop/compress it or split it into smaller pages."
+    );
+  }
+  if (isUnderMemoryPressure()) {
+    releaseIdleOcrMemory().catch(() => {});
+    throw ApiError.tooManyRequests(
+      "Server memory is busy right now. Please retry in a minute."
+    );
+  }
+  if (reserveBytes && queuedOcrBytes + reserveBytes > MAX_QUEUED_OCR_BYTES) {
+    throw ApiError.tooManyRequests("OCR queue is currently full. Please retry shortly.");
+  }
+};
+
 const getMaxOcrConcurrency = () =>
   Math.max(1, Math.min(4, Number(env.OCR_CONCURRENCY || 1)));
 
@@ -334,7 +373,7 @@ const drainOcrQueue = () => {
 };
 
 // Reusable Tesseract worker per language with idle termination to free RAM on 512 MB Render
-export const TESSERACT_IDLE_TTL_MS = 45 * 1000;
+export const TESSERACT_IDLE_TTL_MS = 20 * 1000;
 const tesseractWorkers = new Map();
 const tesseractWorkerTimers = new Map();
 const tesseractWorkerActive = new Map();
@@ -366,6 +405,25 @@ const scheduleWorkerIdleCleanup = (lang) => {
   tesseractWorkerTimers.set(lang, timer);
 };
 
+// Keep at most ONE Tesseract worker alive (each loaded language model costs 100-400 MB).
+const terminateIdleWorkersExcept = async (keepLang = null) => {
+  for (const [lang, workerPromise] of [...tesseractWorkers.entries()]) {
+    if (lang === keepLang) continue;
+    if ((tesseractWorkerActive.get(lang) || 0) > 0) continue;
+    clearWorkerIdleTimer(lang);
+    tesseractWorkers.delete(lang);
+    try {
+      const worker = await workerPromise;
+      await worker?.terminate?.();
+    } catch {
+      // Ignore cleanup errors on already-closed workers
+    }
+  }
+};
+
+// Frees every Tesseract worker that is not currently recognising something.
+export const releaseIdleOcrMemory = () => terminateIdleWorkersExcept(null);
+
 export const terminateAllTesseractWorkers = async () => {
   for (const lang of [...tesseractWorkerTimers.keys()]) {
     clearWorkerIdleTimer(lang);
@@ -383,6 +441,8 @@ export const terminateAllTesseractWorkers = async () => {
 
 export const extractImageOcrTextSafe = async (buffer, { lang = "eng" } = {}) => {
   if (!buffer || !Buffer.isBuffer(buffer) || buffer.length < 32) return "";
+  // Best-effort OCR (used only for duplicate detection): never risk the server for it.
+  if (buffer.length > OCR_IMAGE_MAX_BYTES || isUnderMemoryPressure()) return "";
   const ocrLang = ALLOWED_OCR_LANGS.has(String(lang).trim()) ? String(lang).trim() : "eng";
   try {
     const raw = await runInOcrQueue(() => recognizeWithReusableWorker(buffer, ocrLang));
@@ -400,6 +460,7 @@ const recognizeWithReusableWorker = async (buffer, lang) => {
     try {
       let workerPromise = tesseractWorkers.get(lang);
       if (!workerPromise) {
+        await terminateIdleWorkersExcept(lang);
         workerPromise = Tesseract.createWorker(lang).catch((err) => {
           tesseractWorkers.delete(lang);
           throw err;
@@ -523,12 +584,27 @@ const extractFileCore = async (file, { lang = "eng", onProgress = null } = {}) =
     }
     const pages = [];
 
-    for (let p = 1; p <= maxPages; p += 1) {
-      const page = await pdfDoc.getPage(p);
-      const vp = typeof page.getViewport === "function" ? page.getViewport({ scale: 1 }) : null;
-      const content = await page.getTextContent();
-      pages.push(extractPdfPageLines(content.items, vp?.width || 612));
-      onProgress?.(15 + Math.round((p / maxPages) * 70));
+    try {
+      for (let p = 1; p <= maxPages; p += 1) {
+        const page = await pdfDoc.getPage(p);
+        const vp = typeof page.getViewport === "function" ? page.getViewport({ scale: 1 }) : null;
+        const content = await page.getTextContent();
+        pages.push(extractPdfPageLines(content.items, vp?.width || 612));
+        // Release per-page parsed data right away instead of holding all pages until the end
+        try {
+          page.cleanup?.();
+        } catch {
+          // ignore
+        }
+        onProgress?.(15 + Math.round((p / maxPages) * 70));
+      }
+    } finally {
+      // pdf.js keeps the whole document + fonts in RAM until destroy() is called
+      try {
+        await pdfDoc.destroy?.();
+      } catch {
+        // ignore
+      }
     }
     extractedText = pages.join("\n\n");
 
@@ -578,6 +654,7 @@ export const extractTextFromUploadedFile = async (file, { lang = "eng" } = {}) =
   if (!file?.buffer) {
     throw ApiError.badRequest("No file uploaded");
   }
+  assertOcrCapacity(file);
   return runInOcrQueue(() => extractFileCore(file, { lang }));
 };
 
@@ -589,6 +666,9 @@ export const enqueueOcrJob = async (file, { lang = "eng", userId = null } = {}) 
     throw ApiError.badRequest("No file uploaded");
   }
 
+  const fileBytes = file.buffer.length;
+  assertOcrCapacity(file, { reserveBytes: fileBytes });
+
   if (ocrTaskQueue.length >= MAX_OCR_QUEUE_LENGTH) {
     throw ApiError.tooManyRequests("OCR queue is currently full. Please retry shortly.");
   }
@@ -598,27 +678,55 @@ export const enqueueOcrJob = async (file, { lang = "eng", userId = null } = {}) 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + OCR_JOB_TTL_MS);
 
-  const created = await OcrJob.create({
-    jobId,
-    userId: userId ? String(userId) : null,
-    fileName: file.originalname,
-    mimeType: file.mimetype,
-    lang: safeLang,
-    status: "QUEUED",
-    progress: 0,
-    result: null,
-    error: null,
-    completedAt: null,
-    expiresAt,
-  });
+  // Reserve the bytes BEFORE any await so concurrent requests cannot overshoot the limit.
+  queuedOcrBytes += fileBytes;
+
+  let created;
+  try {
+    created = await OcrJob.create({
+      jobId,
+      userId: userId ? String(userId) : null,
+      fileName: file.originalname,
+      mimeType: file.mimetype,
+      lang: safeLang,
+      status: "QUEUED",
+      progress: 0,
+      result: null,
+      error: null,
+      completedAt: null,
+      expiresAt,
+    });
+  } catch (err) {
+    queuedOcrBytes = Math.max(0, queuedOcrBytes - fileBytes);
+    throw err;
+  }
+
+  // Keep only what the job needs, and drop the buffer reference as soon as the job ends
+  // so the (up to 15 MB) file can be garbage-collected instead of living in the closure.
+  const payload = {
+    originalname: file.originalname,
+    mimetype: file.mimetype,
+    buffer: file.buffer,
+  };
+  const releasePayload = () => {
+    if (payload.buffer) {
+      payload.buffer = null;
+      queuedOcrBytes = Math.max(0, queuedOcrBytes - fileBytes);
+    }
+  };
 
   // Fire-and-forget execution inside the bounded queue
   runInOcrQueue(async () => {
     await OcrJob.updateOne({ jobId }, { $set: { status: "PROCESSING", progress: 5 } }).catch(() => {});
+    let lastProgressWrite = 0;
     try {
-      const result = await extractFileCore(file, {
+      const result = await extractFileCore(payload, {
         lang: safeLang,
         onProgress: (pct) => {
+          // Throttle DB writes: at most one progress update per 700 ms
+          const t = Date.now();
+          if (pct < 100 && t - lastProgressWrite < 700) return;
+          lastProgressWrite = t;
           OcrJob.updateOne({ jobId }, { $set: { progress: pct } }).catch(() => {});
         },
       });
@@ -644,8 +752,11 @@ export const enqueueOcrJob = async (file, { lang = "eng", userId = null } = {}) 
           },
         }
       ).catch(() => {});
+    } finally {
+      releasePayload();
     }
   }).catch((err) => {
+    releasePayload();
     OcrJob.updateOne(
       { jobId },
       {
@@ -703,5 +814,7 @@ export const getOcrJobStatus = async (jobId, actor = null) => {
 export const getOcrQueueStats = () => ({
   active: activeOcrWorkers,
   queued: ocrTaskQueue.length,
+  queuedMb: Math.round((queuedOcrBytes / (1024 * 1024)) * 10) / 10,
+  rssMb: getRssMb(),
   concurrency: getMaxOcrConcurrency(),
 });
