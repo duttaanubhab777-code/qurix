@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { funArenaApi } from "../../services/funArena.api.js";
 import { FUN_CATEGORIES } from "../../pages/Admin/questionProfiles.js";
 import Sheet from "./Sheet.jsx";
+import FunArenaIcon from "./FunArenaIcon.jsx";
 import Spinner from "./Spinner.jsx";
 import {
   ChevronDownIcon,
@@ -160,8 +161,7 @@ export default function FunArenaPicker({
   const arenaTriggerText = useMemo(() => {
     if (selectedArenaObjs.length === 0) return "Select Fun Arena";
     if (selectedArenaObjs.length === 1) {
-      const a = selectedArenaObjs[0];
-      return `${a.icon || "🎯"} ${a.name}`;
+      return selectedArenaObjs[0].name;
     }
     return `${selectedArenaObjs.length} Arenas selected`;
   }, [selectedArenaObjs]);
@@ -221,12 +221,17 @@ export default function FunArenaPicker({
           aria-label="Choose Fun Arena"
           className="flex min-h-[48px] w-full items-center justify-between gap-2 rounded-2xl border border-line-strong bg-surface px-4 py-2.5 text-left text-[15px] font-medium shadow-2xs transition-[transform,border-color] hover:border-primary active:scale-[0.99] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60"
         >
-          <span
-            className={`truncate ${
-              selectedArenaObjs.length > 0 ? "font-semibold text-fg" : "text-subtle"
-            }`}
-          >
-            {loading ? "Loading arenas…" : arenaTriggerText}
+          <span className="flex min-w-0 items-center gap-2.5">
+            {!loading && selectedArenaObjs.length === 1 && (
+              <FunArenaIcon slug={selectedArenaObjs[0].slug} size="sm" />
+            )}
+            <span
+              className={`truncate ${
+                selectedArenaObjs.length > 0 ? "font-semibold text-fg" : "text-subtle"
+              }`}
+            >
+              {loading ? "Loading arenas…" : arenaTriggerText}
+            </span>
           </span>
           <div className="flex shrink-0 items-center gap-2">
             {!loading && selectedArenaObjs.length > 0 && (
@@ -250,9 +255,8 @@ export default function FunArenaPicker({
                 key={arena.slug}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-primary/25 bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary"
               >
-                <span>
-                  {arena.icon || "🎯"} {arena.name}
-                </span>
+                <FunArenaIcon slug={arena.slug} size="xs" />
+                <span>{arena.name}</span>
                 <button
                   type="button"
                   onClick={() => handleToggleArena(arena.slug)}
@@ -435,12 +439,7 @@ export default function FunArenaPicker({
                   }`}
                 >
                   <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      aria-hidden="true"
-                      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface-2 text-xl"
-                    >
-                      {arena.icon || "🎯"}
-                    </span>
+                    <FunArenaIcon slug={arena.slug} size="md" />
                     <div className="min-w-0">
                       <p className="truncate text-[15px] font-bold text-fg">{arena.name}</p>
                       {arena.tagline && (

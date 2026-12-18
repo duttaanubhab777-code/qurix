@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { funArenaApi } from "../../../services/funArena.api.js";
+import FunArenaIcon from "../../../components/ui/FunArenaIcon.jsx";
 import { useToast } from "../../../context/ToastContext.jsx";
 import Sheet from "../../../components/ui/Sheet.jsx";
 
@@ -183,7 +184,7 @@ export default function AdminFunArenasPage() {
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5">
-                      <span className="text-2xl" aria-hidden="true">{arena.icon}</span>
+                      <FunArenaIcon slug={arena.slug} size="md" />
                       <div>
                         <h2 className="text-sm font-extrabold text-[var(--fg)]">
                           {arena.name}
