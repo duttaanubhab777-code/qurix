@@ -15,3 +15,8 @@ export const changePassword = async (req, res) => {
   const data = await userService.changeUserPassword(req.user.id, req.validated.body);
   return ApiResponse.send(res, 200, "Password changed successfully", data);
 };
+
+export const getRecommendations = async (req, res) => {
+  const data = await userService.getUserRecommendations(req.user.id);
+  return ApiResponse.send(res, 200, "Recommendations fetched successfully", data);
+};

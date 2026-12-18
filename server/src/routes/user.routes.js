@@ -12,6 +12,9 @@ const router = Router();
 router.use(requireAuth);
 router.get("/profile", userController.getProfile);
 router.patch("/profile", validate(updateProfileSchema), userController.updateProfile);
+router.get("/me", userController.getProfile);
+router.patch("/me", validate(updateProfileSchema), userController.updateProfile);
+router.get("/me/recommendations", userController.getRecommendations);
 router.patch(
   "/change-password",
   validate(changePasswordSchema),

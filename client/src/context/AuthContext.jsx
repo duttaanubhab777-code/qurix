@@ -43,18 +43,27 @@ const readUiProfileSnapshot = () => {
 const writeUiProfileSnapshot = (user) => {
   if (typeof window === "undefined") return;
   try {
-    if (!user || !user._id) {
+    if (!user || !(user._id || user.id)) {
+      window.localStorage.removeItem(UI_PROFILE_STORAGE_KEY);
+      return;
+    }
+    const uid = user._id || user.id;
+    if (!uid) {
       window.localStorage.removeItem(UI_PROFILE_STORAGE_KEY);
       return;
     }
     const safeSnapshot = {
-      _id: user._id,
+      _id: uid,
+      id: uid,
       fullName: user.fullName || "",
       username: user.username || "",
       role: normalizeClientRole(user.role),
       avatarUrl: user.avatarUrl || null,
       permissions: Array.isArray(user.permissions) ? user.permissions : [],
       preferences: user.preferences || {},
+      classLevels: Array.isArray(user.classLevels) ? user.classLevels : [],
+      targetExamIds: Array.isArray(user.targetExamIds) ? user.targetExamIds : [],
+      onboarding: user.onboarding || { completedAt: null, version: 1 },
     };
     window.localStorage.setItem(UI_PROFILE_STORAGE_KEY, JSON.stringify(safeSnapshot));
   } catch {
@@ -215,6 +224,7 @@ export function AuthProvider({ children }) {
         logout,
         refreshProfile: fetchProfile,
         refreshUser: fetchProfile,
+        updateUserLocal: commitUser,
       }}
     >
       {children}

@@ -96,6 +96,8 @@ pnpm --filter server run sync:indexes     # Sync all 18 Mongoose model indexes
 pnpm --filter server run seed:admin       # Bootstrap initial Super Admin account
 pnpm --filter server run seed:subjects    # Seed official subjects & chapters
 pnpm --filter server run seed:blueprints  # Seed JEE / NEET / WBJEE / Board blueprints
+pnpm --filter server run migrate:fun-arenas  # Backfill Fun Arenas from existing Non-Academic questions (idempotent)
+pnpm --filter server run migrate:onboarding  # Grandfather existing users into onboarding.complete (idempotent)
 ```
 
 ---
@@ -105,7 +107,10 @@ pnpm --filter server run seed:blueprints  # Seed JEE / NEET / WBJEE / Board blue
 1. Set **Build Command**: `pnpm install && pnpm build`
 2. Set **Start Command**: `pnpm --filter server start`
 3. Configure the environment variables listed above in Render's Environment tab.
-4. Run `pnpm --filter server run sync:indexes` once after deploying schema/index updates.
+4. Run post-deploy migrations & index sync once after deploying:
+   - `pnpm --filter server run sync:indexes`
+   - `pnpm --filter server run migrate:fun-arenas`
+   - `pnpm --filter server run migrate:onboarding`
 5. Verify `/api/v1/health` returns `200 OK` with `"status": "ok"` and `"dbPingOk": true`.
 
 > Note on unused OpenAPI packages: `swagger-jsdoc` and `swagger-ui-express` remain listed in `server/package.json` without a mounted `/api/docs` route to avoid forcing lockfile regeneration on mobile environments; they can be safely removed with `pnpm --filter server remove swagger-jsdoc swagger-ui-express` whenever convenient.

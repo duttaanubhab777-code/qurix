@@ -17,6 +17,13 @@ export const listSubjects = async (query = {}) => {
     const regex = new RegExp(escapeRegex(query.search), "i");
     filter.$or = [{ name: regex }, { code: regex }, { slug: regex }];
   }
+  if (query.classLevel) {
+    const subjectIds = await Chapter.distinct("subjectId", {
+      isActive: true,
+      classLevels: query.classLevel,
+    });
+    filter._id = { $in: subjectIds };
+  }
 
   const [items, total] = await Promise.all([
     Subject.find(filter)

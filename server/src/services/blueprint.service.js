@@ -20,13 +20,34 @@ export const listBlueprints = async (query = {}, { isPrivileged = false } = {}) 
     filter.status = query.status;
   }
 
+  const andClauses = [];
   if (query.domain) filter.domain = query.domain;
-  if (query.examId) filter.examId = query.examId;
+  if (query.examIds) {
+    const ids = String(query.examIds)
+      .split(",")
+      .map((v) => v.trim())
+      .filter((v) => /^[a-f\d]{24}$/i.test(v));
+    if (ids.length > 0) filter.examId = { $in: ids };
+  } else if (query.examId) {
+    filter.examId = query.examId;
+  }
   if (query.categorySlug) filter.categorySlug = query.categorySlug;
   if (query.term) filter.term = query.term;
+  if (query.classLevel) {
+    andClauses.push({
+      $or: [
+        { classLevels: { $size: 0 } },
+        { classLevels: { $exists: false } },
+        { classLevels: query.classLevel },
+      ],
+    });
+  }
   if (query.search) {
     const regex = new RegExp(escapeRegex(query.search), "i");
-    filter.$or = [{ title: regex }, { code: regex }];
+    andClauses.push({ $or: [{ title: regex }, { code: regex }] });
+  }
+  if (andClauses.length > 0) {
+    filter.$and = andClauses;
   }
 
   const [items, total] = await Promise.all([

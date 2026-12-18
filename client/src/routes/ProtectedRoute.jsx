@@ -1,8 +1,10 @@
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 
-export default function ProtectedRoute({ children }) {
-  const { isAuthenticated, loading, connectionError, refreshProfile } = useAuth();
+const STAFF_ROLES = new Set(["TEACHER", "ADMIN", "SUPER_ADMIN"]);
+
+export default function ProtectedRoute({ children, allowUnboarded = false }) {
+  const { user, isAuthenticated, loading, connectionError, refreshProfile } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -33,6 +35,19 @@ export default function ProtectedRoute({ children }) {
 
   if (!isAuthenticated) {
     return <Navigate to="/login" state={{ from: location }} replace />;
+  }
+
+  // Mandatory onboarding gate for STUDENT accounts without onboarding.completedAt.
+  // Staff bypass; never block /welcome itself or an in-progress /test/:attemptId runner.
+  const isStudent = user?.role === "STUDENT";
+  const isOnboarded = Boolean(user?.onboarding?.completedAt);
+  const isExemptPath =
+    allowUnboarded ||
+    location.pathname === "/welcome" ||
+    location.pathname.startsWith("/test/");
+
+  if (isStudent && !isOnboarded && !isExemptPath && !STAFF_ROLES.has(user?.role)) {
+    return <Navigate to="/welcome" state={{ from: location }} replace />;
   }
 
   return children ?? <Outlet />;

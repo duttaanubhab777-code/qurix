@@ -4,6 +4,8 @@ import { useAuth } from "../../context/AuthContext.jsx";
 import { useDebounce } from "../../hooks/useDebounce.js";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { questionApi } from "../../services/question.api.js";
+import { funArenaApi } from "../../services/funArena.api.js";
+import { useStudentProfile } from "../../hooks/useStudentProfile.js";
 import { getErrorMessage } from "../../utils/format.js";
 import { PYQ_EXAM_OPTIONS, formatPyqBadgeText, isPyqSource } from "../../utils/pyq.js";
 import MathText from "../../components/common/MathText.jsx";
@@ -70,7 +72,23 @@ const STATUS_BADGE = {
   REJECTED: "bg-red-50 text-red-700 border-red-200",
 };
 
+const DOMAIN_OPTIONS = [
+  { value: "", label: "All Domains" },
+  { value: "ACADEMIC", label: "Academic" },
+  { value: "NON_ACADEMIC", label: "Fun Arenas" },
+];
+
+const CLASS_OPTIONS = [
+  { value: "", label: "All Classes" },
+  { value: "11", label: "Class 11" },
+  { value: "12", label: "Class 12" },
+];
+
 const EMPTY_FILTERS = {
+  domain: "",
+  classLevel: "",
+  categorySlug: "",
+  topicSlug: "",
   subjectId: "",
   chapterId: "",
   type: "",
@@ -84,12 +102,19 @@ const EMPTY_FILTERS = {
 };
 
 export default function QuestionBankPage() {
-  const { isAdmin } = useAuth();
+  const { isAdmin, user } = useAuth();
+  const profile = useStudentProfile();
   const navigate = useNavigate();
 
   const [subjects, setSubjects] = useState([]);
   const [chapters, setChapters] = useState([]);
   const [exams, setExams] = useState([]);
+  const [funArenas, setFunArenas] = useState([]);
+  const [selectedIds, setSelectedIds] = useState(() => new Set());
+  const [moveModalOpen, setMoveModalOpen] = useState(false);
+  const [moveArenaSlug, setMoveArenaSlug] = useState("");
+  const [moveSpotlightSlug, setMoveSpotlightSlug] = useState("");
+  const [movingSpotlight, setMovingSpotlight] = useState(false);
   const requestIdRef = useRef(0);
   const [questions, setQuestions] = useState([]);
   const [revealedIds, setRevealedIds] = useState(() => new Set());
@@ -120,6 +145,10 @@ export default function QuestionBankPage() {
       .listExams({ isActive: true, limit: 100 })
       .then((res) => setExams(res?.data?.exams || []))
       .catch(() => {});
+    funArenaApi
+      .list({ activeOnly: false })
+      .then((res) => setFunArenas(res?.data?.items || res?.data?.arenas || []))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -128,15 +157,19 @@ export default function QuestionBankPage() {
       return;
     }
     catalogueApi
-      .listChapters({ subjectId: filters.subjectId, limit: 200 })
+      .listChapters({
+        subjectId: filters.subjectId,
+        limit: 200,
+        ...(filters.classLevel ? { classLevel: filters.classLevel } : {}),
+      })
       .then((res) => setChapters(res?.data?.chapters || []))
       .catch(() => setChapters([]));
-  }, [filters.subjectId]);
+  }, [filters.subjectId, filters.classLevel]);
 
   const subjectOptions = useMemo(
     () => [
       { value: "", label: "All Subjects" },
-      ...subjects.map((s) => ({ value: s._id, label: s.name, sublabel: s.code })),
+      ...subjects.map((s) => ({ value: s._id, label: s.title || s.name, sublabel: s.code })),
     ],
     [subjects]
   );
@@ -169,9 +202,99 @@ export default function QuestionBankPage() {
     setFilters((prev) => ({ ...prev, ...patch }));
   };
 
+  const arenaOptions = useMemo(
+    () => [
+      { value: "", label: "All Fun Arenas" },
+      ...funArenas.map((a) => ({
+        value: a.slug,
+        label: a.name,
+        sublabel: `${a.questionCount ?? 0} Qs`,
+      })),
+    ],
+    [funArenas]
+  );
+
+  const activeArenaForFilter = useMemo(
+    () => funArenas.find((a) => a.slug === filters.categorySlug) || null,
+    [funArenas, filters.categorySlug]
+  );
+
+  const spotlightOptions = useMemo(() => {
+    const base = [
+      { value: "", label: "All Spotlights" },
+      { value: "__unsorted__", label: "Unsorted (no spotlight)" },
+    ];
+    if (!activeArenaForFilter) return base;
+    return [
+      ...base,
+      ...(activeArenaForFilter.spotlights || []).map((s) => ({
+        value: s.slug,
+        label: s.title || s.name,
+        sublabel: s.year ? `${s.year} • ${s.questionCount ?? 0} Qs` : `${s.questionCount ?? 0} Qs`,
+      })),
+    ];
+  }, [activeArenaForFilter]);
+
+  const moveTargetArena = useMemo(
+    () => funArenas.find((a) => a.slug === moveArenaSlug) || null,
+    [funArenas, moveArenaSlug]
+  );
+
   const clearFilters = () => {
     setPage(1);
     setFilters(EMPTY_FILTERS);
+  };
+
+  const resetToMyDefaults = () => {
+    setPage(1);
+    const defaultClass = profile.classLevels?.length === 1 ? profile.classLevels[0] : "";
+    const defaultLang = profile.language === "BN" ? "BN" : profile.language === "EN" ? "EN" : "";
+    setFilters({
+      ...EMPTY_FILTERS,
+      domain: profile.persona === "FUN_EXPLORER" ? "NON_ACADEMIC" : "",
+      classLevel: defaultClass,
+      language: defaultLang,
+    });
+  };
+
+  const toggleSelectQuestion = (id) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const openMoveModal = () => {
+    const firstSelected = questions.find((q) => selectedIds.has(q._id));
+    setMoveArenaSlug(filters.categorySlug || firstSelected?.categorySlug || funArenas[0]?.slug || "");
+    setMoveSpotlightSlug("");
+    setMoveModalOpen(true);
+  };
+
+  const handleBulkMoveSpotlight = async () => {
+    if (!moveArenaSlug || selectedIds.size === 0) return;
+    setMovingSpotlight(true);
+    try {
+      const res = await questionApi.bulkAssignSpotlight({
+        questionIds: Array.from(selectedIds),
+        categorySlug: moveArenaSlug,
+        topicSlug: moveSpotlightSlug || "",
+      });
+      const count = res?.data?.modifiedCount ?? selectedIds.size;
+      setNotice({
+        type: "success",
+        text: `Updated spotlight on ${count} question${count === 1 ? "" : "s"}.`,
+      });
+      setSelectedIds(new Set());
+      setMoveModalOpen(false);
+      fetchQuestions();
+    } catch (err) {
+      setNotice({ type: "error", text: getErrorMessage(err, "Could not update spotlight") });
+    } finally {
+      setMovingSpotlight(false);
+    }
   };
 
   const toggleRevealAnswer = (id) => {
@@ -199,6 +322,10 @@ export default function QuestionBankPage() {
     setLoading(true);
     setRevealedIds(new Set());
     const params = { page, limit: PAGE_SIZE, includeAnswer: true };
+    if (filters.domain) params.domain = filters.domain;
+    if (filters.classLevel) params.classLevel = filters.classLevel;
+    if (filters.categorySlug) params.categorySlug = filters.categorySlug;
+    if (filters.topicSlug) params.topicSlug = filters.topicSlug;
     if (filters.subjectId) params.subjectId = filters.subjectId;
     if (filters.subjectId && filters.chapterId) params.chapterId = filters.chapterId;
     if (filters.type) params.type = filters.type;
@@ -247,6 +374,10 @@ export default function QuestionBankPage() {
       });
   }, [
     page,
+    filters.domain,
+    filters.classLevel,
+    filters.categorySlug,
+    filters.topicSlug,
     filters.subjectId,
     filters.chapterId,
     filters.type,
@@ -336,6 +467,56 @@ export default function QuestionBankPage() {
 
       {/* Filters */}
       <div className="rounded-3xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-xs space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <PopupSelect
+            value={filters.domain}
+            onChange={(val) =>
+              updateFilter({
+                domain: val,
+                ...(val === "NON_ACADEMIC"
+                  ? { subjectId: "", chapterId: "", classLevel: "" }
+                  : { categorySlug: "", topicSlug: "" }),
+              })
+            }
+            options={DOMAIN_OPTIONS}
+            placeholder="All Domains"
+          />
+
+          {filters.domain === "NON_ACADEMIC" ? (
+            <>
+              <PopupSelect
+                value={filters.categorySlug}
+                onChange={(val) => updateFilter({ categorySlug: val, topicSlug: "" })}
+                options={arenaOptions}
+                placeholder="All Fun Arenas"
+                searchable
+              />
+              <PopupSelect
+                value={filters.topicSlug}
+                onChange={(val) => updateFilter({ topicSlug: val })}
+                options={spotlightOptions}
+                placeholder="All Spotlights"
+                searchable
+              />
+            </>
+          ) : (
+            <PopupSelect
+              value={filters.classLevel}
+              onChange={(val) => updateFilter({ classLevel: val, chapterId: "" })}
+              options={CLASS_OPTIONS}
+              placeholder="All Classes"
+            />
+          )}
+
+          <button
+            type="button"
+            onClick={resetToMyDefaults}
+            className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors"
+          >
+            Reset to my defaults
+          </button>
+        </div>
+
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <div className="relative sm:col-span-2">
             <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -462,6 +643,15 @@ export default function QuestionBankPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {isAdmin && selectedIds.size > 0 && (
+              <button
+                type="button"
+                onClick={openMoveModal}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-fuchsia-600 px-3 py-1 text-xs font-bold text-white hover:bg-fuchsia-700 transition-colors"
+              >
+                Move {selectedIds.size} to Spotlight…
+              </button>
+            )}
             {questions.length > 0 && (
               <button
                 type="button"
@@ -535,6 +725,15 @@ export default function QuestionBankPage() {
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                      {isAdmin && q.domain === "NON_ACADEMIC" && (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.has(q._id)}
+                          onChange={() => toggleSelectQuestion(q._id)}
+                          aria-label={`Select question ${q._id}`}
+                          className="h-4 w-4 rounded border-slate-300 accent-fuchsia-600"
+                        />
+                      )}
                       <span
                         className={`rounded-full border px-2.5 py-0.5 ${
                           STATUS_BADGE[q.status] || STATUS_BADGE.DRAFT
@@ -562,6 +761,21 @@ export default function QuestionBankPage() {
                       {q.marks && (
                         <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-emerald-700">
                           +{q.marks.positive ?? 4}/-{q.marks.negative ?? 0}
+                        </span>
+                      )}
+                      {Array.isArray(q.academic?.classLevels) && q.academic.classLevels.length > 0 && (
+                        <span className="rounded-full bg-sky-50 px-2.5 py-0.5 text-sky-700">
+                          Class {q.academic.classLevels.join("/")}
+                        </span>
+                      )}
+                      {q.categorySlug && (
+                        <span className="rounded-full bg-fuchsia-50 px-2.5 py-0.5 text-fuchsia-700">
+                          {q.categorySlug}
+                        </span>
+                      )}
+                      {q.topicSlug && q.domain === "NON_ACADEMIC" && (
+                        <span className="rounded-full bg-purple-50 px-2.5 py-0.5 text-purple-700">
+                          {q.topicSlug}
                         </span>
                       )}
                       {q.subjectId?.name && (
@@ -871,6 +1085,57 @@ export default function QuestionBankPage() {
           <strong className="text-slate-900">{deleteTarget?.subjectId?.name || "the bank"}</strong>?
           Existing student attempts remain intact, but this question will no longer appear in future tests.
         </p>
+      </Modal>
+
+      {/* Bulk Move to Spotlight modal */}
+      <Modal
+        open={moveModalOpen}
+        onClose={() => !movingSpotlight && setMoveModalOpen(false)}
+        title="Move to Fun Spotlight"
+        subtitle={`Assign ${selectedIds.size} selected question${selectedIds.size === 1 ? "" : "s"} to an Arena and Spotlight without changing approval status.`}
+        footer={
+          <>
+            <Button variant="outline" size="sm" onClick={() => setMoveModalOpen(false)} disabled={movingSpotlight}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              loading={movingSpotlight}
+              disabled={!moveArenaSlug}
+              onClick={handleBulkMoveSpotlight}
+            >
+              Apply Spotlight
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <PopupSelect
+            label="Fun Arena"
+            value={moveArenaSlug}
+            onChange={(val) => {
+              setMoveArenaSlug(val);
+              setMoveSpotlightSlug("");
+            }}
+            options={funArenas.map((a) => ({ value: a.slug, label: a.name }))}
+            placeholder="Select Arena"
+          />
+          <PopupSelect
+            label="Spotlight (leave blank for Unsorted)"
+            value={moveSpotlightSlug}
+            onChange={setMoveSpotlightSlug}
+            options={[
+              { value: "", label: "Unsorted (no spotlight)" },
+              ...(moveTargetArena?.spotlights || []).map((s) => ({
+                value: s.slug,
+                label: s.title || s.name,
+                sublabel: s.year ? String(s.year) : undefined,
+              })),
+            ]}
+            placeholder="Select Spotlight"
+          />
+        </div>
       </Modal>
     </div>
   );

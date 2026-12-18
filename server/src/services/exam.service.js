@@ -15,6 +15,8 @@ export const listExams = async (query = {}) => {
   }
   if (typeof query.isActive === "boolean") {
     filter.isActive = query.isActive;
+  } else if (typeof query.active === "boolean") {
+    filter.isActive = query.active;
   }
   if (query.search) {
     const regex = new RegExp(escapeRegex(query.search), "i");

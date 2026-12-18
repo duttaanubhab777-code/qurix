@@ -4,6 +4,10 @@ import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { resultApi } from "../../services/result.api.js";
 import { testApi } from "../../services/test.api.js";
+import { userApi } from "../../services/user.api.js";
+import { useStudentProfile } from "../../hooks/useStudentProfile.js";
+import PreferenceBar from "../../components/ui/PreferenceBar.jsx";
+import { useT } from "../../i18n/useT.js";
 import { formatDateIST, formatDuration, getErrorMessage, prettifySlug } from "../../utils/format.js";
 import {
   Card,
@@ -65,14 +69,19 @@ const QUICK_PRESETS = [
 
 export default function DashboardPage() {
   const { user } = useAuth();
+  const profile = useStudentProfile();
+  const { t } = useT(profile.language);
   const fetchDashboard = useCallback(async () => {
-    const [ovRes, activeRes] = await Promise.all([
+    const [ovRes, activeRes, recRes] = await Promise.all([
       resultApi.getOverview(),
       testApi.listActiveAttempts().catch(() => ({ data: { activeAttempts: [] } })),
+      userApi.getRecommendations?.().catch(() => ({ data: { blueprints: [], weakChapters: [] } })) ||
+        Promise.resolve({ data: { blueprints: [], weakChapters: [] } }),
     ]);
     return {
       overview: ovRes.data,
       activeAttempts: activeRes?.data?.activeAttempts || [],
+      recommendations: recRes?.data || { blueprints: [], weakChapters: [] },
     };
   }, []);
 
@@ -88,6 +97,7 @@ export default function DashboardPage() {
 
   const overview = dashData?.overview || null;
   const activeAttempts = dashData?.activeAttempts || [];
+  const recommendations = dashData?.recommendations || { blueprints: [], weakChapters: [] };
 
   const gam = overview?.gamification || user?.gamification || {};
   const summary = overview?.summary || {
@@ -117,8 +127,9 @@ export default function DashboardPage() {
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
               {getGreeting()}, {firstName}
             </h1>
-            <p className="max-w-xl text-sm text-white/80">
-              Keep your daily streak alive and target your weak topics to climb the leaderboard.
+            <p className="max-w-xl text-sm text-white/85">
+              {profile.personaConfig?.heroSubtitle?.[profile.language] ||
+                "Keep your daily streak alive and target your weak topics to climb the leaderboard."}
             </p>
           </div>
           <Link to="/practice">
@@ -133,6 +144,53 @@ export default function DashboardPage() {
           </Link>
         </div>
       </section>
+
+      {/* Personalisation Bar (one-tap Change) */}
+      <PreferenceBar
+        classLevels={profile.classLevels}
+        examId={profile.targetExams?.[0]?._id || ""}
+        examName={profile.targetExams?.map((e) => e.name).filter(Boolean).join(", ") || ""}
+        language={profile.language}
+        exams={profile.allExams}
+        onSaveDefault={(patch) => profile.setPreferences(patch)}
+      />
+
+      {/* Recommended for you */}
+      {recommendations.blueprints?.length > 0 && (
+        <section aria-label="Recommended for you" className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-extrabold uppercase tracking-wide text-fg-muted">
+              {t("dashboard.recommended")}
+            </h2>
+            <Link to="/practice" className="text-xs font-bold text-primary hover:underline">
+              {t("practice.allExams")} →
+            </Link>
+          </div>
+          <div className="snap-carousel no-scrollbar">
+            {recommendations.blueprints.map((bp) => (
+              <Link
+                key={bp._id}
+                to="/practice"
+                state={{ blueprintId: bp._id, tab: "blueprints" }}
+                className="w-64 sm:w-72 rounded-2xl border border-border bg-surface p-4 shadow-xs transition hover:border-primary/50"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Badge tone="primary">{bp.examId?.name || bp.code}</Badge>
+                  {bp.classLevels?.length > 0 && (
+                    <span className="text-[11px] font-bold text-fg-muted">
+                      Class {bp.classLevels.join("/")}
+                    </span>
+                  )}
+                </div>
+                <p className="mt-2 line-clamp-2 text-sm font-bold text-fg">{bp.title}</p>
+                <p className="mt-1 text-xs text-fg-muted">
+                  {bp.totalMarks} marks · {Math.round((bp.durationSeconds || 0) / 60)} min
+                </p>
+              </Link>
+            ))}
+          </div>
+        </section>
+      )}
 
       {loadError && (
         <ErrorState

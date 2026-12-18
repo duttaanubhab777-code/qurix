@@ -1,15 +1,19 @@
+import { useEffect, useMemo, useState } from "react";
 import PopupSelect from "../../components/ui/PopupSelect.jsx";
 import Spinner from "../../components/ui/Spinner.jsx";
+import { funArenaApi } from "../../services/funArena.api.js";
 import { Chip, Field, inputCls, labelCls } from "./StudioParts.jsx";
 import { FUN_CATEGORIES } from "./questionProfiles.js";
 import { normalizeSlug } from "./questionForm.js";
 
 /**
- * Step 1: Adaptive Syllabus (Subject -> Chapter -> Topic) or Fun Quiz Category picker.
+ * Step 1: Adaptive Syllabus (Class -> Subject -> Chapter -> Topic) or Fun Arena -> Spotlight picker.
  */
 export default function SyllabusSection({
   domain,
   profile,
+  classLevels,
+  setClassLevels,
   categorySlug,
   setCategorySlug,
   subjectId,
@@ -35,51 +39,141 @@ export default function SyllabusSection({
   onOpenChapterModal,
   onOpenTopicModal,
 }) {
+  const [arenas, setArenas] = useState([]);
+
+  useEffect(() => {
+    if (domain !== "NON_ACADEMIC") return;
+    funArenaApi
+      .list({ activeOnly: false })
+      .then((res) => setArenas(res?.data?.items || res?.data?.arenas || []))
+      .catch(() => {});
+  }, [domain]);
+
+  const activeArena = useMemo(
+    () => arenas.find((a) => a.slug === categorySlug) || null,
+    [arenas, categorySlug]
+  );
+
+  const arenaOptions = useMemo(() => {
+    if (arenas.length > 0) {
+      return arenas.map((a) => ({
+        value: a.slug,
+        label: a.name,
+        sublabel: `${a.questionCount ?? 0} Qs`,
+      }));
+    }
+    return FUN_CATEGORIES.map((c) => ({ value: c.value, label: c.label }));
+  }, [arenas]);
+
+  const spotlightOptions = useMemo(() => {
+    const base = [{ value: "", label: "Unsorted (no spotlight)" }];
+    if (!activeArena?.spotlights?.length) return base;
+    return [
+      ...base,
+      ...activeArena.spotlights.map((s) => ({
+        value: s.slug,
+        label: s.title || s.name,
+        sublabel: s.year ? `${s.year}` : undefined,
+      })),
+    ];
+  }, [activeArena]);
+
   if (domain === "NON_ACADEMIC") {
-    const isCustom = !FUN_CATEGORIES.some((c) => c.value === categorySlug);
+    const knownArena = arenaOptions.some((a) => a.value === categorySlug);
+    const knownSpotlight = !topicSlug || spotlightOptions.some((s) => s.value === topicSlug);
     return (
-      <div className="space-y-3">
-        <p className={labelCls}>Quiz Category</p>
-        <div className="flex flex-wrap gap-2">
-          {FUN_CATEGORIES.map((c) => (
-            <Chip
-              key={c.value}
-              active={categorySlug === c.value}
-              onClick={() => setCategorySlug(c.value)}
-              activeClass="border-fuchsia-600 bg-gradient-to-b from-fuchsia-600 to-purple-600 text-white shadow-sm"
-            >
-              {c.label}
-            </Chip>
-          ))}
-        </div>
-        <Field
-          label="Or type a custom category"
-          hint="Letters, numbers and dashes only — e.g. cricket-trivia"
-        >
-          <input
-            type="text"
-            value={isCustom ? categorySlug : ""}
-            onChange={(e) => setCategorySlug(normalizeSlug(e.target.value))}
-            placeholder="cricket-trivia"
-            className={inputCls}
+      <div className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          <PopupSelect
+            label="Fun Arena"
+            value={knownArena ? categorySlug : ""}
+            onChange={(val) => {
+              setCategorySlug(val);
+              setTopicSlug("");
+            }}
+            options={arenaOptions}
+            placeholder="Select Fun Arena"
+            searchable
           />
-        </Field>
+          <PopupSelect
+            label="Spotlight (Movie / Sub-topic — Optional)"
+            value={knownSpotlight ? topicSlug : ""}
+            onChange={setTopicSlug}
+            options={spotlightOptions}
+            placeholder="Unsorted (no spotlight)"
+            searchable
+          />
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="Or type a custom Arena slug"
+            hint="Letters, numbers and dashes only — e.g. cricket-trivia"
+          >
+            <input
+              type="text"
+              value={!knownArena ? categorySlug : ""}
+              onChange={(e) => setCategorySlug(normalizeSlug(e.target.value))}
+              placeholder="cricket-trivia"
+              className={inputCls}
+            />
+          </Field>
+          <Field
+            label="Or type a custom Spotlight slug"
+            hint="e.g. avengers-endgame, naruto, ipl-2025"
+          >
+            <input
+              type="text"
+              value={!knownSpotlight ? topicSlug : ""}
+              onChange={(e) => setTopicSlug(normalizeSlug(e.target.value))}
+              placeholder="avengers-endgame"
+              className={inputCls}
+            />
+          </Field>
+        </div>
       </div>
     );
   }
 
+  const toggleClassLevel = (cls) => {
+    if (!setClassLevels) return;
+    setClassLevels((prev) => {
+      const list = Array.isArray(prev) ? prev : [];
+      if (list.includes(cls)) {
+        return list.length > 1 ? list.filter((c) => c !== cls) : list;
+      }
+      return [...list, cls].sort();
+    });
+  };
+
   return (
     <div className="space-y-4">
-      {profile.term && (
-        <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-          <span className="rounded-full bg-sky-100 px-3 py-1 text-sky-800">
-            {profile.label} • Class {profile.classLevels[0]}
-          </span>
-          <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">
-            Showing {profile.term.replace("_", " ")} chapters
-          </span>
-        </div>
-      )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {profile.term && (
+          <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+            <span className="rounded-full bg-sky-100 px-3 py-1 text-sky-800">
+              {profile.label} • Class {profile.classLevels[0]}
+            </span>
+            <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600">
+              Showing {profile.term.replace("_", " ")} chapters
+            </span>
+          </div>
+        )}
+        {setClassLevels && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className={labelCls + " mr-1 !mb-0"}>Class:</span>
+            {["11", "12"].map((cls) => (
+              <Chip
+                key={cls}
+                active={Array.isArray(classLevels) && classLevels.includes(cls)}
+                onClick={() => toggleClassLevel(cls)}
+              >
+                Class {cls}
+              </Chip>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="grid gap-4 sm:grid-cols-3">
         {/* Subject */}

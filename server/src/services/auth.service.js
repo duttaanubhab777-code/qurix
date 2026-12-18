@@ -31,8 +31,15 @@ export const formatUserResponse = (userDoc) => {
     isEmailVerified: user.isEmailVerified,
     avatarUrl: user.avatarUrl,
     classLevels: user.classLevels || [],
+    targetExamIds: (user.targetExamIds || []).map((id) =>
+      id && id._id ? id._id.toString() : id.toString()
+    ),
     assignedSubjectIds: (user.assignedSubjectIds || []).map((id) => id.toString()),
     preferences: user.preferences || { theme: "system", language: "EN", motion: "auto" },
+    onboarding: {
+      completedAt: user.onboarding?.completedAt || null,
+      version: user.onboarding?.version ?? 1,
+    },
     leaderboardOptOut: Boolean(user.leaderboardOptOut),
     gamification: user.gamification,
   };

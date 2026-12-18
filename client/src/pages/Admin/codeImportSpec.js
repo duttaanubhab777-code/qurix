@@ -330,9 +330,14 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
     const matchedSubject = findSubject(subjectName);
     const chapterTitle = String(raw.chapter || defaults.chapter || "").trim();
     const topicTitle = String(raw.topic || defaults.topic || "").trim();
-    const classLevel = raw.classLevel ?? defaults.classLevel ?? profile.classLevel ?? null;
+    const rawClasses = raw.classLevels ?? defaults.classLevels ?? (raw.class ? [raw.class] : null);
+    const classLevels = Array.isArray(rawClasses)
+      ? [...new Set(rawClasses.map((c) => String(c).trim()).filter((c) => c === "11" || c === "12"))]
+      : [];
+    const classLevel = raw.classLevel ?? raw.class ?? defaults.classLevel ?? classLevels[0] ?? profile.classLevel ?? null;
     const term = raw.term || defaults.term || profile.term || "";
-    const funCategory = raw.funCategory || defaults.funCategory || "GENERAL_KNOWLEDGE";
+    const funCategory = raw.arena || raw.categorySlug || raw.funCategory || defaults.arena || defaults.categorySlug || defaults.funCategory || "GENERAL_KNOWLEDGE";
+    const spotlightSlug = normalizeSlug(raw.spotlight || raw.topicSlug || defaults.spotlight || "");
 
     // Options (always preserved in exact A, B, C, D order — never shuffled!)
     const rawOpts = Array.isArray(raw.options) ? raw.options : [];
@@ -498,8 +503,10 @@ export const parseQurixCodePack = (rawInput, { subjects = [], exams = [] } = {})
       chapterTitle,
       topicTitle,
       classLevel,
+      classLevels,
       term,
       funCategory,
+      spotlightSlug,
       examIds: matchedExamIds,
       text,
       options,
@@ -611,7 +618,12 @@ export const buildCodeItemPayload = (item, { subjectId, chapterId, topicSlug, pa
     payload.chapterId = chapterId;
     if (topicSlug) payload.topicSlug = topicSlug;
     payload.academic = {
-      classLevels: item.classLevel ? [String(item.classLevel)] : [],
+      classLevels:
+        Array.isArray(item.classLevels) && item.classLevels.length > 0
+          ? item.classLevels
+          : item.classLevel
+            ? [String(item.classLevel)]
+            : [],
       boardIds: [],
       examIds: Array.isArray(item.examIds) ? item.examIds : [],
       term: item.term || null,
@@ -622,6 +634,8 @@ export const buildCodeItemPayload = (item, { subjectId, chapterId, topicSlug, pa
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-|-$/g, "");
     payload.categorySlug = rawCat || "general-knowledge";
+    const resolvedSpot = item.spotlightSlug || normalizeSlug(item.topicTitle || "");
+    if (resolvedSpot) payload.topicSlug = resolvedSpot;
   }
 
   if (OPTION_BASED_TYPES.has(item.type)) {

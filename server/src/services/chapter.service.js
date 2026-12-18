@@ -39,7 +39,13 @@ export const listChapters = async (query = {}) => {
   });
   const filter = {};
 
-  if (query.subjectId) {
+  if (query.subjectIds) {
+    const ids = String(query.subjectIds)
+      .split(",")
+      .map((v) => v.trim())
+      .filter((v) => /^[a-f\d]{24}$/i.test(v));
+    if (ids.length > 0) filter.subjectId = { $in: ids };
+  } else if (query.subjectId) {
     filter.subjectId = query.subjectId;
   }
   if (query.classLevel) {

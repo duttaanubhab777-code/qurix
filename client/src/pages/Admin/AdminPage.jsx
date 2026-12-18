@@ -1533,6 +1533,8 @@ export default function AdminPage() {
     <SyllabusSection
       domain={domain}
       profile={profile}
+      classLevels={classLevels}
+      setClassLevels={setClassLevels}
       categorySlug={categorySlug}
       setCategorySlug={setCategorySlug}
       subjectId={subjectId}

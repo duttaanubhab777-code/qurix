@@ -115,6 +115,7 @@ export default function BlueprintEditorSheet({
   const [title, setTitle] = useState("");
   const [code, setCode] = useState("");
   const [examId, setExamId] = useState("");
+  const [classLevels, setClassLevels] = useState([]);
   const [durationMin, setDurationMin] = useState(60);
   const [sections, setSections] = useState([makeDefaultSection(0)]);
   const [chapterSearchBySec, setChapterSearchBySec] = useState({});
@@ -130,6 +131,7 @@ export default function BlueprintEditorSheet({
       setTitle(editingBp.title || "");
       setCode(editingBp.code || "");
       setExamId(extractId(editingBp.examId));
+      setClassLevels(Array.isArray(editingBp.classLevels) ? editingBp.classLevels.map(String) : []);
       setDurationMin(Math.max(5, Math.round((editingBp.durationSeconds || 3600) / 60)));
       const loadedSections =
         Array.isArray(editingBp.sections) && editingBp.sections.length > 0
@@ -140,6 +142,7 @@ export default function BlueprintEditorSheet({
       setTitle("");
       setCode("");
       setExamId("");
+      setClassLevels([]);
       setDurationMin(60);
       setSections([makeDefaultSection(0)]);
     }
@@ -318,6 +321,7 @@ export default function BlueprintEditorSheet({
         payload: {
           title: trimmedTitle,
           examId: examId || null,
+          classLevels,
           durationSeconds,
           totalMarks: computedTotal,
           sections: formattedSections,
@@ -331,6 +335,7 @@ export default function BlueprintEditorSheet({
           code: safeCode,
           domain: "ACADEMIC",
           ...(examId && { examId }),
+          classLevels,
           durationSeconds,
           totalMarks: computedTotal,
           sections: formattedSections,
@@ -428,6 +433,32 @@ export default function BlueprintEditorSheet({
             />
           </Field>
         </div>
+
+        <Field label="Target Classes (leave empty for All Classes)">
+          <div className="flex flex-wrap gap-2">
+            {["11", "12"].map((cls) => {
+              const active = classLevels.includes(cls);
+              return (
+                <button
+                  key={cls}
+                  type="button"
+                  onClick={() =>
+                    setClassLevels((prev) =>
+                      prev.includes(cls) ? prev.filter((c) => c !== cls) : [...prev, cls].sort()
+                    )
+                  }
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                    active
+                      ? "border-primary bg-primary text-primary-fg"
+                      : "border-line bg-surface text-fg-muted hover:text-fg"
+                  }`}
+                >
+                  Class {cls}
+                </button>
+              );
+            })}
+          </div>
+        </Field>
 
         {/* Sections & Syllabus Builder */}
         <div className="space-y-3">

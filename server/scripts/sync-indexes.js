@@ -17,7 +17,8 @@ import {
   UploadBatch,
   UploadAsset,
   AuditLog,
-  Notification
+  Notification,
+  FunArena
 } from "../src/models/index.js";
 import { AppSetting } from "../src/models/app-setting.model.js";
 
@@ -39,7 +40,8 @@ const MODELS = [
   UploadAsset,
   AuditLog,
   Notification,
-  AppSetting
+  AppSetting,
+  FunArena
 ];
 
 const run = async () => {

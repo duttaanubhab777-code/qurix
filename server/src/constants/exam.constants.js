@@ -5,3 +5,5 @@ export const EXAM_CATEGORIES = Object.freeze({
 });
 
 export const EXAM_CATEGORY_VALUES = Object.values(EXAM_CATEGORIES);
+
+export const CLASS_LEVELS = Object.freeze(["11", "12"]);

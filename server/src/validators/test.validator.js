@@ -37,6 +37,9 @@ export const generateAutoTestSchema = z.object({
       chapterIds: z.array(objectIdSchema).optional().default([]),
       topicSlugs: z.array(z.string().trim().toLowerCase().min(1)).optional().default([]),
       categorySlug: z.string().trim().toLowerCase().max(100).optional(),
+      categorySlugs: z.array(z.string().trim().toLowerCase().min(1).max(100)).optional().default([]),
+      classLevels: z.array(z.string().trim().min(1).max(20)).max(5).optional().default([]),
+      classLevel: z.string().trim().min(1).max(20).optional(),
       questionTypes: z.array(z.enum(QUESTION_TYPE_VALUES)).optional().default([]),
       isPyq: z.boolean().optional(),
       years: z.array(z.coerce.number().int().min(1950).max(2100)).optional().default([]),
@@ -76,7 +79,8 @@ export const generateAutoTestSchema = z.object({
         }
         if (
           data.domain === QUESTION_DOMAINS.NON_ACADEMIC &&
-          !data.categorySlug
+          !data.categorySlug &&
+          (!data.categorySlugs || data.categorySlugs.length === 0)
         ) {
           ctx.addIssue({
             code: "custom",

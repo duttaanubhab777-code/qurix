@@ -60,6 +60,7 @@ export const updateChapterSchema = z.object({
   body: z
     .object({
       subjectId: objectIdSchema.optional(),
+    subjectIds: z.string().trim().max(600).optional(),
       title: z.string().trim().min(2).max(150).optional(),
       slug: slugFormatSchema.optional(),
       classLevels: z.array(z.string().trim().min(1).max(30)).optional(),

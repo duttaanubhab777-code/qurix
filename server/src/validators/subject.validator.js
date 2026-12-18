@@ -57,6 +57,7 @@ export const listSubjectsSchema = z.object({
   query: z.object({
     isActive: booleanQuerySchema.optional(),
     search: z.string().trim().max(100).optional(),
+    classLevel: z.string().trim().min(1).max(30).optional(),
     ...cataloguePaginationQueryFields,
   }),
 });

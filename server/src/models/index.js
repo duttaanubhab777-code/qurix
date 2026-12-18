@@ -24,3 +24,4 @@ export { PointTransaction } from "./point-transaction.model.js";
 export { UploadBatch, UploadAsset } from "./upload.model.js";
 export { AuditLog } from "./audit-log.model.js";
 export { Notification } from "./notification.model.js";
+export { FunArena } from "./fun-arena.model.js";

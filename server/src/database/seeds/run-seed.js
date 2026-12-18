@@ -2,6 +2,7 @@ import { connectDatabase, disconnectDatabase } from "../../config/database.js";
 import { logger } from "../../config/logger.js";
 import { seedSubjectsAndChapters } from "./subjects.seed.js";
 import { seedExamsAndBlueprints } from "./exam-blueprints.seed.js";
+import { seedFunArenas } from "./fun-arenas.seed.js";
 
 const runAllSeeds = async () => {
   logger.info("Starting Qurix database seed runner...");
@@ -11,6 +12,7 @@ const runAllSeeds = async () => {
 
     const subjectResult = await seedSubjectsAndChapters();
     const examResult = await seedExamsAndBlueprints();
+    const arenaResult = await seedFunArenas();
 
     logger.info(
       {
@@ -18,6 +20,7 @@ const runAllSeeds = async () => {
         chapters: subjectResult.chaptersSeeded,
         exams: examResult.examsSeeded,
         blueprints: examResult.blueprintsSeeded,
+        funArenas: arenaResult.arenasSeeded,
       },
       "Qurix database seeding finished successfully"
     );

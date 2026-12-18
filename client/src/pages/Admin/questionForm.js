@@ -294,7 +294,7 @@ export const buildQuestionPayload = (form, { status, allowDuplicate = false } = 
             : { isPyq: false, examCode: null, year: null, shift: null, reference: "" },
         }
       : { categorySlug: normalizeSlug(form.categorySlug) }),
-    topicSlug: academic ? form.topicSlug || null : null,
+    topicSlug: form.topicSlug ? (academic ? form.topicSlug : normalizeSlug(form.topicSlug)) : null,
     type,
     difficulty: form.difficulty,
     nature: form.nature || null,

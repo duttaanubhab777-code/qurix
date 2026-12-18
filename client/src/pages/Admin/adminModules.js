@@ -25,6 +25,13 @@ export const ADMIN_MODULES = [
     perm: "test:manage",
   },
   {
+    to: "/admin/fun-arenas",
+    label: "Fun Arenas",
+    shortLabel: "Arenas",
+    icon: LayersIcon,
+    perm: "test:manage",
+  },
+  {
     to: "/admin/passages",
     label: "Passages",
     shortLabel: "Passages",

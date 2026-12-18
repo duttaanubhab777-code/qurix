@@ -188,6 +188,8 @@ const testSchema = new mongoose.Schema(
             ],
             topicSlugs: { type: [String], default: [] },
             categorySlug: { type: String, default: null }, // যেমন "marvel-comics"
+            categorySlugs: { type: [String], default: [] },
+            classLevels: { type: [String], default: [] },
             isPyq: { type: Boolean, default: null },
             years: { type: [Number], default: [] }
         },

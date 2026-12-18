@@ -289,6 +289,9 @@ export default function AdminExamsBlueprintsPage() {
                       <Badge tone="primary">{bp.domain}</Badge>
                       <Badge tone={statusTone}>{bp.status || "DRAFT"}</Badge>
                       {linkedExamName ? <Badge tone="info">{linkedExamName}</Badge> : null}
+                      {Array.isArray(bp.classLevels) && bp.classLevels.length > 0 ? (
+                        <Badge tone="neutral">Class {bp.classLevels.join(" & ")}</Badge>
+                      ) : null}
                     </div>
                     <span className="shrink-0 text-xs font-bold text-fg">
                       {bp.totalMarks} Marks

@@ -14,6 +14,7 @@ import {
   reviewQuestionSchema,
   bulkReviewQuestionsSchema,
   checkDuplicateQuestionSchema,
+  bulkAssignSpotlightSchema,
 } from "../validators/question.validator.js";
 
 const router = Router();
@@ -45,6 +46,12 @@ router.post(
   ...canEdit,
   validate(bulkCreateQuestionsSchema),
   questionController.bulkCreateQuestions
+);
+router.post(
+  "/bulk-assign-spotlight",
+  ...canEdit,
+  validate(bulkAssignSpotlightSchema),
+  questionController.bulkAssignSpotlight
 );
 router.patch(
   "/bulk-review",

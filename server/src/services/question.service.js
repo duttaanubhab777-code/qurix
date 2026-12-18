@@ -333,7 +333,7 @@ export const bulkCheckDuplicateQuestions = async ({ subjectId, chapterId, items 
 
   const PoolModel = poolFilter.subjectId || poolFilter.chapterId ? AcademicQuestion : Question;
   const dbPool = await PoolModel.find(poolFilter)
-    .setOptions({ strictQuery: false })
+    .setOptions({ strictQuery: false, strictPopulate: false })
     .sort({ createdAt: -1 })
     .limit(400)
     .select("_id content.text content.assets.phash content.assets.ocrText options source status")
@@ -530,7 +530,9 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   const chapterOid = toObjectId(query.chapterId);
   if (chapterOid) filter.chapterId = chapterOid;
 
-  if (query.topicSlug) filter.topicSlug = query.topicSlug;
+  if (query.topicSlug && query.topicSlug !== "__unsorted__") {
+    filter.topicSlug = query.topicSlug;
+  }
 
   const examOid = toObjectId(query.examId);
   if (examOid) filter["academic.examIds"] = examOid;
@@ -544,6 +546,15 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   if (query.tag) filter.tags = query.tag;
 
   const andConditions = [];
+  if (query.topicSlug === "__unsorted__") {
+    andConditions.push({
+      $or: [
+        { topicSlug: null },
+        { topicSlug: "" },
+        { topicSlug: { $exists: false } },
+      ],
+    });
+  }
 
   // PYQ ফিল্টারিং (isPyq, examCode alias-safe, year)
   if (query.isPyq === true) {
@@ -647,11 +658,11 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
     .sort({ createdAt: -1, _id: -1 })
     .skip(skip)
     .limit(safeLimit)
-    .populate("subjectId", "name slug code")
-    .populate("chapterId", "title slug term")
-    .populate("passageId", "title language difficulty")
-    .populate("academic.examIds", "name code category")
-    .populate("academic.boardIds", "name code category");
+    .populate({ path: "subjectId", select: "name slug code", strictPopulate: false })
+    .populate({ path: "chapterId", select: "title slug term", strictPopulate: false })
+    .populate({ path: "passageId", select: "title language difficulty", strictPopulate: false })
+    .populate({ path: "academic.examIds", select: "name code category", strictPopulate: false })
+    .populate({ path: "academic.boardIds", select: "name code category", strictPopulate: false });
 
   if (includeAnswer) {
     itemsQuery = itemsQuery.select("+answer +solution");
@@ -1478,4 +1489,66 @@ export const bulkCreateQuestions = async (
   }
 
   return payload;
+};
+
+export const bulkAssignSpotlight = async (
+  { questionIds, categorySlug, topicSlug },
+  auditCtx = {}
+) => {
+  const normalizedArena = String(categorySlug || "").trim().toLowerCase();
+  const normalizedSpotlight = topicSlug ? String(topicSlug).trim().toLowerCase() : null;
+
+  const docs = await Question.find({
+    _id: { $in: questionIds },
+  })
+    .select("_id domain categorySlug topicSlug status")
+    .lean();
+
+  if (docs.length !== questionIds.length) {
+    throw ApiError.notFound("One or more questions were not found");
+  }
+
+  for (const doc of docs) {
+    if (doc.domain !== QUESTION_DOMAINS.NON_ACADEMIC) {
+      throw ApiError.badRequest(
+        "Only NON_ACADEMIC questions can be assigned to a Fun Spotlight"
+      );
+    }
+    if (doc.categorySlug !== normalizedArena) {
+      throw ApiError.badRequest(
+        `Question ${doc._id} belongs to arena "${doc.categorySlug}", not "${normalizedArena}"`
+      );
+    }
+  }
+
+  // Pure re-tag: update only topicSlug; do NOT reset approval status or bump version
+  const res = await Question.updateMany(
+    {
+      _id: { $in: questionIds },
+      domain: QUESTION_DOMAINS.NON_ACADEMIC,
+      categorySlug: normalizedArena,
+    },
+    { $set: { topicSlug: normalizedSpotlight } }
+  );
+
+  await recordAuditLog({
+    ...auditCtx,
+    action: "QUESTIONS_BULK_SPOTLIGHT_ASSIGNED",
+    resourceType: "Question",
+    resourceId: docs[0]._id,
+    metadata: {
+      categorySlug: normalizedArena,
+      topicSlug: normalizedSpotlight,
+      questionCount: docs.length,
+      modifiedCount: res.modifiedCount ?? 0,
+      questionIds: questionIds.map(String),
+    },
+  });
+
+  return {
+    matchedCount: res.matchedCount ?? docs.length,
+    modifiedCount: res.modifiedCount ?? 0,
+    categorySlug: normalizedArena,
+    topicSlug: normalizedSpotlight,
+  };
 };

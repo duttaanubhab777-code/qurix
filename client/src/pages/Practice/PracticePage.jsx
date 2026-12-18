@@ -2,6 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { FUN_CATEGORIES } from "../Admin/questionProfiles.js";
+import { useStudentProfile } from "../../hooks/useStudentProfile.js";
+import { orderSubjectsForPersona } from "../../constants/personas.js";
+import { useLabels } from "../../constants/labels.js";
+import { useT } from "../../i18n/useT.js";
+import PreferenceBar from "../../components/ui/PreferenceBar.jsx";
+import FunArenaPicker from "../../components/ui/FunArenaPicker.jsx";
 import { useToast } from "../../context/ToastContext.jsx";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { testApi } from "../../services/test.api.js";
@@ -120,23 +126,61 @@ export default function PracticePage() {
   const toast = useToast();
   const navState = location.state || {};
 
-  const [tab, setTab] = useState(navState.tab === "custom" ? "custom" : "blueprints");
+  const profile = useStudentProfile();
+  const { t } = useT(profile.language);
+  const urlParams = useMemo(() => new URLSearchParams(location.search), [location.search]);
+
+  const [tab, setTab] = useState(
+    urlParams.get("tab") === "custom" || navState.tab === "custom" ? "custom" : "blueprints"
+  );
   useEffect(() => {
     if (location.state?.tab) setTab(location.state.tab);
-  }, [location.key]);
+    else if (urlParams.get("tab")) setTab(urlParams.get("tab"));
+  }, [location.key, urlParams]);
   const [step, setStep] = useState(1);
+  const [blueprintScope, setBlueprintScope] = useState("for_me");
 
   const [chapters, setChapters] = useState([]);
   const [actionError, setActionError] = useState("");
   const [busyId, setBusyId] = useState("");
 
-  // Custom Practice wizard state
-  const [language, setLanguage] = useState("EN");
-  const [domain, setDomain] = useState(navState.domain || "ACADEMIC");
-  const [examId, setExamId] = useState("");
+  // Custom Practice wizard state (seeded from student profile defaults, overridable per session)
+  const [classLevels, setClassLevels] = useState(() =>
+    profile.classLevels.length > 0 ? profile.classLevels : []
+  );
+  const [language, setLanguage] = useState(() => profile.language || "EN");
+  const [domain, setDomain] = useState(
+    () =>
+      urlParams.get("domain") ||
+      navState.domain ||
+      (profile.persona === "FUN" ? "NON_ACADEMIC" : "ACADEMIC")
+  );
+  const [examId, setExamId] = useState(() => profile.targetExams?.[0]?._id || "");
   const [subjectId, setSubjectId] = useState("");
   const [chapterId, setChapterId] = useState("");
-  const [categorySlug, setCategorySlug] = useState("pop-culture-fun");
+  const [selectedArenas, setSelectedArenas] = useState(() => {
+    const fromUrl = urlParams.get("arena");
+    return fromUrl ? [fromUrl] : ["marvel-studios"];
+  });
+  const [selectedSpotlights, setSelectedSpotlights] = useState([]);
+  const categorySlug = selectedArenas[0] || "marvel-studios";
+  const setCategorySlug = (slug) => setSelectedArenas(slug ? [slug] : []);
+  const domainLabels = useLabels(domain, language === "ALL" ? "EN" : language);
+
+  // Sync initial profile values once user profile loads if user hasn't edited yet
+  const [prefsTouched, setPrefsTouched] = useState(false);
+  useEffect(() => {
+    if (prefsTouched) return;
+    if (profile.classLevels.length > 0 && classLevels.length === 0) {
+      setClassLevels(profile.classLevels);
+    }
+    if (profile.language && language === "EN" && profile.language !== "EN") {
+      setLanguage(profile.language);
+    }
+    if (profile.targetExams?.[0]?._id && !examId) {
+      setExamId(profile.targetExams[0]._id);
+    }
+  }, [profile.classLevels, profile.language, profile.targetExams, prefsTouched]);
   const [questionCount, setQuestionCount] = useState(navState.count || 15);
   const [isPyq, setIsPyq] = useState(Boolean(navState.isPyq));
   const [selectedTypes, setSelectedTypes] = useState(() => {
@@ -181,10 +225,15 @@ export default function PracticePage() {
       return;
     }
     catalogueApi
-      .listChapters({ subjectId, isActive: true, limit: 100 })
+      .listChapters({
+        subjectId,
+        isActive: true,
+        limit: 100,
+        ...(classLevels.length === 1 ? { classLevel: classLevels[0] } : {}),
+      })
       .then((res) => setChapters(res?.data?.chapters || []))
       .catch(() => setChapters([]));
-  }, [subjectId]);
+  }, [subjectId, classLevels]);
 
   const examOptions = useMemo(
     () => [
@@ -198,18 +247,23 @@ export default function PracticePage() {
     [exams]
   );
 
+  const orderedSubjects = useMemo(
+    () => orderSubjectsForPersona(subjects, profile.persona),
+    [subjects, profile.persona]
+  );
+
   const subjectOptions = useMemo(
     () => [
       ...(examId
         ? [{ value: "", label: "All Subjects", sublabel: "Include all subjects for selected exam" }]
         : []),
-      ...subjects.map((s) => ({
+      ...orderedSubjects.map((s) => ({
         value: s._id,
         label: s.name,
         sublabel: s.code,
       })),
     ],
-    [subjects, examId]
+    [orderedSubjects, examId]
   );
 
   const chapterOptions = useMemo(
@@ -305,6 +359,7 @@ export default function PracticePage() {
             subjectIds: subjectId ? [subjectId] : [],
             chapterIds: chapterId ? [chapterId] : [],
             questionTypes: selectedTypes,
+            ...(classLevels.length > 0 && { classLevels }),
             questionCount: Number(questionCount),
             ...(isPyq && { isPyq: true }),
           }
@@ -313,10 +368,34 @@ export default function PracticePage() {
             testKind: "FUN_QUIZ",
             language,
             categorySlug: categorySlug.trim(),
+            ...(selectedArenas.length > 1 && { categorySlugs: selectedArenas }),
+            ...(selectedSpotlights.length > 0 && { topicSlugs: selectedSpotlights }),
             questionCount: Number(questionCount),
           };
     launchGeneratedTest(payload, "custom");
   };
+
+
+
+  const visibleBlueprints = useMemo(() => {
+    if (blueprintScope !== "for_me") return blueprints;
+    const myExamIds = new Set(
+      (profile.targetExams || []).map((e) => String(e._id || e.id))
+    );
+    const myClasses = new Set(classLevels.map(String));
+    if (myExamIds.size === 0 && myClasses.size === 0) return blueprints;
+    const filtered = blueprints.filter((bp) => {
+      const bpExamId = String(bp.examId?._id || bp.examId || "");
+      const examOk = myExamIds.size === 0 || (bpExamId && myExamIds.has(bpExamId));
+      const bpClasses = Array.isArray(bp.classLevels) ? bp.classLevels : [];
+      const classOk =
+        myClasses.size === 0 ||
+        bpClasses.length === 0 ||
+        bpClasses.some((c) => myClasses.has(String(c)));
+      return examOk && classOk;
+    });
+    return filtered.length > 0 ? filtered : blueprints;
+  }, [blueprints, blueprintScope, profile.targetExams, classLevels]);
 
   const selectedExamName = exams.find((e) => e._id === examId)?.name || "All Exams";
   const selectedSubjectName = subjects.find((s) => s._id === subjectId)?.name || "All Subjects";
@@ -345,10 +424,26 @@ export default function PracticePage() {
         />
       </div>
 
+      <PreferenceBar
+        classLevels={classLevels}
+        examId={examId}
+        examName={selectedExamName}
+        language={language}
+        exams={exams}
+        allowBothLanguage
+        onApplySession={({ classLevels: nextCls, examId: nextEx, language: nextLang }) => {
+          setPrefsTouched(true);
+          setClassLevels(nextCls || []);
+          if (nextEx !== undefined) setExamId(nextEx);
+          if (nextLang) setLanguage(nextLang);
+        }}
+        onSaveDefault={(patch) => profile.setPreferences(patch)}
+      />
+
       <Tabs
         options={[
-          { value: "blueprints", label: "Exam Blueprints" },
-          { value: "custom", label: "Custom Practice Builder" },
+          { value: "blueprints", label: t("practice.blueprints") },
+          { value: "custom", label: t("practice.custom") },
         ]}
         value={tab}
         onChange={setTab}
@@ -398,8 +493,38 @@ export default function PracticePage() {
             />
           </Card>
         ) : (
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-            {blueprints.map((bp) => {
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-xl border border-line bg-surface-2 p-1 text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setBlueprintScope("for_me")}
+                  className={`rounded-lg px-3 py-1.5 transition-colors ${
+                    blueprintScope === "for_me"
+                      ? "bg-primary text-primary-fg shadow-xs"
+                      : "text-fg-muted hover:text-fg"
+                  }`}
+                >
+                  For me
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBlueprintScope("all")}
+                  className={`rounded-lg px-3 py-1.5 transition-colors ${
+                    blueprintScope === "all"
+                      ? "bg-primary text-primary-fg shadow-xs"
+                      : "text-fg-muted hover:text-fg"
+                  }`}
+                >
+                  All exams ({blueprints.length})
+                </button>
+              </div>
+              <span className="text-xs font-semibold text-fg-muted">
+                Showing {visibleBlueprints.length} blueprint{visibleBlueprints.length === 1 ? "" : "s"}
+              </span>
+            </div>
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            {visibleBlueprints.map((bp) => {
               const tint = getBlueprintTint(bp);
               return (
                 <Card
@@ -409,7 +534,12 @@ export default function PracticePage() {
                   <div>
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <Badge tone={tint.tone}>{bp.domain}</Badge>
-                      {bp.term && <Badge tone="warning">{bp.term}</Badge>}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {Array.isArray(bp.classLevels) && bp.classLevels.length > 0 && (
+                          <Badge tone="info">Class {bp.classLevels.join(" & ")}</Badge>
+                        )}
+                        {bp.term && <Badge tone="warning">{bp.term}</Badge>}
+                      </div>
                     </div>
                     <h2 className="mt-3 text-lg font-bold text-fg">{bp.title}</h2>
                     <div className="mt-3 flex flex-wrap gap-3 text-xs font-medium text-fg-muted">
@@ -432,7 +562,14 @@ export default function PracticePage() {
                     loading={busyId === bp._id}
                     leftIcon={<PlayIcon className="h-4 w-4" />}
                     onClick={() =>
-                      launchGeneratedTest({ blueprintId: bp._id, language }, bp._id)
+                      launchGeneratedTest(
+                        {
+                          blueprintId: bp._id,
+                          language,
+                          ...(classLevels.length === 1 ? { classLevel: classLevels[0] } : {}),
+                        },
+                        bp._id
+                      )
                     }
                   >
                     {busyId === bp._id
@@ -442,6 +579,7 @@ export default function PracticePage() {
                 </Card>
               );
             })}
+            </div>
           </div>
         )
       ) : (
@@ -558,37 +696,14 @@ export default function PracticePage() {
                     </div>
                   </div>
                 ) : (
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap gap-2">
-                      {FUN_CATEGORIES.map((cat) => {
-                        const active = categorySlug === cat.value;
-                        return (
-                          <button
-                            key={cat.value}
-                            type="button"
-                            onClick={() => setCategorySlug(cat.value)}
-                            className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors active:scale-95 ${
-                              active
-                                ? "border-primary bg-primary text-white"
-                                : "border-line bg-surface-2 text-fg hover:border-primary/50"
-                            }`}
-                          >
-                            {cat.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <Field label="Category Slug (or custom)" htmlFor="fun-category-slug">
-                      <Input
-                        id="fun-category-slug"
-                        type="text"
-                        required
-                        value={categorySlug}
-                        onChange={(e) => setCategorySlug(e.target.value)}
-                        placeholder="marvel-studios, pop-culture-fun, anime"
-                      />
-                    </Field>
-                  </div>
+                  <FunArenaPicker
+                    selectedArenas={selectedArenas}
+                    selectedSpotlights={selectedSpotlights}
+                    onChangeArenas={setSelectedArenas}
+                    onChangeSpotlights={setSelectedSpotlights}
+                    multiArena
+                    language={language === "ALL" ? "EN" : language}
+                  />
                 )}
               </div>
             )}

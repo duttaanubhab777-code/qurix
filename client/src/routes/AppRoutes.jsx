@@ -13,6 +13,7 @@ const loadLoginPage = () => import("../pages/Login/LoginPage.jsx");
 const loadRegisterPage = () => import("../pages/Register/RegisterPage.jsx");
 const loadForgotPasswordPage = () =>
   import("../pages/ForgotPassword/ForgotPasswordPage.jsx");
+const loadOnboardingPage = () => import("../pages/Onboarding/OnboardingPage.jsx");
 const loadDashboardPage = () => import("../pages/Dashboard/DashboardPage.jsx");
 const loadProfilePage = () => import("../pages/Profile/ProfilePage.jsx");
 const loadPracticePage = () => import("../pages/Practice/PracticePage.jsx");
@@ -39,6 +40,8 @@ const loadAdminSettingsPage = () =>
   import("../pages/Admin/console/AdminSettingsPage.jsx");
 const loadAdminExamsBlueprintsPage = () =>
   import("../pages/Admin/console/AdminExamsBlueprintsPage.jsx");
+const loadAdminFunArenasPage = () =>
+  import("../pages/Admin/console/AdminFunArenasPage.jsx");
 const loadAdminPassagesPage = () =>
   import("../pages/Admin/console/AdminPassagesPage.jsx");
 const loadCodeUploadDocsPage = () =>
@@ -48,6 +51,7 @@ const HomePage = lazy(loadHomePage);
 const LoginPage = lazy(loadLoginPage);
 const RegisterPage = lazy(loadRegisterPage);
 const ForgotPasswordPage = lazy(loadForgotPasswordPage);
+const OnboardingPage = lazy(loadOnboardingPage);
 const DashboardPage = lazy(loadDashboardPage);
 const ProfilePage = lazy(loadProfilePage);
 const PracticePage = lazy(loadPracticePage);
@@ -64,6 +68,7 @@ const AdminUsersPage = lazy(loadAdminUsersPage);
 const AdminAuditPage = lazy(loadAdminAuditPage);
 const AdminSettingsPage = lazy(loadAdminSettingsPage);
 const AdminExamsBlueprintsPage = lazy(loadAdminExamsBlueprintsPage);
+const AdminFunArenasPage = lazy(loadAdminFunArenasPage);
 const AdminPassagesPage = lazy(loadAdminPassagesPage);
 const CodeUploadDocsPage = lazy(loadCodeUploadDocsPage);
 
@@ -178,6 +183,18 @@ export default function AppRoutes() {
           }
         />
 
+        {/* Mandatory Student Onboarding */}
+        <Route element={<ProtectedRoute allowUnboarded />}>
+          <Route
+            path="/welcome"
+            element={
+              <RouteFrame>
+                <OnboardingPage />
+              </RouteFrame>
+            }
+          />
+        </Route>
+
         {/* Student & general authenticated routes */}
         <Route element={<ProtectedRoute />}>
           <Route
@@ -291,6 +308,16 @@ export default function AppRoutes() {
                 <RequirePermission perm="test:manage">
                   <RouteFrame>
                     <AdminExamsBlueprintsPage />
+                  </RouteFrame>
+                </RequirePermission>
+              }
+            />
+            <Route
+              path="fun-arenas"
+              element={
+                <RequirePermission perm="test:manage">
+                  <RouteFrame>
+                    <AdminFunArenasPage />
                   </RouteFrame>
                 </RequirePermission>
               }

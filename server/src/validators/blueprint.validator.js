@@ -135,6 +135,7 @@ export const createBlueprintSchema = z.object({
       .optional()
       .transform((v) => (v === "" || v === undefined ? null : v)),
     term: nullableTrimmed(40),
+    classLevels: z.array(z.string().trim().min(1).max(20)).max(5).optional().default([]),
     title: z.string().trim().min(3).max(180),
     code: z
       .string()
@@ -179,6 +180,7 @@ export const updateBlueprintSchema = z.object({
       examId: optionalNullableObjectId,
       title: z.string().trim().min(3).max(180).optional(),
       term: optionalNullableTrimmed(40),
+      classLevels: z.array(z.string().trim().min(1).max(20)).max(5).optional(),
       durationSeconds: z.coerce.number().int().min(60).max(21600).optional(),
       totalMarks: z.coerce.number().min(1).optional(),
       sections: z.array(blueprintSectionSchema).min(1).optional(),
@@ -210,6 +212,8 @@ export const listBlueprintsSchema = z.object({
   query: z.object({
     domain: z.enum(QUESTION_DOMAIN_VALUES).optional(),
     examId: objectIdSchema.optional(),
+    examIds: z.string().trim().max(600).optional(),
+    classLevel: z.string().trim().min(1).max(20).optional(),
     categorySlug: z.string().trim().toLowerCase().max(100).optional(),
     term: z.string().trim().max(40).optional(),
     status: z.enum(BLUEPRINT_STATUS_VALUES).optional(),

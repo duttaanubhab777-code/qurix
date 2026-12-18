@@ -1,6 +1,7 @@
 import { Test } from "../models/test.model.js";
 import { Blueprint } from "../models/blueprint.model.js";
 import { Exam } from "../models/exam.model.js";
+import { Chapter } from "../models/chapter.model.js";
 import { Question } from "../models/question.model.js";
 import { Passage } from "../models/passage.model.js";
 import { TestAttempt } from "../models/attempt.model.js";
@@ -265,7 +266,21 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
         qFilter.subjectId = { $in: rules.subjectIds };
       }
       if (rules.chapterIds?.length > 0) {
-        qFilter.chapterId = { $in: rules.chapterIds };
+        if (
+          payload.classLevel &&
+          Array.isArray(blueprint.classLevels) &&
+          blueprint.classLevels.length > 0
+        ) {
+          const matchingChapters = await Chapter.find({
+            _id: { $in: rules.chapterIds },
+            classLevels: payload.classLevel,
+          })
+            .select("_id")
+            .lean();
+          qFilter.chapterId = { $in: matchingChapters.map((c) => c._id) };
+        } else {
+          qFilter.chapterId = { $in: rules.chapterIds };
+        }
       }
       if (rules.natures?.length > 0) {
         qFilter.nature = { $in: rules.natures };
@@ -416,17 +431,29 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
   if (payload.questionTypes?.length > 0) {
     qFilter.type = { $in: payload.questionTypes };
   }
+  const customAndClauses = [];
   if (payload.domain === QUESTION_DOMAINS.ACADEMIC) {
     if (payload.examId) {
       selectedExam = await Exam.findById(payload.examId).select("name code").lean();
       if (selectedExam?.code) {
-        qFilter.$or = [
-          { "academic.examIds": payload.examId },
-          { "source.examCode": selectedExam.code.toUpperCase() },
-        ];
+        customAndClauses.push({
+          $or: [
+            { "academic.examIds": payload.examId },
+            { "source.examCode": selectedExam.code.toUpperCase() },
+          ],
+        });
       } else {
         qFilter["academic.examIds"] = payload.examId;
       }
+    }
+    if (payload.classLevels?.length > 0) {
+      customAndClauses.push({
+        $or: [
+          { "academic.classLevels": { $in: payload.classLevels } },
+          { "academic.classLevels": { $size: 0 } },
+          { "academic.classLevels": { $exists: false } },
+        ],
+      });
     }
     if (payload.subjectIds?.length > 0) qFilter.subjectId = { $in: payload.subjectIds };
     if (payload.chapterIds?.length > 0) qFilter.chapterId = { $in: payload.chapterIds };
@@ -434,7 +461,44 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
     if (typeof payload.isPyq === "boolean") qFilter["source.isPyq"] = payload.isPyq;
     if (payload.years?.length > 0) qFilter["source.year"] = { $in: payload.years };
   } else {
-    qFilter.categorySlug = payload.categorySlug;
+    const arenas =
+      payload.categorySlugs?.length > 0
+        ? payload.categorySlugs
+        : payload.categorySlug
+          ? [payload.categorySlug]
+          : [];
+    if (arenas.length === 1) {
+      qFilter.categorySlug = arenas[0];
+    } else if (arenas.length > 1) {
+      qFilter.categorySlug = { $in: arenas };
+    }
+    if (payload.topicSlugs?.length > 0) {
+      const hasUnsorted = payload.topicSlugs.includes("__unsorted__");
+      const realSlugs = payload.topicSlugs.filter((slug) => slug !== "__unsorted__");
+      if (hasUnsorted && realSlugs.length > 0) {
+        customAndClauses.push({
+          $or: [
+            { topicSlug: { $in: realSlugs } },
+            { topicSlug: null },
+            { topicSlug: "" },
+            { topicSlug: { $exists: false } },
+          ],
+        });
+      } else if (hasUnsorted) {
+        customAndClauses.push({
+          $or: [
+            { topicSlug: null },
+            { topicSlug: "" },
+            { topicSlug: { $exists: false } },
+          ],
+        });
+      } else {
+        qFilter.topicSlug = { $in: realSlugs };
+      }
+    }
+  }
+  if (customAndClauses.length > 0) {
+    qFilter.$and = customAndClauses;
   }
 
   const rawCustomCandidates = await Question.find(qFilter).select("+answer +solution").lean();
@@ -460,23 +524,39 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
     if (
       err instanceof ApiError &&
       /Insufficient approved questions/i.test(err.message) &&
-      payload.domain === QUESTION_DOMAINS.ACADEMIC &&
-      payload.examId
+      payload.domain === QUESTION_DOMAINS.ACADEMIC
     ) {
-      const baseWithoutExam = { ...qFilter };
-      delete baseWithoutExam.$or;
-      delete baseWithoutExam["academic.examIds"];
-      const untaggedExcluded = await Question.countDocuments({
-        ...baseWithoutExam,
-        $and: [
-          { $or: [{ "academic.examIds": { $exists: false } }, { "academic.examIds": { $size: 0 } }] },
-          { $or: [{ "source.examCode": { $exists: false } }, { "source.examCode": null }, { "source.examCode": "" }] },
-        ],
-      });
-      if (untaggedExcluded > 0) {
-        throw ApiError.badRequest(
-          `${err.message} (${untaggedExcluded} matching question(s) excluded because they have no exam tag [academic.examIds / source.examCode])`
-        );
+      const notes = [];
+      if (payload.examId) {
+        const baseWithoutExam = { ...qFilter };
+        delete baseWithoutExam.$or;
+        delete baseWithoutExam.$and;
+        delete baseWithoutExam["academic.examIds"];
+        const untaggedExcluded = await Question.countDocuments({
+          ...baseWithoutExam,
+          $and: [
+            { $or: [{ "academic.examIds": { $exists: false } }, { "academic.examIds": { $size: 0 } }] },
+            { $or: [{ "source.examCode": { $exists: false } }, { "source.examCode": null }, { "source.examCode": "" }] },
+          ],
+        });
+        if (untaggedExcluded > 0) {
+          notes.push(`${untaggedExcluded} matching question(s) excluded because they have no exam tag [academic.examIds / source.examCode]`);
+        }
+      }
+      if (payload.classLevels?.length > 0) {
+        const baseWithoutClass = { ...qFilter };
+        delete baseWithoutClass.$and;
+        const otherClassCount = await Question.countDocuments({
+          ...baseWithoutClass,
+          "academic.classLevels.0": { $exists: true },
+          "academic.classLevels": { $nin: payload.classLevels },
+        });
+        if (otherClassCount > 0) {
+          notes.push(`${otherClassCount} question(s) belong to another class level outside [${payload.classLevels.join(", ")}]`);
+        }
+      }
+      if (notes.length > 0) {
+        throw ApiError.badRequest(`${err.message} (${notes.join("; ")})`);
       }
     }
     throw err;
@@ -505,7 +585,7 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
     title:
       payload.title ||
       (payload.domain === QUESTION_DOMAINS.NON_ACADEMIC
-        ? `Fun Quiz: ${payload.categorySlug}`
+        ? `Fun Quiz: ${payload.categorySlugs?.length > 0 ? payload.categorySlugs.join(", ") : payload.categorySlug}`
         : selectedExam?.name
           ? `${selectedExam.name} Practice (${questionSnapshots.length} Qs)`
           : `Custom Practice Test (${questionSnapshots.length} Qs)`),
@@ -521,7 +601,9 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
       subjectIds: payload.subjectIds || [],
       chapterIds: payload.chapterIds || [],
       topicSlugs: payload.topicSlugs || [],
-      categorySlug: payload.categorySlug || null,
+      categorySlug: payload.categorySlug || payload.categorySlugs?.[0] || null,
+      categorySlugs: payload.categorySlugs || (payload.categorySlug ? [payload.categorySlug] : []),
+      classLevels: payload.classLevels || [],
       isPyq: payload.isPyq ?? null,
       years: payload.years || [],
     },

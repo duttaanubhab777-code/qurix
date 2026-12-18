@@ -35,6 +35,11 @@ export const updateProfileSchema = z.object({
           motion: motionSchema.optional(),
         })
         .optional(),
+      onboarding: z
+        .object({
+          complete: z.boolean().optional(),
+        })
+        .optional(),
     })
     .refine((obj) => Object.keys(obj).length > 0, {
       message: "At least one profile field is required",

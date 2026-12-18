@@ -11,7 +11,9 @@
     "seed:admin": "node src/database/seeds/admin.seed.js",
     "seed:subjects": "node src/database/seeds/subjects.seed.js",
     "seed:blueprints": "node src/database/seeds/exam-blueprints.seed.js",
-    "sync:indexes": "node scripts/sync-indexes.js"
+    "sync:indexes": "node scripts/sync-indexes.js",
+    "migrate:onboarding": "node scripts/migrate-onboarding-complete.js",
+    "migrate:fun-arenas": "node scripts/migrate-fun-arenas.js"
   },
   "keywords": [],
   "author": "",

@@ -152,6 +152,11 @@ const blueprintSchema = new mongoose.Schema(
             trim: true,
             default: null
         },
+        classLevels: {
+            type: [String],
+            default: [],
+            index: true
+        },
         title: {
             type: String,
             required: true,

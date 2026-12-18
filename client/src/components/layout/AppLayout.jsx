@@ -25,6 +25,8 @@ import {
   DownloadIcon,
 } from "../ui/Icons.jsx";
 import MenuFlyout from "./MenuFlyout.jsx";
+import CommandPalette from "../ui/CommandPalette.jsx";
+import { useStudentProfile } from "../../hooks/useStudentProfile.js";
 import "../../styles/AppLayout.css";
 
 export default function AppLayout() {
@@ -37,10 +39,24 @@ export default function AppLayout() {
   const { canInstall, promptInstall, dismissInstall } = useInstallPrompt();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  useStudentProfile();
   const menuContainerRef = useRef(null);
 
   // Sync <html data-motion="full|lite|off"> globally
   useMotionMode(user?.preferences?.motion);
+
+  // Global Ctrl/Cmd + K Command Palette shortcut
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   // Compact header on scroll using passive listener (§6.3 / §6.4)
   useEffect(() => {
@@ -449,6 +465,7 @@ export default function AppLayout() {
           </div>
         </nav>
       )}
+      <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} />
     </div>
   );
 }

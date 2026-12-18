@@ -109,3 +109,11 @@ export const deleteQuestion = async (req, res) => {
   );
   return ApiResponse.send(res, 200, "Question deleted successfully", result);
 };
+
+export const bulkAssignSpotlight = async (req, res) => {
+  const result = await questionService.bulkAssignSpotlight(
+    req.validated.body,
+    extractAuditContext(req)
+  );
+  return ApiResponse.send(res, 200, "Spotlight assigned to questions", result);
+};

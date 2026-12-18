@@ -432,3 +432,17 @@ export const bulkCreateQuestionsSchema = z.object({
     items: z.array(z.unknown()).min(1).max(200),
   }),
 });
+
+export const bulkAssignSpotlightSchema = z.object({
+  body: z.object({
+    questionIds: z.array(objectIdSchema).min(1).max(200),
+    categorySlug: z.string().trim().toLowerCase().min(1).max(100),
+    topicSlug: z
+      .string()
+      .trim()
+      .toLowerCase()
+      .max(120)
+      .nullable()
+      .transform((v) => (v === "" ? null : v)),
+  }),
+});

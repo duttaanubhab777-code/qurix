@@ -148,6 +148,10 @@ const userSchema = new mongoose.Schema(
       type: preferencesSchema,
       default: () => ({ theme: "system", language: "EN", motion: "auto" }),
     },
+    onboarding: {
+      completedAt: { type: Date, default: null },
+      version: { type: Number, default: 1 },
+    },
     leaderboardOptOut: {
       type: Boolean,
       default: false,

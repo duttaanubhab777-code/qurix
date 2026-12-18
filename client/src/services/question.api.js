@@ -9,6 +9,8 @@ export const questionApi = {
   update: (id, payload) => api.patch(`/questions/${id}`, payload).then((r) => r.data),
   review: (id, payload) =>
     api.patch(`/questions/${id}/review`, payload).then((r) => r.data),
+  bulkAssignSpotlight: (payload) =>
+    api.post("/questions/bulk-assign-spotlight", payload).then((r) => r.data),
   checkDuplicate: (payload) =>
     api.post("/questions/check-duplicate", payload).then((r) => r.data),
   bulkCheckDuplicates: (payload) =>

@@ -52,6 +52,7 @@ export const listExamsSchema = z.object({
   query: z.object({
     category: z.enum(EXAM_CATEGORY_VALUES).optional(),
     isActive: booleanQuerySchema.optional(),
+    active: booleanQuerySchema.optional(),
     search: z.string().trim().max(100).optional(),
     ...cataloguePaginationQueryFields,
   }),

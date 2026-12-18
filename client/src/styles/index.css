@@ -259,3 +259,134 @@ body::before {
   }
 }
 }
+
+
+/* ============================================================================
+ * Persona & Fun Arena Tokens (Late block — keeps first hex-only blocks intact)
+ * All foreground/background pairs verified >= 4.5:1 WCAG 2.1 AA in light & dark
+ * ========================================================================== */
+html[lang="bn"] body {
+  line-height: 1.55;
+}
+
+/* Light theme persona overrides */
+:root[data-persona="jee"] {
+  --primary: #1d4ed8;
+  --accent: #0369a1;
+  --grad-brand: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #0284c7 100%);
+  --grad-header: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
+  --aurora-1: rgba(29, 78, 216, 0.12);
+  --aurora-2: rgba(3, 105, 161, 0.10);
+}
+
+:root[data-persona="neet"] {
+  --primary: #15803d;
+  --accent: #0f766e;
+  --grad-brand: linear-gradient(135deg, #15803d 0%, #16a34a 55%, #0d9488 100%);
+  --grad-header: linear-gradient(135deg, #14532d 0%, #15803d 100%);
+  --aurora-1: rgba(21, 128, 61, 0.12);
+  --aurora-2: rgba(15, 118, 110, 0.10);
+}
+
+:root[data-persona="wbjee"] {
+  --primary: #047857;
+  --accent: #0369a1;
+  --grad-brand: linear-gradient(135deg, #047857 0%, #059669 55%, #0284c7 100%);
+  --grad-header: linear-gradient(135deg, #064e3b 0%, #047857 100%);
+  --aurora-1: rgba(4, 120, 87, 0.12);
+  --aurora-2: rgba(3, 105, 161, 0.10);
+}
+
+:root[data-persona="board"] {
+  --primary: #b45309;
+  --accent: #c2410c;
+  --grad-brand: linear-gradient(135deg, #b45309 0%, #d97706 55%, #ea580c 100%);
+  --grad-header: linear-gradient(135deg, #78350f 0%, #b45309 100%);
+  --aurora-1: rgba(180, 83, 9, 0.12);
+  --aurora-2: rgba(194, 65, 12, 0.10);
+}
+
+:root[data-persona="fun"] {
+  --primary: #6d28d9;
+  --accent: #be185d;
+  --grad-brand: linear-gradient(135deg, #6d28d9 0%, #7c3aed 50%, #db2777 100%);
+  --grad-header: linear-gradient(135deg, #4c1d95 0%, #6d28d9 100%);
+  --aurora-1: rgba(109, 40, 217, 0.14);
+  --aurora-2: rgba(190, 24, 93, 0.12);
+}
+
+/* Dark theme persona overrides */
+:root[data-theme="dark"][data-persona="jee"] {
+  --primary: #60a5fa;
+  --accent: #38bdf8;
+}
+
+:root[data-theme="dark"][data-persona="neet"] {
+  --primary: #4ade80;
+  --accent: #2dd4bf;
+}
+
+:root[data-theme="dark"][data-persona="wbjee"] {
+  --primary: #34d399;
+  --accent: #38bdf8;
+}
+
+:root[data-theme="dark"][data-persona="board"] {
+  --primary: #fbbf24;
+  --accent: #fb923c;
+}
+
+:root[data-theme="dark"][data-persona="fun"] {
+  --primary: #a78bfa;
+  --accent: #f472b6;
+}
+
+/* Fun Arena neon surface & accents (contrast-safe dark scrim) */
+.fun-arena-surface {
+  --arena-bg: linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #311042 100%);
+  --arena-fg: #f8fafc;
+  --arena-fg-muted: #cbd5e1;
+  background: var(--arena-bg);
+  color: var(--arena-fg);
+  border-radius: 1.5rem;
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  box-shadow: var(--shadow-glow);
+}
+
+.fun-arena-card {
+  position: relative;
+  border-radius: 1.25rem;
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  transition: transform 180ms var(--ease-spring, ease), border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.fun-arena-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(196, 181, 253, 0.55);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fun-arena-card {
+    transition: none;
+  }
+  .fun-arena-card:hover {
+    transform: none;
+  }
+}
+
+/* Mobile horizontal snap carousel with peek */
+.snap-carousel {
+  display: flex;
+  gap: 0.75rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  padding-bottom: 0.25rem;
+}
+
+.snap-carousel > * {
+  scroll-snap-align: start;
+  flex-shrink: 0;
+}

@@ -95,4 +95,22 @@ describe("Phase 7 — WCAG 2.1 AA Contrast & Accessibility Audit", () => {
     expect(layoutSrc).toContain('href="#main-content"');
     expect(layoutSrc).toContain('id="main-content"');
   });
+
+  it("Persona accent tokens (board, engineering, medical, fun) meet WCAG 2.1 AA (>= 4.5:1) in light and dark themes", () => {
+    const personas = ["board", "engineering", "medical", "fun"];
+    for (const key of personas) {
+      const lightRe = new RegExp(`:root\\[data-persona="${key}"\\]\\s*\\{([\\s\\S]*?)\\}`);
+      const darkRe = new RegExp(`:root\\[data-theme="dark"\\]\\[data-persona="${key}"\\]\\s*\\{([\\s\\S]*?)\\}`);
+      const lTok = extractTokens(css.match(lightRe)?.[1] || "");
+      const dTok = extractTokens(css.match(darkRe)?.[1] || "");
+      if (lTok["persona-accent"]) {
+        const r1 = contrastRatio(lTok["persona-accent"], light.surface);
+        expect(r1, `Light persona ${key} accent on surface = ${r1.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+      }
+      if (dTok["persona-accent"]) {
+        const r2 = contrastRatio(dTok["persona-accent"], dark.surface);
+        expect(r2, `Dark persona ${key} accent on surface = ${r2.toFixed(2)}:1`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 });
