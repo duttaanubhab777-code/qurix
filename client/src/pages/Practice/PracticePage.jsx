@@ -656,7 +656,7 @@ export default function PracticePage() {
                   <p className="text-xs text-fg-muted">
                     {domain === "ACADEMIC"
                       ? "Choose at least a Target Exam or a Subject."
-                      : "Enter a category slug like pop-culture-fun, marvel-comics, or anime."}
+                      : "Pick one or more Fun Arenas and optional spotlights."}
                   </p>
                 </div>
 
@@ -702,7 +702,6 @@ export default function PracticePage() {
                     onChangeArenas={setSelectedArenas}
                     onChangeSpotlights={setSelectedSpotlights}
                     multiArena
-                    language={language === "ALL" ? "EN" : language}
                   />
                 )}
               </div>

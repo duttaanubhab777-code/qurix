@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import Sheet from "./Sheet.jsx";
+import PopupSelect from "./PopupSelect.jsx";
 import { CLASS_LEVEL_OPTIONS } from "../../constants/personas.js";
 import { useT } from "../../i18n/useT.js";
 
@@ -19,7 +20,7 @@ export default function PreferenceBar({
   allowBothLanguage = false,
   className = "",
 }) {
-  const { t } = useT(language === "ALL" ? "EN" : language);
+  const { t } = useT("EN");
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
@@ -170,31 +171,21 @@ export default function PreferenceBar({
           </div>
 
           {exams.length > 0 && (
-            <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-wide text-[var(--fg-muted)]">
-                {t("pref.exam")}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {exams.map((ex) => {
-                  const id = String(ex._id || ex.id);
-                  const active = String(draftExamId) === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setDraftExamId(id)}
-                      className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition active:scale-[0.97] ${
-                        active
-                          ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]"
-                          : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg)]"
-                      }`}
-                    >
-                      {ex.name}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <PopupSelect
+              label={t("pref.exam")}
+              value={draftExamId}
+              onChange={setDraftExamId}
+              options={[
+                { value: "", label: "All Exams" },
+                ...exams.map((ex) => ({
+                  value: String(ex._id || ex.id),
+                  label: ex.name,
+                  sublabel: [ex.code, ex.category].filter(Boolean).join(" • ") || undefined,
+                })),
+              ]}
+              placeholder="All Exams"
+              searchable
+            />
           )}
 
           <div>
