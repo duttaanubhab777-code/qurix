@@ -91,7 +91,7 @@ export default function PreferenceBar({
   return (
     <>
       <div
-        className={`flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs shadow-xs ${className}`}
+        className={`flex flex-wrap items-center gap-2 rounded-[18px] border-[1.5px] border-[var(--border)] bg-[var(--surface)] px-3.5 py-2.5 text-xs shadow-[var(--shadow-pill)] ${className}`}
         data-testid="preference-bar"
       >
         <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--fg)]">
@@ -108,7 +108,7 @@ export default function PreferenceBar({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="ml-auto inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1 text-xs font-bold text-[var(--primary)] transition hover:bg-[var(--primary-soft)] active:scale-[0.97]"
+          className="ml-auto inline-flex min-h-[32px] items-center gap-1 rounded-full border-[1.25px] border-[var(--border)] bg-[var(--pastel-butter)] px-3 py-1 text-xs font-bold text-[var(--fg)] transition hover:brightness-95 active:scale-[0.97]"
         >
           <span aria-hidden="true">✎</span>
           <span>{t("pref.change")}</span>

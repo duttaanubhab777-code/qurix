@@ -306,7 +306,7 @@ export default function DashboardPage() {
                 key={bp._id}
                 to="/practice"
                 state={{ blueprintId: bp._id, tab: "blueprints" }}
-                className="qx-card w-64 sm:w-72 p-4 transition-transform hover:-translate-y-0.5"
+                className={`qx-card p-4 transition-transform hover:-translate-y-0.5 ${recommendations.blueprints.length === 1 ? "w-full sm:max-w-md" : "w-64 sm:w-72 shrink-0"}`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <Badge tone="info">{bp.examId?.name || bp.code}</Badge>

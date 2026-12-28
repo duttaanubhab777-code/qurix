@@ -203,12 +203,12 @@ export default function AppLayout() {
         }`}
       >
         <div
-          className={`mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 transition-[height] duration-150 ${
+          className={`mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6 transition-[height] duration-150 ${
             scrolled ? "h-15" : "h-17"
           }`}
         >
           {/* Left: Mobile Logo Mark + Navy Page Title (Desktop hides logo mark when sidebar is visible) */}
-          <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             <Link
               to={isAuthenticated ? "/dashboard" : "/"}
               className={`flex shrink-0 items-center gap-2 rounded-full py-0.5 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/35 group ${
@@ -216,9 +216,9 @@ export default function AppLayout() {
               }`}
               aria-label="Qurix Home"
             >
-              <QurixLogoMark className="h-9 w-9 transition-transform duration-150 group-hover:scale-105" />
+              <QurixLogoMark className="h-8 w-8 sm:h-9 sm:w-9 transition-transform duration-150 group-hover:scale-105" />
             </Link>
-            <span className="font-display truncate text-xl font-extrabold tracking-tight text-brand sm:text-2xl">
+            <span className="font-display truncate text-lg font-extrabold tracking-tight text-brand sm:text-2xl">
               {pageTitle}
             </span>
           </div>
@@ -237,7 +237,7 @@ export default function AppLayout() {
           )}
 
           {/* Right Controls: Install, Theme, Bell, Menu, Initials Pill / Avatar */}
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {canInstall && (
               <div className="hidden md:inline-flex items-center rounded-full border-[1.5px] border-line bg-[var(--pastel-butter)] pl-3 pr-1.5 py-1 text-xs font-bold text-fg shadow-[var(--shadow-pill)]">
                 <button
@@ -270,7 +270,7 @@ export default function AppLayout() {
                 aria-label={menuOpen ? "Close menu" : "Open menu"}
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
-                className={`qx-pill-btn h-10 w-10 p-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30 ${
+                className={`qx-pill-btn h-9 w-9 sm:h-10 sm:w-10 p-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30 ${
                   menuOpen ? "!bg-[var(--bubble)]" : ""
                 }`}
               >
@@ -445,7 +445,7 @@ export default function AppLayout() {
                 onTouchStart={() => prefetchRoute("/profile")}
                 aria-label="Open Profile Settings"
                 title="Profile & Settings"
-                className="qx-pill-btn h-10 min-w-[48px] px-3 text-xs font-extrabold tracking-wide focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/40"
+                className="qx-pill-btn h-9 min-w-[40px] px-2.5 sm:h-10 sm:min-w-[48px] sm:px-3 text-xs font-extrabold tracking-wide focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/40"
               >
                 {user?.avatarUrl ? (
                   <Avatar

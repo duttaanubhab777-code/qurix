@@ -492,7 +492,7 @@ export function ThemeToggle({ className = "" }) {
       onClick={cycleTheme}
       aria-label={label}
       title={label}
-      className={`qx-pill-btn h-10 w-10 p-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30 ${className}`}
+      className={`qx-pill-btn h-9 w-9 sm:h-10 sm:w-10 p-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30 ${className}`}
     >
       <Icon className="h-4.5 w-4.5 animate-nav-pop" key={resolvedTheme} />
     </button>

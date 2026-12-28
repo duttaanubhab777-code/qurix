@@ -36,6 +36,7 @@ main h2.uppercase {
   border-color: var(--ink-divider) !important;
 }
 
+@layer components {
 /* ── Neo-Brutalist Cards & Pastel Bento Surfaces ─────────────────────────── */
 :is(div, a, section):is(.rounded-3xl, .rounded-2xl).border.bg-surface {
   border-radius: 20px;
@@ -187,6 +188,8 @@ main h2.uppercase {
   font-size: 0.92rem;
   font-weight: 500;
   line-height: 1.4;
+}
+
 }
 
 /* ── Hero Section (re-skinned to warm butter neo-brutalist banner) ────────── */
@@ -359,7 +362,7 @@ a.bg-primary:active {
 
   nav[aria-label="Primary Bottom Navigation"] a {
     flex: 1 1 0;
-    min-width: 60px;
+    min-width: 52px;
     padding: 0.35rem 0.25rem;
     font-size: 0.7rem;
     color: var(--fg-muted);

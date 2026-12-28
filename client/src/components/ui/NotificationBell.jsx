@@ -116,7 +116,7 @@ export default function NotificationBell() {
         aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : "Notifications"}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className="relative inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-2xl border border-line bg-surface text-fg hover:bg-surface-2 transition-colors active:scale-95"
+        className="qx-pill-btn relative h-9 w-9 sm:h-10 sm:w-10 p-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30"
       >
         <BellIcon className="h-4.5 w-4.5" />
         {unreadCount > 0 && (
@@ -133,7 +133,7 @@ export default function NotificationBell() {
         <div
           role="dialog"
           aria-label="Notifications"
-          className="fixed inset-x-3 top-[calc(env(safe-area-inset-top,0px)+4.25rem)] sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96 rounded-2xl border border-line bg-surface shadow-xl z-50 overflow-hidden"
+          className="fixed inset-x-3 top-[calc(env(safe-area-inset-top,0px)+4.25rem)] sm:absolute sm:inset-x-auto sm:top-auto sm:right-0 sm:mt-2 sm:w-96 rounded-[20px] border-[1.5px] border-line bg-surface shadow-[var(--shadow-2)] z-50 overflow-hidden"
         >
           <div className="flex items-center justify-between border-b border-line px-4 py-3">
             <h2 className="text-sm font-extrabold text-fg">Notifications</h2>
