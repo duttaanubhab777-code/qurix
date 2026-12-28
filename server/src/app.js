@@ -1,3 +1,4 @@
+import { clientIp } from "./middleware/client-ip.middleware.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,6 +24,7 @@ const clientIndexHtml = path.join(clientDistDir, "index.html");
 const app = express();
 
 app.set("trust proxy", 1);
+app.use(clientIp);
 
 app.get("/.well-known/sync-verify.txt", (_req, res) => {
   const raw = env.SYNC_VERIFY_TOKEN?.trim();

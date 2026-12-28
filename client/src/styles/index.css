@@ -12,7 +12,7 @@
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #eef0f6;
+  --bg: #f4f6fc;
   --surface: #ffffff;
   --surface-2: #e6e8f2;
   --surface-3: #d8dbea;
@@ -23,9 +23,9 @@
   --border-strong: #b4b8d4;
   --brand: #1c1a5e;
   --brand-fg: #ffffff;
-  --primary: #3d2fd1;
+  --primary: #2848d8;
   --primary-fg: #ffffff;
-  --accent: #b0175f;
+  --accent: #3050e8;
   --spark: #f59e0b;
   --success: #087a55;
   --warning: #a84b00;
