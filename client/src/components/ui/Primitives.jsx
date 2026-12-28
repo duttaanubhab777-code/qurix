@@ -14,7 +14,7 @@ import {
 export function Card({ className = "", padded = true, children, ...rest }) {
   return (
     <div
-      className={`rounded-3xl border border-line bg-surface text-fg shadow-[var(--shadow-1)] ${
+      className={`rounded-[20px] border-[1.5px] border-line bg-surface text-fg shadow-[var(--shadow-1)] ${
         padded ? "p-5 sm:p-6" : ""
       } ${className}`}
       {...rest}
@@ -26,13 +26,13 @@ export function Card({ className = "", padded = true, children, ...rest }) {
 
 /* ── Badge / Chip ────────────────────────────────────────────────────────── */
 const BADGE_TONES = {
-  neutral: "bg-surface-2 text-muted border-line",
-  brand: "bg-primary/12 text-brand border-primary/20",
-  primary: "bg-primary/12 text-primary border-primary/25",
-  success: "bg-success/12 text-success border-success/25",
-  warning: "bg-warning/14 text-warning border-warning/25",
-  danger: "bg-danger/12 text-danger border-danger/25",
-  info: "bg-info/12 text-info border-info/25",
+  neutral: "bg-surface-2 text-fg border-line",
+  brand: "bg-[var(--pastel-sky)] text-fg border-line",
+  primary: "bg-[var(--pastel-butter)] text-fg border-line",
+  success: "bg-[var(--pastel-mint)] text-fg border-line",
+  warning: "bg-[var(--pastel-gold)] text-fg border-line",
+  danger: "bg-[var(--pastel-coral)] text-fg border-line",
+  info: "bg-[var(--pastel-sky)] text-fg border-line",
 };
 
 export function Badge({ tone = "neutral", className = "", children }) {
@@ -315,7 +315,7 @@ export function ProgressBar({ value = 0, max = 100, tone = "primary", className 
         ? "bg-warning"
         : tone === "danger"
           ? "bg-danger"
-          : "bg-primary";
+          : "bg-[var(--cta)]";
 
   return (
     <div
@@ -323,7 +323,7 @@ export function ProgressBar({ value = 0, max = 100, tone = "primary", className 
       aria-valuenow={Math.round(pct)}
       aria-valuemin={0}
       aria-valuemax={100}
-      className={`h-2 w-full overflow-hidden rounded-full bg-surface-2 ${className}`}
+      className={`h-2.5 w-full overflow-hidden rounded-full bg-[var(--track)] ${className}`}
     >
       <div
         style={{ transform: `scaleX(${pct / 100})` }}
@@ -351,7 +351,7 @@ export function ProgressRing({
         ? "stroke-warning"
         : tone === "danger"
           ? "stroke-danger"
-          : "stroke-primary";
+          : "stroke-[var(--cta)]";
 
   return (
     <div className="relative inline-flex items-center justify-center" style={{ width: size, height: size }}>
@@ -362,7 +362,7 @@ export function ProgressRing({
           r={radius}
           fill="none"
           strokeWidth={strokeWidth}
-          className="stroke-surface-2"
+          className="stroke-[var(--track)]"
         />
         <circle
           cx={size / 2}
@@ -492,7 +492,7 @@ export function ThemeToggle({ className = "" }) {
       onClick={cycleTheme}
       aria-label={label}
       title={label}
-      className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-line bg-surface-2 text-fg transition-[transform,background-color,color] duration-150 hover:bg-surface-3 active:scale-95 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30 ${className}`}
+      className={`qx-pill-btn h-10 w-10 p-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30 ${className}`}
     >
       <Icon className="h-4.5 w-4.5 animate-nav-pop" key={resolvedTheme} />
     </button>

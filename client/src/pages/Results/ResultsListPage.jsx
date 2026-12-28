@@ -2,7 +2,7 @@ import { useEffect, useCallback, useState } from "react";
 import { useCachedQuery } from "../../utils/queryCache.js";
 import { Link, useLocation } from "react-router-dom";
 import { resultApi } from "../../services/result.api.js";
-import { formatDateIST, getErrorMessage } from "../../utils/format.js";
+import { formatDateIST } from "../../utils/format.js";
 import {
   Card,
   Badge,
@@ -11,10 +11,12 @@ import {
   Skeleton,
   EmptyState,
   ErrorState,
-  ProgressRing,
 } from "../../components/ui/index.js";
 import {
   ClipboardCheckIcon,
+  ChartBarIcon,
+  ShieldCheckIcon,
+  TrophyIcon,
   ArrowRightIcon,
   ClockIcon,
   SparklesIcon,
@@ -51,17 +53,21 @@ export default function ResultsListPage() {
   });
   const items = cachedItems || [];
 
+  const avgPct =
+    items.length > 0
+      ? Math.round(items.reduce((n, r) => n + (Number(r.percentage) || 0), 0) / items.length)
+      : 0;
+  const bestPct =
+    items.length > 0
+      ? Math.round(Math.max(...items.map((r) => Number(r.percentage) || 0)))
+      : 0;
+
   return (
     <div className="space-y-6 animate-fade-up">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-extrabold text-fg sm:text-3xl">
-            My Test Results
-          </h1>
-          <p className="mt-1 text-sm text-fg-muted">
-            Review detailed scorecards, subject analytics, and immediate model solutions.
-          </p>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="text-sm text-fg-muted">
+          Review detailed scorecards, subject analytics, and immediate model solutions.
+        </p>
 
         <Tabs
           options={DOMAIN_TABS}
@@ -80,15 +86,20 @@ export default function ResultsListPage() {
       )}
 
       {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {[1, 2, 3, 4].map((n) => (
-            <Card key={n} className="space-y-3">
-              <Skeleton className="h-5 w-24" />
-              <Skeleton className="h-6 w-3/4" />
-              <Skeleton className="h-4 w-1/3" />
-              <Skeleton className="h-10 w-full" />
-            </Card>
-          ))}
+        <div className="space-y-4">
+          <div className="grid gap-3.5 sm:grid-cols-3">
+            {[1, 2, 3].map((n) => (
+              <Card key={n} className="space-y-3">
+                <Skeleton className="h-7 w-20" />
+                <Skeleton className="h-4 w-28" />
+              </Card>
+            ))}
+          </div>
+          <Card className="space-y-3">
+            {[1, 2, 3, 4].map((n) => (
+              <Skeleton key={n} className="h-12 w-full rounded-full" />
+            ))}
+          </Card>
         </div>
       ) : items.length === 0 ? (
         <Card>
@@ -107,87 +118,100 @@ export default function ResultsListPage() {
         </Card>
       ) : (
         <>
-        <section className="qx-summary" aria-label="Summary of listed results">
-          <div>
-            <strong>
-              {Math.round(items.reduce((n, r) => n + (Number(r.percentage) || 0), 0) / items.length)}%
-            </strong>
-            average score across the {items.length} results listed
-          </div>
-          <div className="qx-bars" aria-hidden="true">
-            {[...items].reverse().map((r, i) => (
-              <i key={r._id} style={{ "--i": i, height: `${Math.max(0, Math.min(100, Number(r.percentage) || 0))}%` }} />
-            ))}
-          </div>
-        </section>
-        <div className="qx-results grid gap-4 sm:grid-cols-2">
-          {items.map((item) => {
-            const pct = Math.max(0, Math.min(100, Math.round(Number(item.percentage) || 0)));
-            return (
-              <Link key={item._id} to={`/results/${item._id}`} className="group block" data-band={pct >= 75 ? "high" : pct >= 45 ? "mid" : "low"}>
-                <Card className="flex h-full flex-col justify-between transition-all group-hover:border-primary/50 group-hover:shadow-md">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Badge tone={item.domain === "NON_ACADEMIC" ? "warning" : "primary"}>
-                          {item.domain === "NON_ACADEMIC" ? "Fun Quiz" : "Academic"}
-                        </Badge>
-                        {item.pendingManualCount > 0 && (
-                          <Badge tone="warning">
-                            <ClockIcon className="h-3.5 w-3.5" />
-                            {item.pendingManualCount} Pending
-                          </Badge>
-                        )}
-                      </div>
+          {/* 3 Pastel KPI Cards matching 07-My-Results (Butter / Sky / Gold) */}
+          <section className="grid gap-3.5 sm:grid-cols-3" aria-label="Summary of listed results">
+            <div className="qx-card-butter flex flex-col justify-between p-5 min-h-[124px]">
+              <div>
+                <p className="font-display text-3xl font-extrabold text-fg">{avgPct}%</p>
+                <p className="mt-0.5 text-sm font-medium text-fg-muted">Average score</p>
+              </div>
+              <div className="mt-3 flex justify-end">
+                <span className="qx-kpi-icon-circle">
+                  <ChartBarIcon className="h-5 w-5" />
+                </span>
+              </div>
+            </div>
 
-                      <h2 className="mt-2.5 truncate text-base font-bold text-fg group-hover:text-primary transition-colors">
+            <div className="qx-card-sky flex flex-col justify-between p-5 min-h-[124px]">
+              <div>
+                <p className="font-display text-3xl font-extrabold text-fg">{items.length}</p>
+                <p className="mt-0.5 text-sm font-medium text-fg-muted">Tests taken</p>
+              </div>
+              <div className="mt-3 flex justify-end">
+                <span className="qx-kpi-icon-circle">
+                  <ShieldCheckIcon className="h-5 w-5" />
+                </span>
+              </div>
+            </div>
+
+            <div className="qx-card-gold flex flex-col justify-between p-5 min-h-[124px]">
+              <div>
+                <p className="font-display text-3xl font-extrabold text-fg">{bestPct}%</p>
+                <p className="mt-0.5 text-sm font-medium text-fg-muted">Best score</p>
+              </div>
+              <div className="mt-3 flex justify-end">
+                <span className="qx-kpi-icon-circle">
+                  <TrophyIcon className="h-5 w-5" />
+                </span>
+              </div>
+            </div>
+          </section>
+
+          {/* White History Card with Pill Rows */}
+          <Card>
+            <div className="mb-4 flex items-center justify-between gap-2">
+              <h2 className="font-display text-base font-extrabold text-fg">History</h2>
+              <span className="text-xs font-semibold text-fg-muted">
+                {items.length} {items.length === 1 ? "attempt" : "attempts"}
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {items.map((item) => {
+                const pct = Math.max(0, Math.min(100, Math.round(Number(item.percentage) || 0)));
+                return (
+                  <Link
+                    key={item._id}
+                    to={`/results/${item._id}`}
+                    className="qx-pill-row group"
+                    data-band={pct >= 75 ? "high" : pct >= 45 ? "mid" : "low"}
+                  >
+                    <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="truncate font-bold text-fg group-hover:text-primary transition-colors">
                         {item.testId?.title || "Qurix Assessment"}
-                      </h2>
-                      <p className="mt-1 text-xs text-fg-muted">
-                        {formatDateIST(item.evaluatedAt)}
-                      </p>
-                    </div>
-
-                    <ProgressRing
-                      value={pct}
-                      size={52}
-                      strokeWidth={5}
-                      tone={pct >= 75 ? "success" : pct >= 45 ? "primary" : "warning"}
-                      label={`${pct}%`}
-                    />
-                  </div>
-
-                  <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5 border-t border-border pt-3">
-                    <div className="flex flex-wrap items-center gap-4">
-                      <div>
-                        <p className="text-[11px] text-fg-muted">Score</p>
-                        <p className="text-sm font-extrabold text-fg sm:text-base">
-                          {item.obtainedMarks} / {item.totalMarks}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-[11px] text-fg-muted">Accuracy</p>
-                        <p className="text-sm font-extrabold text-success sm:text-base">
-                          {item.accuracyPercent ?? 0}%
-                        </p>
-                      </div>
+                      </span>
+                      <span className="text-xs text-fg-muted">
+                        · {formatDateIST(item.evaluatedAt)}
+                      </span>
+                      {item.domain === "NON_ACADEMIC" && (
+                        <Badge tone="warning" className="text-[10px]">Fun Quiz</Badge>
+                      )}
+                      {item.pendingManualCount > 0 && (
+                        <Badge tone="warning" className="text-[10px]">
+                          <ClockIcon className="h-3 w-3" />
+                          {item.pendingManualCount} Pending
+                        </Badge>
+                      )}
                       {item.pointsAwarded > 0 && (
-                        <Badge tone="warning">
-                          <SparklesIcon className="h-3.5 w-3.5" />+{item.pointsAwarded} pts
+                        <Badge tone="success" className="text-[10px]">
+                          <SparklesIcon className="h-3 w-3" />+{item.pointsAwarded} pts
                         </Badge>
                       )}
                     </div>
 
-                    <span className="inline-flex items-center gap-1 text-xs font-bold text-primary">
-                      <span>View Review</span>
-                      <ArrowRightIcon className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                    </span>
-                  </div>
-                </Card>
-              </Link>
-            );
-          })}
-        </div>
+                    <div className="shrink-0 flex items-center gap-3">
+                      <span className="hidden sm:inline text-xs font-semibold text-fg-muted">
+                        {item.obtainedMarks}/{item.totalMarks}
+                      </span>
+                      <span className="font-display text-sm sm:text-base font-extrabold text-fg">
+                        {pct}%
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </Card>
         </>
       )}
     </div>

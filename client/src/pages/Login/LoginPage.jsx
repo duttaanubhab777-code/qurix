@@ -2,13 +2,12 @@ import { useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
 import { getErrorMessage } from "../../utils/format.js";
-import qurixIcon from "../../assets/images/qurix-icon.png";
 import PasswordInput from "../../components/ui/PasswordInput.jsx";
 import Button from "../../components/ui/Button.jsx";
 import { Card, Field, Input } from "../../components/ui/Primitives.jsx";
+import { QurixLogoFull, QurixOwl, OrbitSpinner } from "../../components/ui/BrandAssets.jsx";
 import {
   AlertTriangleIcon,
-  ArrowRightIcon,
   CheckCircleIcon,
 } from "../../components/ui/Icons.jsx";
 
@@ -40,19 +39,17 @@ export default function LoginPage() {
   const [error, setError] = useState(otpError);
   const [submitting, setSubmitting] = useState(false);
 
-  // Synchronously redirect authenticated users without ever painting the Sign In form
   if (isAuthenticated) {
     return <Navigate to={redirectTo} replace />;
   }
 
-  // Never flash the Sign In form while verifying an existing HttpOnly cookie session
   if (authLoading) {
     return (
       <div
         className="flex min-h-[50vh] items-center justify-center"
         aria-label="Checking session"
       >
-        <div className="h-8 w-8 animate-spin rounded-full border-3 border-primary border-t-transparent" />
+        <OrbitSpinner className="h-12 w-12" label="Checking session" />
       </div>
     );
   }
@@ -72,26 +69,28 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md py-8 animate-fade-up">
-      <Card className="p-7 sm:p-8 shadow-sm">
-        <div className="text-center">
-          <img
-            src={qurixIcon}
-            alt="Qurix"
-            width="64"
-            height="64"
-            decoding="async"
-            className="mx-auto h-16 w-16 object-contain"
-          />
-          <h1 className="mt-3 text-3xl font-extrabold text-brand">Welcome back</h1>
-          <p className="mt-1.5 text-sm text-muted">
-            Sign in with your email or username to continue practicing.
-          </p>
-        </div>
+    <div className="mx-auto max-w-3xl py-4 sm:py-8 space-y-5 animate-fade-up">
+      {/* Top Butter Hero Card — Qurix Logo + Owl Mascot + Tagline */}
+      <section className="qx-card-butter flex flex-col items-center justify-center px-6 py-8 sm:py-10 text-center">
+        <QurixLogoFull className="h-12 sm:h-14 w-auto text-fg" />
+        <QurixOwl className="mt-5 h-24 w-24 sm:h-28 sm:w-28" />
+        <p className="mt-4 font-display text-lg sm:text-xl font-extrabold text-fg">
+          Your dream. Our quiz.
+        </p>
+      </section>
+
+      {/* Bottom White Form Card */}
+      <Card className="p-6 sm:p-8">
+        <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-fg">
+          Welcome back
+        </h1>
+        <p className="mt-1 text-sm text-muted">
+          Sign in with your email or username to continue practicing.
+        </p>
 
         {verifiedFlag && (
-          <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-success/35 bg-success/10 px-4 py-3 text-sm font-medium text-success">
-            <CheckCircleIcon className="w-5 h-5 shrink-0 mt-0.5" />
+          <div className="mt-5 flex items-start gap-2.5 rounded-2xl border-[1.5px] border-line bg-[var(--pastel-mint)] px-4 py-3 text-sm font-semibold text-fg">
+            <CheckCircleIcon className="w-5 h-5 shrink-0 mt-0.5 text-success" />
             <span>
               {verifiedFlag === "reset"
                 ? "Password updated! Sign in with your new password."
@@ -103,14 +102,14 @@ export default function LoginPage() {
         {error && (
           <div
             role="alert"
-            className="animate-shake mt-5 flex items-start gap-2.5 rounded-2xl border border-danger/35 bg-danger/10 px-4 py-3 text-sm font-medium text-danger"
+            className="animate-shake mt-5 flex items-start gap-2.5 rounded-2xl border-[1.5px] border-line bg-[var(--pastel-coral)] px-4 py-3 text-sm font-semibold text-fg"
           >
-            <AlertTriangleIcon className="w-5 h-5 shrink-0 mt-0.5" />
+            <AlertTriangleIcon className="w-5 h-5 shrink-0 mt-0.5 text-danger" />
             <span>{error}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <form onSubmit={handleSubmit} className="mt-5 space-y-4">
           <Field label="Email or Username" htmlFor="login-identifier">
             <Input
               id="login-identifier"
@@ -119,7 +118,7 @@ export default function LoginPage() {
               autoComplete="username"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
-              placeholder="you@example.com or username"
+              placeholder="Email or username"
             />
           </Field>
 
@@ -127,7 +126,7 @@ export default function LoginPage() {
             <div className="flex items-center justify-between mb-1.5">
               <label
                 htmlFor="login-password"
-                className="block text-xs font-bold uppercase tracking-wide text-muted"
+                className="block text-xs font-bold tracking-wide text-muted"
               >
                 Password
               </label>
@@ -144,26 +143,27 @@ export default function LoginPage() {
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="Enter your password"
+              placeholder="Password"
             />
           </div>
 
-          <Button
-            type="submit"
-            variant="primary"
-            size="lg"
-            loading={submitting}
-            loadingText="Signing in..."
-            icon={ArrowRightIcon}
-            className="w-full"
-          >
-            Sign In
-          </Button>
+          <div className="pt-1">
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              loading={submitting}
+              loadingText="Signing in..."
+              className="px-8"
+            >
+              Sign in
+            </Button>
+          </div>
         </form>
 
-        <p className="mt-6 text-center text-sm text-muted">
-          New to Qurix?{" "}
-          <Link to="/register" className="font-bold text-primary hover:underline">
+        <p className="mt-5 text-sm text-muted">
+          New here?{" "}
+          <Link to="/register" className="font-extrabold text-fg hover:underline">
             Create an account
           </Link>
         </p>

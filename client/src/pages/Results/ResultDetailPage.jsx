@@ -1,3 +1,4 @@
+import { MascotBanner } from "../../components/ui/BrandAssets.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { resultApi } from "../../services/result.api.js";
@@ -195,6 +196,10 @@ export default function ResultDetailPage() {
           </div>
         </div>
       )}
+
+      <MascotBanner className="no-print">
+        <span>Great work! Review your score, topic strength, and model solutions below.</span>
+      </MascotBanner>
 
       {/* Score Summary Card */}
       <Card className="print-card">

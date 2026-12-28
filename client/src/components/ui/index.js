@@ -8,3 +8,4 @@ export { default as Spinner } from "./Spinner.jsx";
 export { default as ErrorBoundary } from "./ErrorBoundary.jsx";
 export { default as RouteSkeleton } from "./RouteSkeleton.jsx";
 export * from "./Primitives.jsx";
+export * from "./BrandAssets.jsx";

@@ -3,8 +3,8 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-do
 import { useAuth } from "../../context/AuthContext.jsx";
 import { useTheme } from "../../context/ThemeContext.jsx";
 import { useMotionMode, useOnlineStatus } from "../../hooks/useMotion.js";
-import qurixIcon from "../../assets/images/qurix-icon.png";
 import { ThemeToggle, Badge, Avatar } from "../ui/Primitives.jsx";
+import { QurixLogoFull, QurixLogoMark } from "../ui/BrandAssets.jsx";
 import NotificationBell from "../ui/NotificationBell.jsx";
 import { useInstallPrompt } from "../../utils/pwa.js";
 import { prefetchRoute } from "../../routes/AppRoutes.jsx";
@@ -15,6 +15,8 @@ import {
   ClipboardCheckIcon,
   TrophyIcon,
   ShieldCheckIcon,
+  SlidersIcon,
+  SearchIcon,
   LogOutIcon,
   UserIcon,
   WifiOffIcon,
@@ -28,6 +30,29 @@ import MenuFlyout from "./MenuFlyout.jsx";
 import CommandPalette from "../ui/CommandPalette.jsx";
 import { useStudentProfile } from "../../hooks/useStudentProfile.js";
 import "../../styles/AppLayout.css";
+
+function getPageTitle(pathname, isAuthenticated) {
+  if (!isAuthenticated && (pathname === "/" || pathname === "/login" || pathname === "/register")) {
+    return "Qurix";
+  }
+  if (pathname.startsWith("/dashboard")) return "Dashboard";
+  if (pathname.startsWith("/practice")) return "Practice";
+  if (pathname.startsWith("/test/")) return "Test Runner";
+  if (pathname.startsWith("/results/")) return "Result Review";
+  if (pathname === "/results") return "My Results";
+  if (pathname.startsWith("/question-bank")) return "Question Bank";
+  if (pathname.startsWith("/leaderboards")) return "Ranks";
+  if (pathname.startsWith("/profile")) return "Profile";
+  if (pathname.startsWith("/admin/studio") || pathname.startsWith("/admin/questions")) return "Question Studio";
+  if (pathname.startsWith("/admin/users")) return "Admin Users";
+  if (pathname.startsWith("/admin/exams")) return "Exams & Blueprints";
+  if (pathname.startsWith("/admin/passages")) return "Passages";
+  if (pathname.startsWith("/admin/fun-arenas")) return "Fun Arenas";
+  if (pathname.startsWith("/admin/audit")) return "Audit Log";
+  if (pathname.startsWith("/admin/settings")) return "Admin Settings";
+  if (pathname.startsWith("/admin")) return "Admin Overview";
+  return "Qurix";
+}
 
 export default function AppLayout() {
   const { user, role, isAuthenticated, isReviewer, isAdmin, isSuperAdmin, can, loading: authLoading, logout } = useAuth();
@@ -58,7 +83,7 @@ export default function AppLayout() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Compact header on scroll using passive listener (§6.3 / §6.4)
+  // Compact header on scroll using passive listener
   useEffect(() => {
     if (typeof window === "undefined") return undefined;
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -99,11 +124,30 @@ export default function AppLayout() {
   }, [menuOpen, subItem]);
 
   const navItems = [
-    { to: "/dashboard", label: "Home", icon: HomeIcon },
+    { to: "/dashboard", label: "Home", desktopLabel: "Dashboard", icon: HomeIcon },
+    { to: "/practice", label: "Practice", desktopLabel: "Practice", icon: PlayIcon },
+    ...(isReviewer ? [{ to: "/question-bank", label: "Bank", desktopLabel: "Question Bank", icon: BookOpenIcon }] : []),
+    { to: "/results", label: "Results", desktopLabel: "Results", icon: ClipboardCheckIcon },
+    { to: "/leaderboards", label: "Ranks", desktopLabel: "Ranks", icon: TrophyIcon },
+    ...(isReviewer
+      ? [
+          {
+            to: "/admin",
+            label: role === "TEACHER" ? "Studio" : "Admin",
+            desktopLabel: role === "TEACHER" ? "Studio" : "Admin",
+            icon: ShieldCheckIcon,
+          },
+        ]
+      : []),
+  ];
+
+  const desktopSidebarItems = [
+    { to: "/dashboard", label: "Dashboard", icon: HomeIcon },
     { to: "/practice", label: "Practice", icon: PlayIcon },
-    ...(isReviewer ? [{ to: "/question-bank", label: "Bank", icon: BookOpenIcon }] : []),
+    ...(isReviewer ? [{ to: "/question-bank", label: "Question Bank", icon: BookOpenIcon }] : []),
     { to: "/results", label: "Results", icon: ClipboardCheckIcon },
     { to: "/leaderboards", label: "Ranks", icon: TrophyIcon },
+    { to: "/profile", label: "Settings", icon: SlidersIcon },
     ...(isReviewer
       ? [
           {
@@ -116,6 +160,14 @@ export default function AppLayout() {
   ];
 
   const openSub = (item) => setSubItem(item);
+  const pageTitle = getPageTitle(location.pathname, isAuthenticated);
+
+  const initials = String(user?.fullName || user?.username || "U")
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase() || "")
+    .join("") || "U";
 
   const handleLogout = async () => {
     setMenuOpen(false);
@@ -127,58 +179,67 @@ export default function AppLayout() {
     <div className="min-h-screen flex flex-col text-fg">
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-xl focus:bg-primary focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-primary-fg focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-full focus:border-[1.5px] focus:border-line focus:bg-[var(--cta)] focus:px-4 focus:py-2 focus:text-sm focus:font-bold focus:text-[var(--cta-fg)] focus:shadow-[var(--shadow-pill)]"
       >
         Skip to main content
       </a>
 
-      {/* Offline banner (§6.5) */}
+      {/* Offline banner */}
       {!online && (
         <div
           role="status"
           aria-live="polite"
-          className="no-print flex items-center justify-center gap-2 bg-warning/15 px-4 py-2 text-xs font-bold text-warning border-b border-warning/25"
+          className="no-print flex items-center justify-center gap-2 bg-[var(--pastel-butter)] px-4 py-2 text-xs font-bold text-fg border-b border-line"
         >
           <WifiOffIcon className="h-4 w-4 shrink-0" />
           <span>You are offline. Saved answers will sync once connection returns.</span>
         </div>
       )}
 
-      {/* Tokenized Glass Header with PWA Icon Logo, Popup Menu & Top-Right Avatar */}
+      {/* Top Bar: Mobile shows Q-mark + Navy Page Title; Desktop shows Navy Page Title + Search Pill + Controls */}
       <header
-        className={`no-print qurix-glass-bar safe-top sticky top-0 z-30 border-b border-line transition-shadow duration-200 ${
-          scrolled ? "shadow-sm" : ""
+        className={`no-print qurix-glass-bar safe-top sticky top-0 z-30 border-b transition-shadow duration-200 ${
+          scrolled ? "shadow-xs" : ""
         }`}
       >
         <div
-          className={`mx-auto flex max-w-7xl items-center justify-between gap-2 px-3.5 sm:px-6 transition-[height] duration-150 ${
-            scrolled ? "h-14" : "h-16"
+          className={`mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 transition-[height] duration-150 ${
+            scrolled ? "h-15" : "h-17"
           }`}
         >
-          {/* Left: PWA Icon Logo + Brand Name (never squishes on 360px mobile) */}
-          <Link
-            to={isAuthenticated ? "/dashboard" : "/"}
-            className="flex shrink-0 items-center gap-2.5 rounded-2xl py-1 pr-1 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/35 group"
-          >
-            <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/95 p-1 shadow-xs ring-1 ring-black/8 transition-transform duration-150 group-hover:scale-105">
-              <img
-                src={qurixIcon}
-                alt="Qurix"
-                width="32"
-                height="32"
-                decoding="async"
-                className="h-full w-full object-contain"
-              />
+          {/* Left: Mobile Logo Mark + Navy Page Title (Desktop hides logo mark when sidebar is visible) */}
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Link
+              to={isAuthenticated ? "/dashboard" : "/"}
+              className={`flex shrink-0 items-center gap-2 rounded-full py-0.5 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/35 group ${
+                isAuthenticated ? "lg:hidden" : ""
+              }`}
+              aria-label="Qurix Home"
+            >
+              <QurixLogoMark className="h-9 w-9 transition-transform duration-150 group-hover:scale-105" />
+            </Link>
+            <span className="font-display truncate text-xl font-extrabold tracking-tight text-brand sm:text-2xl">
+              {pageTitle}
             </span>
-            <span className="font-display text-lg font-extrabold tracking-tight text-fg sm:text-xl">
-              Qurix
-            </span>
-          </Link>
+          </div>
 
-          {/* Right Controls: Theme (Light/Dark only), Bell, Menu Popup, Top-Right Avatar */}
+          {/* Center: Pill Search Trigger (Desktop, authenticated) */}
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={() => setCmdOpen(true)}
+              aria-label="Search Qurix (Ctrl+K)"
+              className="qx-pill-btn hidden lg:inline-flex h-10 min-w-[190px] justify-start px-4 text-xs font-medium text-muted"
+            >
+              <SearchIcon className="h-3.5 w-3.5 text-fg" />
+              <span>Search...</span>
+            </button>
+          )}
+
+          {/* Right Controls: Install, Theme, Bell, Menu, Initials Pill / Avatar */}
           <div className="flex shrink-0 items-center gap-2">
             {canInstall && (
-              <div className="hidden md:inline-flex items-center rounded-2xl border border-primary/30 bg-primary/10 pl-3 pr-1.5 py-1 text-xs font-bold text-primary">
+              <div className="hidden md:inline-flex items-center rounded-full border-[1.5px] border-line bg-[var(--pastel-butter)] pl-3 pr-1.5 py-1 text-xs font-bold text-fg shadow-[var(--shadow-pill)]">
                 <button
                   type="button"
                   onClick={promptInstall}
@@ -190,7 +251,7 @@ export default function AppLayout() {
                   type="button"
                   onClick={dismissInstall}
                   aria-label="Dismiss install prompt"
-                  className="rounded-full px-1.5 py-0.5 text-primary/70 hover:text-primary"
+                  className="rounded-full px-1.5 py-0.5 text-fg/70 hover:text-fg"
                 >
                   ×
                 </button>
@@ -209,10 +270,8 @@ export default function AppLayout() {
                 aria-label={menuOpen ? "Close menu" : "Open menu"}
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
-                className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border transition-[transform,background-color,border-color] duration-150 active:scale-95 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30 ${
-                  menuOpen
-                    ? "border-primary bg-primary/12 text-primary"
-                    : "border-line bg-surface-2 text-fg hover:bg-surface-3"
+                className={`qx-pill-btn h-10 w-10 p-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/30 ${
+                  menuOpen ? "!bg-[var(--bubble)]" : ""
                 }`}
               >
                 {menuOpen ? (
@@ -227,14 +286,13 @@ export default function AppLayout() {
                   role="menu"
                   data-main-menu
                   aria-label="Navigation menu"
-                  className={`${subItem ? "qx-rail" : ""} qurix-menu-pop absolute right-0 mt-2.5 w-72 max-w-[calc(100vw-1.5rem)] rounded-3xl border border-line bg-surface p-2.5 shadow-xl ring-1 ring-black/5 z-50`}
+                  className={`${subItem ? "qx-rail" : ""} qurix-menu-pop absolute right-0 mt-2.5 w-72 max-w-[calc(100vw-1.5rem)] rounded-[20px] border-[1.5px] border-line bg-surface p-2.5 shadow-[var(--shadow-2)] z-50`}
                 >
-                  {/* Authenticated User Header inside Popup */}
                   {isAuthenticated && user && (
                     <Link
                       to="/profile"
                       onClick={() => setMenuOpen(false)}
-                      className="mb-2 flex items-center gap-3 rounded-2xl border border-line bg-surface-2/80 p-3 hover:border-primary/40 transition-colors"
+                      className="mb-2 flex items-center gap-3 rounded-2xl border-[1.5px] border-line bg-[var(--pastel-butter)] p-3 hover:brightness-95 transition-all"
                     >
                       <Avatar
                         src={user.avatarUrl}
@@ -257,11 +315,10 @@ export default function AppLayout() {
                     </Link>
                   )}
 
-                  {/* Navigation Links */}
                   <div className="space-y-0.5">
                     {isAuthenticated ? (
                       <>
-                        {[...navItems, { to: "/profile", label: "Profile & Settings", icon: UserIcon }].map((item, idx) => (
+                        {[...navItems, { to: "/profile", label: "Profile & Settings", icon: SlidersIcon }].map((item, idx) => (
                           <button
                             key={item.to}
                             type="button"
@@ -272,8 +329,10 @@ export default function AppLayout() {
                             onClick={() => openSub(item)}
                             onPointerEnter={(e) => e.pointerType === "mouse" && openSub(item)}
                             style={{ "--mi": idx }}
-                            className={`qurix-menu-item flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left text-sm font-bold transition-colors ${
-                              (subItem ? subItem.to === item.to : location.pathname.startsWith(item.to)) ? "bg-primary/12 text-primary" : "text-fg hover:bg-surface-2"
+                            className={`qurix-menu-item flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-bold transition-colors ${
+                              (subItem ? subItem.to === item.to : location.pathname.startsWith(item.to))
+                                ? "bg-[var(--bubble)] border border-line text-fg"
+                                : "text-fg hover:bg-surface-2"
                             }`}
                           >
                             <item.icon className="h-4.5 w-4.5 shrink-0" />
@@ -284,8 +343,8 @@ export default function AppLayout() {
                       </>
                     ) : authLoading ? (
                       <div className="space-y-2 p-2" aria-label="Checking session">
-                        <div className="h-9 rounded-2xl bg-surface-2 animate-pulse" />
-                        <div className="h-9 rounded-2xl bg-surface-2 animate-pulse" />
+                        <div className="h-9 rounded-full bg-surface-2 animate-pulse" />
+                        <div className="h-9 rounded-full bg-surface-2 animate-pulse" />
                       </div>
                     ) : (
                       <>
@@ -293,7 +352,7 @@ export default function AppLayout() {
                           to="/"
                           role="menuitem"
                           onClick={() => setMenuOpen(false)}
-                          className="qurix-menu-item flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold text-fg hover:bg-surface-2"
+                          className="qurix-menu-item flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-bold text-fg hover:bg-surface-2"
                         >
                           <HomeIcon className="h-4.5 w-4.5 shrink-0" />
                           <span>Home</span>
@@ -302,7 +361,7 @@ export default function AppLayout() {
                           to="/login"
                           role="menuitem"
                           onClick={() => setMenuOpen(false)}
-                          className="qurix-menu-item flex items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold text-fg hover:bg-surface-2"
+                          className="qurix-menu-item flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-bold text-fg hover:bg-surface-2"
                         >
                           <UserIcon className="h-4.5 w-4.5 shrink-0" />
                           <span>Sign In</span>
@@ -311,7 +370,7 @@ export default function AppLayout() {
                           to="/register"
                           role="menuitem"
                           onClick={() => setMenuOpen(false)}
-                          className="qurix-menu-item flex items-center gap-3 rounded-2xl bg-primary px-3.5 py-2.5 text-sm font-bold text-primary-fg hover:opacity-92"
+                          className="qurix-menu-item flex items-center gap-3 rounded-full border-[1.5px] border-line bg-[var(--cta)] px-3.5 py-2.5 text-sm font-bold text-[var(--cta-fg)] shadow-[var(--shadow-pill)]"
                         >
                           <PlayIcon className="h-4.5 w-4.5 shrink-0" />
                           <span>Create Account</span>
@@ -320,21 +379,20 @@ export default function AppLayout() {
                     )}
                   </div>
 
-                  {/* Quick Actions Divider */}
-                  <div className="my-2 border-t border-line" />
+                  <div className="my-2 border-t border-[var(--ink-divider)]" />
 
                   <div className="space-y-1">
                     <button
                       type="button"
                       role="menuitem"
                       onClick={cycleTheme}
-                      className="flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-sm font-bold text-fg hover:bg-surface-2 transition-colors"
+                      className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-bold text-fg hover:bg-surface-2 transition-colors"
                     >
                       <span className="flex items-center gap-3">
                         {isDark ? (
                           <SunIcon className="h-4.5 w-4.5 text-warning" />
                         ) : (
-                          <MoonIcon className="h-4.5 w-4.5 text-primary" />
+                          <MoonIcon className="h-4.5 w-4.5 text-fg" />
                         )}
                         <span className="qx-label">{isDark ? "Switch to Light Mode" : "Switch to Dark Mode"}</span>
                       </span>
@@ -348,7 +406,7 @@ export default function AppLayout() {
                           setMenuOpen(false);
                           promptInstall();
                         }}
-                        className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold text-primary hover:bg-primary/10 transition-colors"
+                        className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-bold text-primary hover:bg-surface-2 transition-colors"
                       >
                         <DownloadIcon className="h-4.5 w-4.5 shrink-0" />
                         <span className="qx-label">Install Qurix App</span>
@@ -360,7 +418,7 @@ export default function AppLayout() {
                         type="button"
                         role="menuitem"
                         onClick={handleLogout}
-                        className="flex w-full items-center gap-3 rounded-2xl px-3.5 py-2.5 text-sm font-bold text-danger hover:bg-danger/10 transition-colors"
+                        className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-bold text-danger hover:bg-[var(--pastel-coral)]/50 transition-colors"
                       >
                         <LogOutIcon className="h-4.5 w-4.5 shrink-0" />
                         <span className="qx-label">Logout</span>
@@ -379,7 +437,7 @@ export default function AppLayout() {
               )}
             </div>
 
-            {/* Top-Right Avatar (Direct Settings / Profile Shortcut across entire site) */}
+            {/* Top-Right Initials / Avatar Pill (Direct Profile Shortcut) */}
             {isAuthenticated ? (
               <Link
                 to="/profile"
@@ -387,24 +445,28 @@ export default function AppLayout() {
                 onTouchStart={() => prefetchRoute("/profile")}
                 aria-label="Open Profile Settings"
                 title="Profile & Settings"
-                className="inline-flex shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/40"
+                className="qx-pill-btn h-10 min-w-[48px] px-3 text-xs font-extrabold tracking-wide focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/40"
               >
-                <Avatar
-                  src={user?.avatarUrl}
-                  name={user?.fullName || "User"}
-                  size="sm"
-                  ring
-                />
+                {user?.avatarUrl ? (
+                  <Avatar
+                    src={user.avatarUrl}
+                    name={user?.fullName || "User"}
+                    size="sm"
+                    className="!h-7 !w-7"
+                  />
+                ) : (
+                  <span>{initials}</span>
+                )}
               </Link>
             ) : authLoading ? (
               <span
                 aria-label="Checking session"
-                className="inline-block h-9 w-9 shrink-0 rounded-full bg-surface-2 animate-pulse"
+                className="inline-block h-10 w-12 shrink-0 rounded-full bg-surface-2 animate-pulse"
               />
             ) : (
               <Link
                 to="/register"
-                className="hidden sm:inline-flex shrink-0 rounded-2xl bg-primary px-4 py-2 text-sm font-bold text-primary-fg shadow-xs hover:opacity-92 transition-opacity"
+                className="qx-pill-btn qx-pill-btn-orange hidden sm:inline-flex h-10 px-4 text-sm font-bold"
               >
                 Get Started
               </Link>
@@ -413,7 +475,7 @@ export default function AppLayout() {
         </div>
       </header>
 
-      {/* Main Content with direction-safe route transition */}
+      {/* Main Content */}
       <main
         id="main-content"
         tabIndex={-1}
@@ -425,41 +487,51 @@ export default function AppLayout() {
         <Outlet />
       </main>
 
-      {/* Fixed Horizontally Scrollable Bottom Navbar — ONLY visible when logged in */}
+      {/* Primary Navigation: White Left Sidebar (Desktop) & Clean White Bottom Bar (Mobile) */}
       {isAuthenticated && (
         <nav
           aria-label="Primary Bottom Navigation"
-          className="no-print qurix-glass-bar safe-bottom fixed bottom-0 inset-x-0 z-40 border-t border-line shadow-[0_-6px_24px_rgba(11,26,74,0.08)]"
+          className="no-print safe-bottom fixed bottom-0 inset-x-0 z-40"
         >
-          <div className="qurix-bottom-scroll no-scrollbar mx-auto flex h-[68px] max-w-2xl flex-nowrap items-center justify-start sm:justify-around gap-1 overflow-x-auto px-2">
+          <div className="qurix-bottom-scroll no-scrollbar mx-auto flex h-[68px] max-w-2xl flex-nowrap items-center justify-around gap-1 overflow-x-auto px-2">
+            {/* Desktop Sidebar Brand Logo */}
+            <Link
+              to="/dashboard"
+              className="hidden lg:flex items-center px-2 pb-5 pt-1 focus-visible:outline-none"
+              aria-label="Qurix Dashboard"
+            >
+              <QurixLogoFull className="h-10 w-auto text-fg" />
+            </Link>
+
+            {/* Mobile bottom bar items */}
             {navItems.map(({ to, label, icon: Icon }) => (
               <NavLink
-                key={to}
+                key={`mob-${to}`}
                 to={to}
                 onMouseEnter={() => prefetchRoute(to)}
                 onTouchStart={() => prefetchRoute(to)}
-                className={({ isActive }) =>
-                  `flex shrink-0 min-w-[74px] sm:flex-1 flex-col items-center justify-center gap-1 rounded-2xl px-2 py-1.5 text-xs font-bold transition-colors ${
-                    isActive
-                      ? "text-primary"
-                      : "text-muted hover:text-fg"
-                  }`
-                }
+                className="flex lg:hidden shrink-0 flex-col items-center justify-center gap-0.5 text-xs font-bold transition-colors"
               >
-                {({ isActive }) => (
-                  <>
-                    <span
-                      className={`flex h-8 w-12 items-center justify-center rounded-full transition-[background-color,transform] duration-150 ${
-                        isActive
-                          ? "bg-primary/14 text-primary animate-nav-pop"
-                          : "bg-transparent"
-                      }`}
-                    >
-                      <Icon className="h-5 w-5" />
-                    </span>
-                    <span className="leading-none whitespace-nowrap">{label}</span>
-                  </>
-                )}
+                <span className="flex items-center justify-center">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="leading-none whitespace-nowrap">{label}</span>
+              </NavLink>
+            ))}
+
+            {/* Desktop left sidebar items (includes Settings) */}
+            {desktopSidebarItems.map(({ to, label, icon: Icon }) => (
+              <NavLink
+                key={`desk-${to}`}
+                to={to}
+                onMouseEnter={() => prefetchRoute(to)}
+                onTouchStart={() => prefetchRoute(to)}
+                className="hidden lg:flex shrink-0 items-center gap-3 text-sm transition-colors"
+              >
+                <span className="flex items-center justify-center">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <span className="leading-none whitespace-nowrap">{label}</span>
               </NavLink>
             ))}
           </div>

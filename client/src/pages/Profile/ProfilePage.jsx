@@ -23,6 +23,7 @@ import {
   PopupSelect,
   PasswordInput,
   PasswordStrengthMeter,
+  MascotBanner,
 } from "../../components/ui/index.js";
 import {
   ShieldCheckIcon,

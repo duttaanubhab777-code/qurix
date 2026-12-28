@@ -1,18 +1,15 @@
 import { useEffect, useState } from "react";
 import * as AuthModule from "../../context/AuthContext.jsx";
-import qurixLogo from "../../assets/images/qurix-logo.png";
-import qurixIcon from "../../assets/images/qurix-icon.png";
+import { QurixLogoMark, OrbitSpinner } from "./BrandAssets.jsx";
+import logoFullSvg from "../../assets/svg/logo-full.svg";
 
 const SPLASH_SESSION_KEY = "qurix-splash-seen";
 const MAX_AUTH_WAIT_MS = 6000;
 
-/* Crisp, lightweight inline SVGs for orbiting study items */
 function FlyingBookIcon() {
   return (
     <svg viewBox="0 0 24 24" className="h-5 w-5 sm:h-6 sm:w-6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H9a3 3 0 0 1 3 3v14a2.5 2.5 0 0 0-2.5-2.5H4.5A2.5 2.5 0 0 1 2 15V5.5Z" />
-      <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H15a3 3 0 0 0-3 3v14a2.5 2.5 0 0 1 2.5-2.5h5A2.5 2.5 0 0 0 22 15V5.5Z" />
-      <path d="M6 8h3M15 8h3M6 12h2.5M15.5 12H18" />
+      <path d="M4 4h7a2 2 0 0 1 1 2 2 2 0 0 1 1-2h7v15h-7l-1 2-1-2H4z" />
     </svg>
   );
 }
@@ -30,9 +27,7 @@ function FlyingPenIcon() {
 function FlyingNotebookIcon() {
   return (
     <svg viewBox="0 0 24 24" className="h-5 w-5 sm:h-6 sm:w-6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="5" y="3" width="14" height="18" rx="2.5" />
-      <path d="M3.5 7h3M3.5 12h3M3.5 17h3" />
-      <path d="M9.5 8h6M9.5 12h6M9.5 16h4" />
+      <path d="M7 3h10v6a5 5 0 0 1-10 0zM5 5H3v2a3 3 0 0 0 3 3m13-5h2v2a3 3 0 0 1-3 3M12 14v4m-4 3h8" />
     </svg>
   );
 }
@@ -40,9 +35,7 @@ function FlyingNotebookIcon() {
 function FlyingBoardIcon() {
   return (
     <svg viewBox="0 0 24 24" className="h-5 w-5 sm:h-6 sm:w-6" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="2.5" y="4" width="19" height="12.5" rx="2" />
-      <path d="M8 20l2-3.5M16 20l-2-3.5M12 16.5V20" />
-      <path d="M6.5 9h5M6.5 12.5h3.5M14.5 9.5l3 3M17.5 9.5l-3 3" />
+      <path d="M4 20V11h4v9zm6 0V4h4v16zm6 0v-6h4v6z" />
     </svg>
   );
 }
@@ -52,28 +45,28 @@ const ORBIT_STUDY_ITEMS = [
     id: "book",
     label: "Book",
     posClass: "left-1/2 top-0 -translate-x-1/2 -translate-y-1/2",
-    badgeClass: "border-blue-500/35 bg-blue-500/15 text-blue-500 dark:text-blue-300",
+    badgeClass: "border-line bg-[var(--pastel-sky)] text-fg",
     Icon: FlyingBookIcon,
   },
   {
     id: "pen",
     label: "Pen",
     posClass: "right-0 top-1/2 translate-x-1/2 -translate-y-1/2",
-    badgeClass: "border-amber-500/35 bg-amber-500/15 text-amber-600 dark:text-amber-300",
+    badgeClass: "border-line bg-[var(--pastel-gold)] text-fg",
     Icon: FlyingPenIcon,
   },
   {
     id: "notebook",
     label: "Notebook",
     posClass: "left-1/2 bottom-0 -translate-x-1/2 translate-y-1/2",
-    badgeClass: "border-emerald-500/35 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300",
+    badgeClass: "border-line bg-[var(--pastel-mint)] text-fg",
     Icon: FlyingNotebookIcon,
   },
   {
     id: "board",
     label: "Board",
     posClass: "left-0 top-1/2 -translate-x-1/2 -translate-y-1/2",
-    badgeClass: "border-violet-500/35 bg-violet-500/15 text-violet-600 dark:text-violet-300",
+    badgeClass: "border-line bg-[var(--pastel-coral)] text-fg",
     Icon: FlyingBoardIcon,
   },
 ];
@@ -104,7 +97,7 @@ export default function SplashScreen({ forceShow = false, durationMs = 1350 }) {
         return "done";
       }
     } catch {
-      // ignore sessionStorage errors
+      // ignore
     }
     return "visible";
   });
@@ -112,7 +105,6 @@ export default function SplashScreen({ forceShow = false, durationMs = 1350 }) {
   const [minElapsed, setMinElapsed] = useState(false);
   const [maxTimedOut, setMaxTimedOut] = useState(false);
 
-  // Enforce minimum smooth splash animation time and a hard safety ceiling
   useEffect(() => {
     if (phase !== "visible") return undefined;
 
@@ -130,7 +122,6 @@ export default function SplashScreen({ forceShow = false, durationMs = 1350 }) {
     };
   }, [phase, durationMs]);
 
-  // Only fade out once BOTH the minimum animation AND initial auth check have finished
   useEffect(() => {
     if (phase !== "visible") return undefined;
     if (!minElapsed) return undefined;
@@ -147,7 +138,7 @@ export default function SplashScreen({ forceShow = false, durationMs = 1350 }) {
       try {
         window.sessionStorage.setItem(SPLASH_SESSION_KEY, "1");
       } catch {
-        // ignore storage errors
+        // ignore
       }
       setPhase("done");
     }, 320);
@@ -163,18 +154,11 @@ export default function SplashScreen({ forceShow = false, durationMs = 1350 }) {
       aria-label="Loading Qurix"
       className={`qurix-splash ${phase === "exiting" ? "qurix-splash-exit" : ""}`}
     >
-      {/* Orbital Stage: Flying Book, Pen, Notebook & Board circling the Qurix Logo */}
-      <div className="relative flex h-[240px] w-[240px] items-center justify-center sm:h-[300px] sm:w-[300px]">
-        {/* Soft GPU-composited halo */}
+      <div className="relative flex h-[220px] w-[220px] items-center justify-center sm:h-[260px] sm:w-[260px]">
+        {/* Outer Orbit Ring */}
         <div
           aria-hidden="true"
-          className="qurix-splash-halo pointer-events-none absolute inset-10 rounded-full bg-primary/18 blur-3xl"
-        />
-
-        {/* Outer Orbit Ring (Book, Pen, Notebook, Board flying around the logo) */}
-        <div
-          aria-hidden="true"
-          className="qurix-orbit-cw pointer-events-none absolute inset-2 rounded-full border border-dashed border-primary/28"
+          className="qurix-orbit-cw pointer-events-none absolute inset-2 rounded-full border-2 border-dashed border-line/40"
         >
           {ORBIT_STUDY_ITEMS.map(({ id, label, posClass, badgeClass, Icon }, idx) => (
             <div key={id} className={`absolute ${posClass}`}>
@@ -183,7 +167,7 @@ export default function SplashScreen({ forceShow = false, durationMs = 1350 }) {
                   style={{ "--bi": idx }}
                   title={label}
                   data-orbit-item={id}
-                  className={`qurix-orbit-bob flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-2xl border shadow-md backdrop-blur-md ${badgeClass}`}
+                  className={`qurix-orbit-bob flex h-11 w-11 sm:h-12 sm:w-12 items-center justify-center rounded-2xl border-[1.5px] shadow-[var(--shadow-pill)] ${badgeClass}`}
                 >
                   <Icon />
                 </div>
@@ -192,60 +176,34 @@ export default function SplashScreen({ forceShow = false, durationMs = 1350 }) {
           ))}
         </div>
 
-        {/* Inner Counter-Rotating Orbit Ring with glowing study sparks */}
-        <div
-          aria-hidden="true"
-          className="qurix-orbit-ccw pointer-events-none absolute inset-10 sm:inset-12 rounded-full border border-primary/18"
-        >
-          <span className="absolute left-1/2 top-0 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary shadow-sm" />
-          <span className="absolute right-0 top-1/2 h-2 w-2 translate-x-1/2 -translate-y-1/2 rounded-full bg-amber-400 shadow-sm" />
-          <span className="absolute left-1/2 bottom-0 h-2.5 w-2.5 -translate-x-1/2 translate-y-1/2 rounded-full bg-emerald-400 shadow-sm" />
-          <span className="absolute left-0 top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-violet-400 shadow-sm" />
+        {/* Centerpiece: Brand Q Mark */}
+        <div className="relative z-10 flex h-24 w-24 items-center justify-center rounded-3xl border-[1.5px] border-line bg-[var(--pastel-butter)] p-3 shadow-[var(--shadow-1)] sm:h-28 sm:w-28">
+          <QurixLogoMark className="h-16 w-16 sm:h-20 sm:w-20" />
         </div>
-
-        {/* Centerpiece: app icon inside the orbit */}
-        <img src={qurixIcon} alt="" className="relative z-10 h-20 w-20 rounded-2xl bg-white p-2 shadow-xl sm:h-24 sm:w-24" />
       </div>
 
-      {/* Full logo, large enough for its tagline to be readable */}
-      <div className="qurix-splash-logo mt-8 rounded-3xl bg-white p-1 shadow-xl">
-        <img
-          src={qurixLogo}
-          alt="Qurix — Practice Smarter, Score Better"
-          width="600"
-          height="270"
-          decoding="async"
-          className="h-auto w-[min(86vw,440px,58vh)] object-contain"
-        />
+      {/* Full Logo + Tagline */}
+      <div className="qurix-splash-logo mt-6 flex flex-col items-center">
+        <img src={logoFullSvg} alt="Qurix — Practice Smarter, Score Better" width="252" height="90" decoding="async" className="h-14 w-auto object-contain sm:h-16" />
+        <p className="mt-1.5 font-display text-sm font-bold text-fg-muted">
+          Your dream. Our quiz.
+        </p>
       </div>
 
-      {/* Multi-Ring Kinetic Spinner + Progress Bar + Server Wake-Up Status */}
-      <div className="mt-4 flex flex-col items-center px-6">
-        <div className="h-1.5 w-48 overflow-hidden rounded-full bg-surface-3/80 sm:w-56">
-          <div className="qurix-splash-bar-fill h-full w-full rounded-full bg-primary" />
+      {/* Brand Orbit Spinner + Status */}
+      <div className="mt-5 flex flex-col items-center px-6">
+        <div className="h-2.5 w-48 overflow-hidden rounded-full border border-line bg-[var(--track)] sm:w-56">
+          <div className="qurix-splash-bar-fill h-full w-full rounded-full bg-[var(--cta)]" />
         </div>
 
         <div className="mt-4 flex items-center gap-2.5 text-xs font-bold text-muted">
-          {/* Dual counter-rotating kinetic spinner */}
-          <span className="relative inline-flex h-5 w-5 shrink-0 items-center justify-center" aria-hidden="true">
-            <span className="qurix-spinner-ring-outer absolute inset-0 rounded-full border-2 border-primary/25 border-t-primary" />
-            <span className="qurix-spinner-ring-inner absolute inset-1 rounded-full border-2 border-warning/25 border-b-warning" />
-          </span>
-
+          <OrbitSpinner className="h-7 w-7" label="Loading" />
           <span>
             {serverWaking
               ? "Waking up the server. Please wait..."
               : "Loading your workspace..."}
           </span>
-
-          {/* Pulsing rhythm dots */}
-          <span className="inline-flex items-center gap-0.5" aria-hidden="true">
-            <span style={{ "--di": 0 }} className="qurix-spinner-dot h-1 w-1 rounded-full bg-primary" />
-            <span style={{ "--di": 1 }} className="qurix-spinner-dot h-1 w-1 rounded-full bg-primary" />
-            <span style={{ "--di": 2 }} className="qurix-spinner-dot h-1 w-1 rounded-full bg-primary" />
-          </span>
         </div>
-
       </div>
     </div>
   );

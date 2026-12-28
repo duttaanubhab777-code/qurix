@@ -1,3 +1,4 @@
+import { MascotBanner } from "../../components/ui/BrandAssets.jsx";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext.jsx";
@@ -406,6 +407,9 @@ export default function PracticePage() {
 
   return (
     <div className="space-y-6 animate-fade-up">
+      {/* Mascot Banner */}
+      <MascotBanner>What shall we practise today?</MascotBanner>
+
       {/* Header */}
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>

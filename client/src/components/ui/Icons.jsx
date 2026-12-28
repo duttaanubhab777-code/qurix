@@ -11,49 +11,37 @@ const baseProps = (className = "w-5 h-5") => ({
 
 export const HomeIcon = ({ className }) => (
   <svg {...baseProps(className)}>
-    <path d="M3 10.5 12 3l9 7.5" />
-    <path d="M5 9.5V20a1 1 0 0 0 1 1h4.5v-6h3v6H18a1 1 0 0 0 1-1V9.5" />
+    <path d="M3 11 12 3l9 8v10h-6v-6H9v6H3z" />
   </svg>
 );
 
 export const BookOpenIcon = ({ className }) => (
   <svg {...baseProps(className)}>
-    <path d="M2 5.5A2.5 2.5 0 0 1 4.5 3H10a2 2 0 0 1 2 2v15a2 2 0 0 0-2-2H4.5A2.5 2.5 0 0 0 2 20.5z" />
-    <path d="M22 5.5A2.5 2.5 0 0 0 19.5 3H14a2 2 0 0 0-2 2v15a2 2 0 0 1 2-2h5.5a2.5 2.5 0 0 1 2.5 2.5z" />
+    <path d="M4 4h7a2 2 0 0 1 1 2 2 2 0 0 1 1-2h7v15h-7l-1 2-1-2H4z" />
   </svg>
 );
 
 export const ClipboardCheckIcon = ({ className }) => (
   <svg {...baseProps(className)}>
-    <rect x="4" y="4" width="16" height="17" rx="2" />
-    <path d="M9 2h6v4H9z" />
-    <path d="m9 13 2 2 4-4" />
+    <path d="M4 20V11h4v9zm6 0V4h4v16zm6 0v-6h4v6z" />
   </svg>
 );
 
 export const TrophyIcon = ({ className }) => (
   <svg {...baseProps(className)}>
-    <path d="M6 4h12v4a6 6 0 0 1-12 0V4Z" />
-    <path d="M6 6H3v2a3 3 0 0 0 3 3" />
-    <path d="M18 6h3v2a3 3 0 0 1-3 3" />
-    <path d="M12 14v5" />
-    <path d="M8 21h8" />
+    <path d="M7 3h10v6a5 5 0 0 1-10 0zM5 5H3v2a3 3 0 0 0 3 3m13-5h2v2a3 3 0 0 1-3 3M12 14v4m-4 3h8" />
   </svg>
 );
 
 export const ChartBarIcon = ({ className }) => (
   <svg {...baseProps(className)}>
-    <path d="M4 20h16" />
-    <rect x="6" y="11" width="3" height="9" rx="1" />
-    <rect x="11" y="7" width="3" height="13" rx="1" />
-    <rect x="16" y="4" width="3" height="16" rx="1" />
+    <path d="M4 20V11h4v9zm6 0V4h4v16zm6 0v-6h4v6z" />
   </svg>
 );
 
 export const ShieldCheckIcon = ({ className }) => (
   <svg {...baseProps(className)}>
-    <path d="M12 2.5 4.5 5.5v6c0 4.6 3.2 8.7 7.5 10 4.3-1.3 7.5-5.4 7.5-10v-6L12 2.5Z" />
-    <path d="m9 12 2 2 4-4" />
+    <path d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z" />
   </svg>
 );
 
@@ -199,7 +187,7 @@ export const SparklesIcon = ({ className }) => (
 
 export const PlayIcon = ({ className }) => (
   <svg {...baseProps(className)}>
-    <polygon points="6,4 20,12 6,20" />
+    <path d="M7 4l13 8-13 8z" />
   </svg>
 );
 
@@ -283,10 +271,7 @@ export const UsersIcon = ({ className }) => (
 
 export const SlidersIcon = ({ className }) => (
   <svg {...baseProps(className)}>
-    <path d="M4 6h16M4 12h16M4 18h16" />
-    <circle cx="8" cy="6" r="2" fill="currentColor" />
-    <circle cx="16" cy="12" r="2" fill="currentColor" />
-    <circle cx="11" cy="18" r="2" fill="currentColor" />
+    <path d="M4 7h10m4 0h2M4 17h4m4 0h8M16 4v6M10 14v6" />
   </svg>
 );
 

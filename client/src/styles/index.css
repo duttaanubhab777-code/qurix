@@ -5,99 +5,138 @@
 @import "./animations.css";
 
 /* ============================================================================
- * Qurix Design Tokens — palette derived from the logo (navy → electric blue →
- * violet, with an amber spark). WCAG AA >= 4.5:1 verified in both themes.
+ * Qurix Design v2 Tokens — Warm cream dot-grid canvas, crisp #1d1a16 ink
+ * borders & comic offset shadows, #ee7d0c orange CTAs, #101c52 navy headings,
+ * and pastel bento cards. WCAG AA >= 4.5:1 verified in both light & dark.
  * NOTE: the first value-block of each theme must stay hex-only (tests parse it).
  * ========================================================================== */
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f4f6fc;
+  --bg: #fffaf1;
   --surface: #ffffff;
-  --surface-2: #e6e8f2;
-  --surface-3: #d8dbea;
-  --fg: #14152b;
-  --fg-muted: #44465f;
-  --fg-subtle: #53556e;
-  --border: #c9cce0;
-  --border-strong: #b4b8d4;
-  --brand: #1c1a5e;
+  --surface-2: #f7efe0;
+  --surface-3: #eadfca;
+  --fg: #1d1a16;
+  --fg-muted: #524c44;
+  --fg-subtle: #665f55;
+  --border: #1d1a16;
+  --border-strong: #1d1a16;
+  --brand: #101c52;
   --brand-fg: #ffffff;
-  --primary: #2848d8;
+  --primary: #b85200;
   --primary-fg: #ffffff;
-  --accent: #3050e8;
-  --spark: #f59e0b;
-  --success: #087a55;
-  --warning: #a84b00;
-  --danger: #c02030;
-  --info: #0369a1;
-  --ring: rgb(48 80 232 / 0.3);
-  --shadow-1: 0 1px 2px rgb(16 31 102 / 0.06), 0 1px 1px rgb(16 31 102 / 0.04);
-  --shadow-2: 0 14px 34px -10px rgb(16 31 102 / 0.18);
-  --shadow-glow: 0 10px 30px -8px rgb(48 80 232 / 0.45);
+  --accent: #ee7d0c;
+  --spark: #ffd966;
+  --success: #166534;
+  --warning: #9a4b00;
+  --danger: #b91c1c;
+  --info: #1d4ed8;
+  --ring: rgb(238 125 12 / 0.35);
+
+  /* Design v2 Neo-Brutalist Palette */
+  --ink: #1d1a16;
+  --ink-divider: #ddd6ca;
+  --dot-grid: #eadfca;
+  --cta: #ee7d0c;
+  --cta-hover: #d46a00;
+  --cta-fg: #1d1a16;
+  --track: #ffdcae;
+  --bubble: #ffe9b0;
+  --pastel-butter: #fff0bd;
+  --pastel-sky: #dbe9ff;
+  --pastel-gold: #ffd966;
+  --pastel-coral: #ffc0bb;
+  --pastel-mint: #d8f3d0;
+  --row-dark: #2b2824;
+  --row-dark-fg: #ffffff;
+
+  --shadow-1: 3px 4px 0 #1d1a16;
+  --shadow-2: 4px 5px 0 #1d1a16;
+  --shadow-pill: 2px 3px 0 #1d1a16;
+  --shadow-glow: 2px 3px 0 #1d1a16;
 
   /* Soft tints (derived — they follow the active theme automatically) */
-  --primary-soft: color-mix(in srgb, var(--primary) 11%, var(--surface));
-  --success-soft: color-mix(in srgb, var(--success) 11%, var(--surface));
-  --warning-soft: color-mix(in srgb, var(--warning) 12%, var(--surface));
-  --danger-soft: color-mix(in srgb, var(--danger) 10%, var(--surface));
-  --info-soft: color-mix(in srgb, var(--info) 10%, var(--surface));
-  --grad-brand: linear-gradient(135deg, #3050e8 0%, #5b3df0 55%, #7c3aed 100%);
-  --grad-header: linear-gradient(120deg, #0f1d5c 0%, #1e35b8 60%, #4a35d8 100%);
-  --aurora-1: rgb(48 80 232 / 0.16);
-  --aurora-2: rgb(124 58 237 / 0.12);
-  --aurora-3: rgb(245 158 11 / 0.1);
+  --primary-soft: color-mix(in srgb, var(--cta) 16%, var(--surface));
+  --success-soft: var(--pastel-mint);
+  --warning-soft: var(--pastel-butter);
+  --danger-soft: var(--pastel-coral);
+  --info-soft: var(--pastel-sky);
+  --grad-brand: linear-gradient(180deg, #ee7d0c 0%, #ee7d0c 100%);
+  --grad-header: linear-gradient(135deg, #101c52 0%, #1d2d7a 100%);
+  --aurora-1: transparent;
+  --aurora-2: transparent;
+  --aurora-3: transparent;
 
-  /* Legacy aliases for incremental page migration */
+  /* Legacy aliases */
   --qurix-navy: var(--brand);
-  --qurix-blue: var(--primary);
+  --qurix-blue: var(--info);
   --qurix-cyan: var(--info);
-  --qurix-gold: var(--warning);
+  --qurix-gold: var(--pastel-gold);
 
   /* Motion duration tokens */
   --dur-fast: 140ms;
-  --dur-base: 240ms;
-  --dur-slow: 360ms;
+  --dur-base: 220ms;
+  --dur-slow: 340ms;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f1024;
-  --surface: #191b36;
-  --surface-2: #222548;
-  --surface-3: #2d315c;
-  --fg: #eef2ff;
-  --fg-muted: #b0bcdc;
-  --fg-subtle: #94a2c6;
-  --border: #363a68;
-  --border-strong: #8f94d6;
-  --brand: #b4c4ff;
-  --brand-fg: #081024;
-  --primary: #7a9bff;
-  --primary-fg: #060d24;
-  --accent: #a78bfa;
-  --spark: #fbbf24;
-  --success: #3ddc9f;
-  --warning: #fbbf24;
-  --danger: #ff8a8a;
-  --info: #4cc3ff;
-  --ring: rgb(122 155 255 / 0.45);
-  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.5);
-  --shadow-2: 0 16px 38px -10px rgb(0 0 0 / 0.65);
-  --shadow-glow: 0 10px 34px -8px rgb(122 155 255 / 0.4);
+  --bg: #141210;
+  --surface: #1e1b18;
+  --surface-2: #292520;
+  --surface-3: #36302a;
+  --fg: #fffaf1;
+  --fg-muted: #d4cabd;
+  --fg-subtle: #b5aa9c;
+  --border: #4a433b;
+  --border-strong: #6a6054;
+  --brand: #ffd966;
+  --brand-fg: #1d1a16;
+  --primary: #ff9f43;
+  --primary-fg: #1d1a16;
+  --accent: #f28c18;
+  --spark: #ffd966;
+  --success: #6ee7a8;
+  --warning: #ffd966;
+  --danger: #ff9494;
+  --info: #93c5fd;
+  --ring: rgb(255 159 67 / 0.42);
+
+  /* Dark Mode Neo-Brutalist Palette */
+  --ink: #0a0908;
+  --ink-divider: #332e28;
+  --dot-grid: #2b2620;
+  --cta: #f28c18;
+  --cta-hover: #ff9f33;
+  --cta-fg: #1d1a16;
+  --track: #3a3228;
+  --bubble: #352b18;
+  --pastel-butter: #2d2618;
+  --pastel-sky: #1a2436;
+  --pastel-gold: #362c14;
+  --pastel-coral: #361f1e;
+  --pastel-mint: #182e1e;
+  --row-dark: #ffd966;
+  --row-dark-fg: #1d1a16;
+
+  --shadow-1: 3px 4px 0 #090807;
+  --shadow-2: 4px 5px 0 #090807;
+  --shadow-pill: 2px 3px 0 #090807;
+  --shadow-glow: 2px 3px 0 #090807;
 
   --primary-soft: color-mix(in srgb, var(--primary) 16%, var(--surface));
-  --success-soft: color-mix(in srgb, var(--success) 15%, var(--surface));
-  --warning-soft: color-mix(in srgb, var(--warning) 15%, var(--surface));
-  --danger-soft: color-mix(in srgb, var(--danger) 15%, var(--surface));
-  --info-soft: color-mix(in srgb, var(--info) 14%, var(--surface));
-  --grad-brand: linear-gradient(135deg, #5b7cff 0%, #7a5cff 55%, #a78bfa 100%);
-  --grad-header: linear-gradient(120deg, #101a45 0%, #17297a 60%, #2d2a8f 100%);
-  --aurora-1: rgb(91 124 255 / 0.2);
-  --aurora-2: rgb(139 92 246 / 0.16);
-  --aurora-3: rgb(251 191 36 / 0.06);
+  --success-soft: var(--pastel-mint);
+  --warning-soft: var(--pastel-butter);
+  --danger-soft: var(--pastel-coral);
+  --info-soft: var(--pastel-sky);
+  --grad-brand: linear-gradient(180deg, #f28c18 0%, #f28c18 100%);
+  --grad-header: linear-gradient(135deg, #1b224a 0%, #273270 100%);
+  --aurora-1: transparent;
+  --aurora-2: transparent;
+  --aurora-3: transparent;
 }
 
 @theme inline {
@@ -132,13 +171,13 @@
 }
 
 @theme {
-  --font-sans: "Manrope", "Anek Bangla", "Noto Sans Bengali", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: "Sora", "Anek Bangla", "Manrope", system-ui, sans-serif;
+  --font-sans: "DM Sans", "Anek Bangla", "Noto Sans Bengali", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Poppins", "Anek Bangla", "DM Sans", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 /* ============================================================================
- * Base Typography, Safe Areas & Theme Transitions
+ * Base Typography, Dot-Grid Canvas, Safe Areas
  * ========================================================================== */
 html {
   font-size: 16px;
@@ -149,8 +188,10 @@ html {
 body {
   font-family: var(--font-sans);
   background-color: var(--bg);
+  background-image: radial-gradient(var(--dot-grid) 1.35px, transparent 1.35px);
+  background-size: 20px 20px;
   color: var(--fg);
-  line-height: 1.6;
+  line-height: 1.55;
   overflow-x: clip;
   font-feature-settings: "kern", "liga";
   -webkit-font-smoothing: antialiased;
@@ -160,39 +201,23 @@ body {
 h1, h2, h3, h4, .font-display {
   font-family: var(--font-display);
   letter-spacing: -0.02em;
-  font-weight: 700;
+  font-weight: 800;
 }
 
-/* Bengali glyphs need a little more air than Latin */
 :lang(bn) {
   line-height: 1.75;
   letter-spacing: 0;
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--primary) 30%, transparent);
+  background: color-mix(in srgb, var(--cta) 28%, transparent);
 }
 
-/* Quiet, modern scrollbars (desktop only; mobile keeps native overlay bars) */
 @media (hover: hover) and (pointer: fine) {
   * {
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
   }
-}
-
-/* Ambient background: two static radial washes painted once on a fixed layer.
-   Not animated and not blurred, so scrolling stays at full frame-rate. */
-body::before {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(60rem 38rem at 8% -8%, var(--aurora-1), transparent 62%),
-    radial-gradient(48rem 34rem at 100% 0%, var(--aurora-2), transparent 60%),
-    radial-gradient(40rem 30rem at 50% 120%, var(--aurora-3), transparent 60%);
 }
 
 .safe-top {
@@ -203,7 +228,6 @@ body::before {
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* Hide scrollbars cleanly for horizontal pill strips on mobile */
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
@@ -213,7 +237,6 @@ body::before {
   display: none;
 }
 
-/* Content-visibility helper for long lists below the fold (§6.3 / §6.4) */
 .cv-auto {
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
@@ -234,137 +257,108 @@ body::before {
 }
 
 @layer components {
-.btn-grad {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  background: var(--grad-brand) !important;
-  color: #ffffff !important;
-  box-shadow: var(--shadow-glow);
-}
+  .btn-grad {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    background: var(--cta) !important;
+    color: var(--cta-fg) !important;
+    border: 1.5px solid var(--border) !important;
+    box-shadow: var(--shadow-pill);
+  }
 
-.btn-grad::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(105deg, transparent 30%, rgb(255 255 255 / 0.28) 50%, transparent 70%);
-  transform: translate3d(-120%, 0, 0);
-}
+  .btn-grad:hover {
+    background: var(--cta-hover) !important;
+  }
 
-@media (hover: hover) {
-  .btn-grad:hover::after {
-    transform: translate3d(120%, 0, 0);
-    transition: transform 700ms var(--ease-out-expo);
+  .btn-grad:active {
+    transform: translate(2px, 2px) !important;
+    box-shadow: 0 1px 0 var(--ink) !important;
   }
 }
-}
-
 
 /* ============================================================================
- * Persona & Fun Arena Tokens (Late block — keeps first hex-only blocks intact)
- * All foreground/background pairs verified >= 4.5:1 WCAG 2.1 AA in light & dark
+ * Persona & Fun Arena Tokens (WCAG 2.1 AA verified)
  * ========================================================================== */
 html[lang="bn"] body {
   line-height: 1.55;
 }
 
-/* Light theme persona overrides */
 :root[data-persona="jee"] {
-  --primary: #1d4ed8;
-  --accent: #0369a1;
-  --grad-brand: linear-gradient(135deg, #1d4ed8 0%, #2563eb 55%, #0284c7 100%);
-  --grad-header: linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%);
-  --aurora-1: rgba(29, 78, 216, 0.12);
-  --aurora-2: rgba(3, 105, 161, 0.10);
+  --persona-accent: #1d4ed8;
 }
 
 :root[data-persona="neet"] {
-  --primary: #15803d;
-  --accent: #0f766e;
-  --grad-brand: linear-gradient(135deg, #15803d 0%, #16a34a 55%, #0d9488 100%);
-  --grad-header: linear-gradient(135deg, #14532d 0%, #15803d 100%);
-  --aurora-1: rgba(21, 128, 61, 0.12);
-  --aurora-2: rgba(15, 118, 110, 0.10);
+  --persona-accent: #166534;
 }
 
 :root[data-persona="wbjee"] {
-  --primary: #047857;
-  --accent: #0369a1;
-  --grad-brand: linear-gradient(135deg, #047857 0%, #059669 55%, #0284c7 100%);
-  --grad-header: linear-gradient(135deg, #064e3b 0%, #047857 100%);
-  --aurora-1: rgba(4, 120, 87, 0.12);
-  --aurora-2: rgba(3, 105, 161, 0.10);
+  --persona-accent: #047857;
 }
 
 :root[data-persona="board"] {
-  --primary: #b45309;
-  --accent: #c2410c;
-  --grad-brand: linear-gradient(135deg, #b45309 0%, #d97706 55%, #ea580c 100%);
-  --grad-header: linear-gradient(135deg, #78350f 0%, #b45309 100%);
-  --aurora-1: rgba(180, 83, 9, 0.12);
-  --aurora-2: rgba(194, 65, 12, 0.10);
+  --persona-accent: #9a4b00;
+}
+
+:root[data-persona="engineering"] {
+  --persona-accent: #1d4ed8;
+}
+
+:root[data-persona="medical"] {
+  --persona-accent: #166534;
 }
 
 :root[data-persona="fun"] {
-  --primary: #6d28d9;
-  --accent: #be185d;
-  --grad-brand: linear-gradient(135deg, #6d28d9 0%, #7c3aed 50%, #db2777 100%);
-  --grad-header: linear-gradient(135deg, #4c1d95 0%, #6d28d9 100%);
-  --aurora-1: rgba(109, 40, 217, 0.14);
-  --aurora-2: rgba(190, 24, 93, 0.12);
+  --persona-accent: #6d28d9;
 }
 
-/* Dark theme persona overrides */
-:root[data-theme="dark"][data-persona="jee"] {
-  --primary: #60a5fa;
-  --accent: #38bdf8;
+:root[data-theme="dark"][data-persona="jee"],
+:root[data-theme="dark"][data-persona="engineering"] {
+  --persona-accent: #93c5fd;
 }
 
-:root[data-theme="dark"][data-persona="neet"] {
-  --primary: #4ade80;
-  --accent: #2dd4bf;
+:root[data-theme="dark"][data-persona="neet"],
+:root[data-theme="dark"][data-persona="medical"] {
+  --persona-accent: #6ee7a8;
 }
 
 :root[data-theme="dark"][data-persona="wbjee"] {
-  --primary: #34d399;
-  --accent: #38bdf8;
+  --persona-accent: #6ee7a8;
 }
 
 :root[data-theme="dark"][data-persona="board"] {
-  --primary: #fbbf24;
-  --accent: #fb923c;
+  --persona-accent: #ffd966;
 }
 
 :root[data-theme="dark"][data-persona="fun"] {
-  --primary: #a78bfa;
-  --accent: #f472b6;
+  --persona-accent: #c4b5fd;
 }
 
-/* Fun Arena neon surface & accents (contrast-safe dark scrim) */
+/* Fun Arena surface */
 .fun-arena-surface {
-  --arena-bg: linear-gradient(135deg, #0f172a 0%, #1e1b4b 55%, #311042 100%);
-  --arena-fg: #f8fafc;
-  --arena-fg-muted: #cbd5e1;
+  --arena-bg: var(--pastel-butter);
+  --arena-fg: var(--fg);
+  --arena-fg-muted: var(--fg-muted);
   background: var(--arena-bg);
   color: var(--arena-fg);
-  border-radius: 1.5rem;
-  border: 1px solid rgba(167, 139, 250, 0.28);
-  box-shadow: var(--shadow-glow);
+  border-radius: 20px;
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-1);
 }
 
 .fun-arena-card {
   position: relative;
-  border-radius: 1.25rem;
-  background: rgba(15, 23, 42, 0.78);
-  color: #f8fafc;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  transition: transform 180ms var(--ease-spring, ease), border-color 180ms ease, box-shadow 180ms ease;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--fg);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-pill);
+  transition: transform 160ms var(--ease-out-expo), box-shadow 160ms ease;
 }
 
 .fun-arena-card:hover {
-  transform: translateY(-2px);
-  border-color: rgba(196, 181, 253, 0.55);
+  transform: translate(-1px, -1px);
+  box-shadow: var(--shadow-1);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -383,7 +377,7 @@ html[lang="bn"] body {
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   -webkit-overflow-scrolling: touch;
-  padding-bottom: 0.25rem;
+  padding-bottom: 0.4rem;
 }
 
 .snap-carousel > * {

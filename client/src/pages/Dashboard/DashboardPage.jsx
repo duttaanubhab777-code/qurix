@@ -8,7 +8,7 @@ import { userApi } from "../../services/user.api.js";
 import { useStudentProfile } from "../../hooks/useStudentProfile.js";
 import PreferenceBar from "../../components/ui/PreferenceBar.jsx";
 import { useT } from "../../i18n/useT.js";
-import { formatDateIST, formatDuration, getErrorMessage, prettifySlug } from "../../utils/format.js";
+import { formatDateIST, formatDuration, prettifySlug } from "../../utils/format.js";
 import {
   Card,
   Badge,
@@ -18,17 +18,16 @@ import {
   ErrorState,
   ProgressBar,
   ProgressRing,
+  MascotBanner,
 } from "../../components/ui/index.js";
 import {
   TrophyIcon,
-  FlameIcon,
   ChartBarIcon,
-  ClipboardCheckIcon,
   PlayIcon,
+  ShieldCheckIcon,
   ArrowRightIcon,
   AlertTriangleIcon,
   CheckCircleIcon,
-  SparklesIcon,
   ClockIcon,
 } from "../../components/ui/Icons.jsx";
 import "../../styles/DashboardPage.css";
@@ -46,25 +45,25 @@ const QUICK_PRESETS = [
     key: "sprint",
     title: "15-Q Objective Sprint",
     desc: "Fast MCQ & numerical drill",
+    badge: "15 Q",
     to: "/practice",
     state: { preset: "OBJECTIVE", count: 15, domain: "ACADEMIC", tab: "custom" },
-    tone: "primary",
   },
   {
     key: "pyq",
     title: "PYQ Power Set",
     desc: "Previous year questions only",
+    badge: "20 Q",
     to: "/practice",
     state: { preset: "OBJECTIVE", count: 20, domain: "ACADEMIC", isPyq: true, tab: "custom" },
-    tone: "warning",
   },
   {
     key: "fun",
     title: "Quick Fun Quiz",
     desc: "Earn up to 100 pts/day",
+    badge: "10 Q",
     to: "/practice",
     state: { count: 10, domain: "NON_ACADEMIC", tab: "custom" },
-    tone: "success",
   },
 ];
 
@@ -108,45 +107,127 @@ export default function DashboardPage() {
     pendingManualTests: 0,
   };
   const firstName = (user?.fullName || "Scholar").trim().split(/\s+/)[0];
+  const streak = gam.currentStreak || 0;
 
   return (
     <div className="space-y-6 animate-fade-up">
-      {/* Hero Greeting + Streak */}
-      <section className="q-hero animate-fade-up rounded-3xl p-6 sm:p-8">
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold text-amber-300">
-                <TrophyIcon className="h-3.5 w-3.5" />
-                Level {gam.level || 1} Scholar
+      {/* Mascot Greeting Banner (matches 03-Dashboard) */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <MascotBanner>
+          <span>
+            {getGreeting()}, <strong className="font-extrabold">{firstName}</strong>!{" "}
+            {streak > 0 ? (
+              <>
+                Keep your <strong className="font-extrabold">{streak} day streak</strong> going.
+              </>
+            ) : (
+              "Ready to start a new practice streak today?"
+            )}
+          </span>
+        </MascotBanner>
+
+        <Link to="/practice">
+          <Button variant="primary" size="md" leftIcon={<PlayIcon className="h-4 w-4" />}>
+            Start New Test
+          </Button>
+        </Link>
+      </div>
+
+      {/* 4 Pastel Bento KPI Cards (Butter / Sky / Gold / Coral) */}
+      {loading ? (
+        <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+          {[1, 2, 3, 4].map((n) => (
+            <Card key={n} className="space-y-3">
+              <Skeleton className="h-7 w-20" />
+              <Skeleton className="h-4 w-24" />
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <section className="grid grid-cols-2 gap-3.5 lg:grid-cols-4">
+          {/* Card 1: Current XP / Points (Butter) */}
+          <div className="qx-card-butter flex flex-col justify-between p-4 sm:p-5 min-h-[126px]">
+            <div>
+              <p className="font-display text-2xl sm:text-3xl font-extrabold leading-tight text-fg">
+                {(gam.totalPoints || 0).toLocaleString()}
+              </p>
+              <p className="mt-0.5 text-xs sm:text-sm font-medium text-fg-muted">
+                Current XP
+              </p>
+            </div>
+            <div className="mt-3 flex items-end justify-between gap-2">
+              <span className="text-[11px] font-medium text-fg-muted">
+                Acad {gam.academicPoints || 0} · Fun {gam.nonAcademicPoints || 0}
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold text-orange-200">
-                <FlameIcon className="h-3.5 w-3.5 text-amber-400" />
-                {gam.currentStreak || 0} day streak
+              <span className="qx-kpi-icon-circle">
+                <TrophyIcon className="h-5 w-5" />
               </span>
             </div>
-            <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-              {getGreeting()}, {firstName}
-            </h1>
-            <p className="max-w-xl text-sm text-white/85">
-              {profile.personaConfig?.heroSubtitle?.[profile.language] ||
-                "Keep your daily streak alive and target your weak topics to climb the leaderboard."}
-            </p>
           </div>
-          <Link to="/practice">
-            <Button
-              variant="secondary"
-              size="md"
-              className="!bg-amber-400 !text-slate-950 !border-amber-400 hover:!bg-amber-300 font-extrabold shadow-[0_10px_24px_-8px_rgb(245_158_11/0.7)]"
-              leftIcon={<PlayIcon className="h-4 w-4" />}
-            >
-              Start New Test
-            </Button>
-          </Link>
-        </div>
-      </section>
 
-      {/* Personalisation Bar (one-tap Change) */}
+          {/* Card 2: Level (Sky) */}
+          <div className="qx-card-sky flex flex-col justify-between p-4 sm:p-5 min-h-[126px]">
+            <div>
+              <p className="font-display text-2xl sm:text-3xl font-extrabold leading-tight text-fg">
+                Level {gam.level || 1}
+              </p>
+              <p className="mt-0.5 text-xs sm:text-sm font-medium text-fg-muted">
+                Your level
+              </p>
+            </div>
+            <div className="mt-3 flex items-end justify-between gap-2">
+              <span className="text-[11px] font-medium text-fg-muted">Scholar</span>
+              <span className="qx-kpi-icon-circle">
+                <ShieldCheckIcon className="h-5 w-5" />
+              </span>
+            </div>
+          </div>
+
+          {/* Card 3: Streak (Gold) */}
+          <div className="qx-card-gold flex flex-col justify-between p-4 sm:p-5 min-h-[126px]">
+            <div>
+              <p className="font-display text-2xl sm:text-3xl font-extrabold leading-tight text-fg">
+                {streak} {streak === 1 ? "day" : "days"}
+              </p>
+              <p className="mt-0.5 text-xs sm:text-sm font-medium text-fg-muted">
+                Streak
+              </p>
+            </div>
+            <div className="mt-3 flex items-end justify-between gap-2">
+              <span className="text-[11px] font-medium text-fg-muted">
+                Best: {gam.longestStreak || 0}d
+              </span>
+              <span className="qx-kpi-icon-circle">
+                <PlayIcon className="h-5 w-5" />
+              </span>
+            </div>
+          </div>
+
+          {/* Card 4: Tests Completed (Coral) */}
+          <div className="qx-card-coral flex flex-col justify-between p-4 sm:p-5 min-h-[126px]">
+            <div>
+              <p className="font-display text-2xl sm:text-3xl font-extrabold leading-tight text-fg">
+                {summary.totalTests}
+              </p>
+              <p className="mt-0.5 text-xs sm:text-sm font-medium text-fg-muted">
+                Tests taken
+              </p>
+            </div>
+            <div className="mt-3 flex items-end justify-between gap-2">
+              <span className="text-[11px] font-medium text-fg-muted">
+                {summary.pendingManualTests > 0
+                  ? `${summary.pendingManualTests} pending`
+                  : `Avg ${summary.avgPercentage}%`}
+              </span>
+              <span className="qx-kpi-icon-circle">
+                <ChartBarIcon className="h-5 w-5" />
+              </span>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Personalisation Bar */}
       <PreferenceBar
         classLevels={profile.classLevels}
         examId={profile.targetExams?.[0]?._id || ""}
@@ -156,11 +237,63 @@ export default function DashboardPage() {
         onSaveDefault={(patch) => profile.setPreferences(patch)}
       />
 
-      {/* Recommended for you */}
+      {loadError && (
+        <ErrorState
+          title="Could not load dashboard"
+          description={loadError}
+          onRetry={loadDashboard}
+        />
+      )}
+
+      {/* Active / Resume Test Cards ("Continue where you left off") */}
+      {activeAttempts.length > 0 && (
+        <section aria-label="Tests in progress" className="space-y-3">
+          {activeAttempts.map((a) => {
+            const pct =
+              a.totalQuestions > 0
+                ? Math.round((a.answeredCount / a.totalQuestions) * 100)
+                : 0;
+            return (
+              <Card key={a.attemptId}>
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="font-display text-base font-extrabold text-fg">
+                        Continue where you left off
+                      </h2>
+                      <Badge tone="warning">
+                        <ClockIcon className="h-3.5 w-3.5" />
+                        {formatDuration(a.remainingSec)} left
+                      </Badge>
+                    </div>
+                    <div className="space-y-1.5">
+                      <div className="flex justify-between text-sm font-medium text-fg">
+                        <span className="truncate">{a.testTitle}</span>
+                        <span className="font-bold">{pct}%</span>
+                      </div>
+                      <ProgressBar value={pct} max={100} tone="primary" />
+                      <p className="text-xs text-fg-muted">
+                        Answered {a.answeredCount} / {a.totalQuestions} questions · {a.totalMarks} Marks
+                      </p>
+                    </div>
+                  </div>
+                  <Link to={`/test/${a.attemptId}`}>
+                    <Button variant="primary" size="md" leftIcon={<PlayIcon className="h-4 w-4" />}>
+                      Resume Test
+                    </Button>
+                  </Link>
+                </div>
+              </Card>
+            );
+          })}
+        </section>
+      )}
+
+      {/* Recommended Blueprints */}
       {recommendations.blueprints?.length > 0 && (
         <section aria-label="Recommended for you" className="space-y-2.5">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-extrabold uppercase tracking-wide text-fg-muted">
+            <h2 className="font-display text-base font-extrabold text-fg">
               {t("dashboard.recommended")}
             </h2>
             <Link to="/practice" className="text-xs font-bold text-primary hover:underline">
@@ -173,10 +306,10 @@ export default function DashboardPage() {
                 key={bp._id}
                 to="/practice"
                 state={{ blueprintId: bp._id, tab: "blueprints" }}
-                className="w-64 sm:w-72 rounded-2xl border border-border bg-surface p-4 shadow-xs transition hover:border-primary/50"
+                className="qx-card w-64 sm:w-72 p-4 transition-transform hover:-translate-y-0.5"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <Badge tone="primary">{bp.examId?.name || bp.code}</Badge>
+                  <Badge tone="info">{bp.examId?.name || bp.code}</Badge>
                   {bp.classLevels?.length > 0 && (
                     <span className="text-[11px] font-bold text-fg-muted">
                       Class {bp.classLevels.join("/")}
@@ -193,217 +326,115 @@ export default function DashboardPage() {
         </section>
       )}
 
-      {loadError && (
-        <ErrorState
-          title="Could not load dashboard"
-          description={loadError}
-          onRetry={loadDashboard}
-        />
-      )}
-
-      {/* Active / Resume Test Cards (C1) */}
-      {activeAttempts.length > 0 && (
-        <section aria-label="Tests in progress" className="space-y-3">
-          {activeAttempts.map((a) => {
-            const pct =
-              a.totalQuestions > 0
-                ? Math.round((a.answeredCount / a.totalQuestions) * 100)
-                : 0;
-            return (
-              <Card
-                key={a.attemptId}
-                className="border-warning/40 bg-warning-soft/50"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Badge tone="warning">
-                        <ClockIcon className="h-3.5 w-3.5" />
-                        In Progress • {formatDuration(a.remainingSec)} left
-                      </Badge>
-                      <span className="text-xs font-semibold text-fg-muted">
-                        {a.totalMarks} Marks
-                      </span>
-                    </div>
-                    <h2 className="truncate text-base font-bold text-fg">
-                      {a.testTitle}
-                    </h2>
-                    <div className="max-w-sm space-y-1">
-                      <div className="flex justify-between text-xs text-fg-muted">
-                        <span>
-                          Answered {a.answeredCount} / {a.totalQuestions} questions
-                        </span>
-                        <span className="font-semibold text-fg">{pct}%</span>
-                      </div>
-                      <ProgressBar value={pct} max={100} tone="warning" />
-                    </div>
-                  </div>
-                  <Link to={`/test/${a.attemptId}`}>
-                    <Button
-                      variant="primary"
-                      size="md"
-                      leftIcon={<PlayIcon className="h-4 w-4" />}
-                    >
-                      Resume Test
-                    </Button>
-                  </Link>
-                </div>
-              </Card>
-            );
-          })}
-        </section>
-      )}
-
-      {/* KPI Strip with Rings */}
-      {loading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[1, 2, 3, 4].map((n) => (
-            <Card key={n} className="space-y-3">
-              <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-8 w-20" />
-              <Skeleton className="h-3 w-36" />
-            </Card>
-          ))}
+      {/* Today's Challenge + Accuracy Donut + Subject Accuracy Bento */}
+      <div className="grid gap-5 lg:grid-cols-12">
+        {/* Today's Challenge & Quick Presets (Butter Card) */}
+        <div className="qx-card-butter lg:col-span-5 p-5 sm:p-6 flex flex-col justify-between gap-4">
+          <div>
+            <h2 className="font-display text-base font-extrabold text-fg">
+              Today&apos;s challenge
+            </h2>
+            <p className="mt-1 text-xs text-fg-muted">
+              Pick a quick sprint or jump straight into practice
+            </p>
+            <div className="mt-4 space-y-2.5">
+              {QUICK_PRESETS.map((p) => (
+                <Link key={p.key} to={p.to} state={p.state} className="qx-pill-row">
+                  <span className="min-w-0 truncate font-medium">{p.title}</span>
+                  <span className="shrink-0 font-extrabold">{p.badge}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+          <div>
+            <Link to="/practice">
+              <Button variant="primary" size="md" leftIcon={<PlayIcon className="h-4 w-4" />}>
+                Play
+              </Button>
+            </Link>
+          </div>
         </div>
-      ) : (
-        <section className="qx-kpis grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
-          <Card className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
-                Total Points
-              </p>
-              <p className="mt-2 text-2xl font-extrabold text-fg">
-                {gam.totalPoints || 0}
-              </p>
-              <p className="mt-1 text-xs text-fg-muted">
-                Academic: {gam.academicPoints || 0} • Fun: {gam.nonAcademicPoints || 0}
-              </p>
-            </div>
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-warning-soft text-warning">
-              <TrophyIcon className="h-5 w-5" />
-            </span>
-          </Card>
 
-          <Card className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
-                Daily Streak
-              </p>
-              <p className="mt-2 text-2xl font-extrabold text-fg">
-                {gam.currentStreak || 0} <span className="text-sm font-semibold text-fg-muted">days</span>
-              </p>
-              <p className="mt-1 text-xs text-fg-muted">
-                Longest: {gam.longestStreak || 0} days
-              </p>
-            </div>
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-warning-soft text-warning">
-              <FlameIcon className="h-5 w-5" />
-            </span>
-          </Card>
-
-          <Card className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
-                Avg Accuracy
-              </p>
-              <p className="mt-2 text-2xl font-extrabold text-fg">
-                {summary.avgAccuracy}%
-              </p>
-              <p className="mt-1 text-xs text-fg-muted">
-                Avg Score: {summary.avgPercentage}%
-              </p>
-            </div>
+        {/* Accuracy Donut Card */}
+        <Card className="lg:col-span-3 flex flex-col items-center justify-between text-center">
+          <div className="w-full text-left">
+            <h2 className="font-display text-base font-extrabold text-fg">Accuracy</h2>
+          </div>
+          <div className="my-4">
             <ProgressRing
               value={Number(summary.avgAccuracy) || 0}
-              size={58}
-              strokeWidth={6}
+              size={124}
+              strokeWidth={14}
               tone="primary"
               label={`${Math.round(Number(summary.avgAccuracy) || 0)}%`}
             />
-          </Card>
+          </div>
+          <p className="text-xs font-medium text-fg-muted">
+            Avg score: <strong className="text-fg">{summary.avgPercentage}%</strong>
+          </p>
+        </Card>
 
-          <Card className="flex items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
-                Tests Completed
+        {/* Subject Accuracy Card */}
+        <Card className="lg:col-span-4 flex flex-col justify-between">
+          <div>
+            <h2 className="font-display text-base font-extrabold text-fg mb-4">
+              Subject accuracy
+            </h2>
+            {overview?.subjectPerformance?.length > 0 ? (
+              <div className="space-y-3.5">
+                {overview.subjectPerformance.map((s) => (
+                  <div key={s.subjectId} className="space-y-1.5">
+                    <div className="flex justify-between text-xs font-bold text-fg">
+                      <span>{s.subjectName}</span>
+                      <span>{s.accuracyPercent}%</span>
+                    </div>
+                    <ProgressBar
+                      value={Number(s.accuracyPercent) || 0}
+                      max={100}
+                      tone="primary"
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-fg-muted">
+                Complete an academic test to unlock subject accuracy insights.
               </p>
-              <p className="mt-2 text-2xl font-extrabold text-fg">
-                {summary.totalTests}
-              </p>
-              <p className="mt-1 text-xs text-fg-muted">
-                {summary.pendingManualTests > 0
-                  ? `${summary.pendingManualTests} awaiting grading`
-                  : "All evaluated"}
-              </p>
-            </div>
-            <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-success-soft text-success">
-              <ClipboardCheckIcon className="h-5 w-5" />
-            </span>
-          </Card>
-        </section>
-      )}
+            )}
+          </div>
+          <div className="mt-4 pt-3 border-t border-[var(--ink-divider)]">
+            <Link to="/results" className="text-xs font-bold text-primary hover:underline">
+              View detailed analytics →
+            </Link>
+          </div>
+        </Card>
+      </div>
 
       <ScoreTrend results={overview?.recentResults} />
 
-      {/* Quick-Start Practice Presets */}
-      <section className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-bold uppercase tracking-wide text-fg-muted">
-            Quick-Start Practice
-          </h2>
-          <Link
-            to="/practice"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
-          >
-            <span>All Blueprints</span>
-            <ArrowRightIcon className="h-3.5 w-3.5" />
-          </Link>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {QUICK_PRESETS.map((p) => (
-            <Link key={p.key} to={p.to} state={p.state} className="group block">
-              <Card className="h-full transition-colors group-hover:border-primary/50">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-bold text-fg group-hover:text-primary transition-colors">
-                      {p.title}
-                    </p>
-                    <p className="mt-0.5 text-xs text-fg-muted">{p.desc}</p>
-                  </div>
-                  <Badge tone={p.tone}>
-                    <SparklesIcon className="h-3.5 w-3.5" />
-                  </Badge>
-                </div>
-              </Card>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* Main Content Grid */}
+      {/* Recent Results + Topics to Revise / Strong Topics */}
       {loading ? (
-        <div className="grid gap-6 lg:grid-cols-12">
-          <Card className="lg:col-span-7 space-y-4">
+        <div className="grid gap-5 lg:grid-cols-12">
+          <Card className="lg:col-span-7 space-y-3">
             <Skeleton className="h-5 w-40" />
             {[1, 2, 3].map((n) => (
-              <Skeleton key={n} className="h-14 w-full" />
+              <Skeleton key={n} className="h-12 w-full rounded-full" />
             ))}
           </Card>
-          <Card className="lg:col-span-5 space-y-4">
+          <Card className="lg:col-span-5 space-y-3">
             <Skeleton className="h-5 w-36" />
-            <Skeleton className="h-24 w-full" />
             <Skeleton className="h-24 w-full" />
           </Card>
         </div>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-12">
-          {/* Recent Results */}
+        <div className="grid gap-5 lg:grid-cols-12">
+          {/* Recent Test Results (Pill Rows) */}
           <Card className="lg:col-span-7">
             <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-bold text-fg">Recent Test Results</h2>
+              <h2 className="font-display text-base font-extrabold text-fg">Recent Test Results</h2>
               <Link
                 to="/results"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                className="inline-flex items-center gap-1 text-xs font-bold text-primary hover:underline"
               >
                 <span>View All</span>
                 <ArrowRightIcon className="h-3.5 w-3.5" />
@@ -411,23 +442,21 @@ export default function DashboardPage() {
             </div>
 
             {overview?.recentResults?.length > 0 ? (
-              <div className="divide-y divide-border">
+              <div className="space-y-2.5">
                 {overview.recentResults.map((r) => (
                   <Link
                     key={r.resultId}
                     to={`/results/${r.resultId}`}
-                    className="-mx-2 flex items-center justify-between gap-3 rounded-xl px-2 py-3 transition-colors hover:bg-surface-2"
+                    className="qx-pill-row"
                   >
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-fg">
-                        {r.testTitle}
-                      </p>
+                      <p className="truncate text-sm font-bold text-fg">{r.testTitle}</p>
                       <p className="text-xs text-fg-muted">
-                        {formatDateIST(r.evaluatedAt)} • Accuracy {r.accuracyPercent}%
+                        {formatDateIST(r.evaluatedAt)} · Accuracy {r.accuracyPercent}%
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="text-sm font-bold text-fg">
+                      <p className="text-sm font-extrabold text-fg">
                         {r.obtainedMarks} / {r.totalMarks}
                       </p>
                       {r.pendingManualCount > 0 ? (
@@ -435,7 +464,7 @@ export default function DashboardPage() {
                           {r.pendingManualCount} pending check
                         </Badge>
                       ) : (
-                        <span className="text-xs font-semibold text-success">
+                        <span className="text-xs font-bold text-success">
                           +{r.pointsAwarded} pts
                         </span>
                       )}
@@ -459,79 +488,52 @@ export default function DashboardPage() {
             )}
           </Card>
 
-          {/* Subject Accuracy + Weak/Strong Topics */}
-          <div className="space-y-6 lg:col-span-5">
-            <Card>
-              <h2 className="mb-3 text-base font-bold text-fg">Subject Accuracy</h2>
-              {overview?.subjectPerformance?.length > 0 ? (
-                <div className="space-y-3.5">
-                  {overview.subjectPerformance.map((s) => (
-                    <div key={s.subjectId} className="space-y-1">
-                      <div className="flex justify-between text-xs font-semibold text-fg-muted">
-                        <span className="text-fg">{s.subjectName}</span>
-                        <span>{s.accuracyPercent}%</span>
-                      </div>
-                      <ProgressBar
-                        value={Number(s.accuracyPercent) || 0}
-                        max={100}
-                        tone={s.accuracyPercent >= 75 ? "success" : s.accuracyPercent >= 45 ? "primary" : "warning"}
-                      />
-                    </div>
+          {/* Weak & Strong Topics */}
+          <Card className="lg:col-span-5 space-y-5">
+            <div>
+              <h3 className="mb-2.5 flex items-center gap-1.5 font-display text-sm font-extrabold text-fg">
+                <AlertTriangleIcon className="h-4 w-4 text-warning" />
+                <span>Topics to Revise</span>
+              </h3>
+              {overview?.weakTopics?.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {overview.weakTopics.map((topic) => (
+                    <Link
+                      key={topic.topicSlug}
+                      to="/practice"
+                      state={{ tab: "custom", domain: "ACADEMIC" }}
+                    >
+                      <Badge tone="danger" className="hover:brightness-95 transition-all">
+                        {prettifySlug(topic.topicSlug)} ({topic.accuracyPercent}%)
+                      </Badge>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-fg-muted">No weak topics flagged yet.</p>
+              )}
+            </div>
+
+            <div className="border-t border-[var(--ink-divider)] pt-4">
+              <h3 className="mb-2.5 flex items-center gap-1.5 font-display text-sm font-extrabold text-fg">
+                <CheckCircleIcon className="h-4 w-4 text-success" />
+                <span>Strong Topics</span>
+              </h3>
+              {overview?.strongTopics?.length > 0 ? (
+                <div className="flex flex-wrap gap-2">
+                  {overview.strongTopics.map((topic) => (
+                    <Badge key={topic.topicSlug} tone="success">
+                      {prettifySlug(topic.topicSlug)} ({topic.accuracyPercent}%)
+                    </Badge>
                   ))}
                 </div>
               ) : (
                 <p className="text-xs text-fg-muted">
-                  Complete an academic test to unlock subject accuracy insights.
+                  Keep practicing to build strong topics.
                 </p>
               )}
-            </Card>
-
-            <Card className="space-y-4">
-              <div>
-                <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-fg">
-                  <AlertTriangleIcon className="h-4 w-4 text-warning" />
-                  <span>Topics to Revise</span>
-                </h3>
-                {overview?.weakTopics?.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {overview.weakTopics.map((t) => (
-                      <Link
-                        key={t.topicSlug}
-                        to="/practice"
-                        state={{ tab: "custom", domain: "ACADEMIC" }}
-                      >
-                        <Badge tone="danger" className="hover:opacity-85 transition-opacity">
-                          {prettifySlug(t.topicSlug)} ({t.accuracyPercent}%)
-                        </Badge>
-                      </Link>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-fg-muted">No weak topics flagged yet.</p>
-                )}
-              </div>
-
-              <div className="border-t border-border pt-4">
-                <h3 className="mb-2 flex items-center gap-1.5 text-sm font-bold text-fg">
-                  <CheckCircleIcon className="h-4 w-4 text-success" />
-                  <span>Strong Topics</span>
-                </h3>
-                {overview?.strongTopics?.length > 0 ? (
-                  <div className="flex flex-wrap gap-2">
-                    {overview.strongTopics.map((t) => (
-                      <Badge key={t.topicSlug} tone="success">
-                        {prettifySlug(t.topicSlug)} ({t.accuracyPercent}%)
-                      </Badge>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-fg-muted">
-                    Keep practicing to build strong topics.
-                  </p>
-                )}
-              </div>
-            </Card>
-          </div>
+            </div>
+          </Card>
         </div>
       )}
     </div>

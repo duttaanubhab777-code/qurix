@@ -1,92 +1,553 @@
-/* Night console skin: dark rail, bento surfaces, lime signal. Motion uses transform/opacity only. */
-:root { --font-display: "Bricolage Grotesque", "Anek Bangla", system-ui, sans-serif; --gold: #ffc53d; --night: #101c52; --lift: 0 1px 2px rgb(21 20 58 / .06), 0 12px 32px -18px rgb(21 20 58 / .35); }
-h1, h2 { letter-spacing: -.025em; }
-main h2.uppercase { text-transform: none; font-size: 1.05rem; color: var(--fg); }
-.qurix-glass-bar { background: var(--surface) !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+/* ============================================================================
+ * Qurix Design v2 Skin — Playful Neo-Brutalist Academic UI (Desktop + Mobile)
+ * Matches qurix-design-v2-assets.zip: warm cream dot-grid canvas, crisp
+ * #1d1a16 borders + offset shadows, pastel bento cards, orange #ee7d0c CTAs,
+ * white dashed-divider left sidebar (desktop) & clean white bottom bar (mobile).
+ * ========================================================================== */
 
-/* bento surfaces with a pointer spotlight */
-:is(div, a):is(.rounded-3xl, .rounded-2xl).border.bg-surface { border-radius: 18px; box-shadow: var(--lift); }
-@media (hover: hover) and (min-width: 1024px) {
-  :is(div, a):is(.rounded-3xl, .rounded-2xl).border.bg-surface:hover { background-image: radial-gradient(18rem circle at var(--mx, 50%) var(--my, 0%), var(--primary-soft), transparent 70%); border-color: var(--primary); }
-  a.group > div, .snap-carousel > a { transition: transform 200ms cubic-bezier(.16,1,.3,1); }
-  a.group:hover > div, .snap-carousel > a:hover { transform: translateY(-4px); }
+:root {
+  --font-display: "Poppins", "Anek Bangla", system-ui, sans-serif;
+  --font-sans: "DM Sans", "Anek Bangla", system-ui, sans-serif;
+  --gold: #ffd966;
+  --night: #101c52;
 }
 
-.q-hero { background: var(--night) !important; color: #fff; border-radius: 28px !important; min-height: 13rem; display: grid; align-items: center; overflow: hidden; }
-.q-hero h1 { font-size: clamp(1.9rem, 5vw, 3.25rem); line-height: 1.05; }
-.q-hero button.font-extrabold { background: var(--gold) !important; border-color: var(--gold) !important; color: var(--night) !important; border-radius: 999px; box-shadow: none; min-height: 3rem; padding-inline: 1.5rem; }
-button, a.bg-primary { transition: transform 120ms ease; }
-button:active, a.bg-primary:active { transform: scale(.96); }
-
-/* score trend */
-.qx-trend { position: relative; height: 11rem; margin: 0 .5rem; }
-.qx-trend svg { width: 100%; height: 100%; overflow: visible; color: var(--primary); animation: qx-wipe 900ms cubic-bezier(.16,1,.3,1) both; }
-.qx-trend button { position: absolute; width: 2.25rem; height: 2.25rem; margin: -1.125rem; display: grid; place-items: center; }
-.qx-trend button::after { content: ""; width: .8rem; height: .8rem; border-radius: 99px; background: var(--surface); border: 3px solid var(--primary); }
-.qx-trend button[aria-pressed="true"]::after { background: var(--gold); transform: scale(1.4); }
-@keyframes qx-wipe { from { clip-path: inset(-10% 100% -10% 0); } }
-
-/* admin chart and tabs */
-.qx-bars { display: flex; align-items: flex-end; gap: 4px; height: 7rem; }
-.qx-bars i { flex: 1; min-height: 3px; background: currentColor; border-radius: 6px 6px 2px 2px; max-width: 2.5rem; transform-origin: bottom; animation: qx-grow 600ms cubic-bezier(.16,1,.3,1) backwards; animation-delay: calc(var(--i) * 30ms); }
-@keyframes qx-grow { from { transform: scaleY(0); } }
-.qx-admin .qx-mark { background: var(--night); color: var(--gold); }
-.qx-admin .qx-links { display: flex; flex-wrap: nowrap; gap: .25rem; overflow-x: auto; margin-top: .75rem; padding: .3rem; border-radius: 999px; background: var(--surface-2); scrollbar-width: none; }
-.qx-admin .qx-link { flex: none; min-height: 2.75rem; display: flex; align-items: center; padding: 0 1rem; border-radius: 999px; font-size: .82rem; font-weight: 700; }
-.qx-admin .qx-link.active, .qx-admin .qx-link.active:hover { background: var(--night); color: var(--gold); }
-
-/* sections reveal as they scroll in (runs off the main thread) */
-@supports (animation-timeline: view()) {
-  main .space-y-6 > * { animation: qx-reveal linear both; animation-timeline: view(); animation-range: entry 0% entry 35%; }
-  @keyframes qx-reveal { from { opacity: .2; transform: translateY(28px) scale(.98); } }
+html,
+body {
+  overflow-x: clip;
 }
 
-/* phone: full-width bar, every item visible */
-html, body { overflow-x: clip; }
+h1,
+h2 {
+  letter-spacing: -0.025em;
+}
+
+main h2.uppercase {
+  text-transform: none;
+  font-size: 1.05rem;
+  color: var(--fg);
+}
+
+/* ── Header Bar (transparent over warm cream dot-grid canvas) ────────────── */
+.qurix-glass-bar {
+  background: color-mix(in srgb, var(--bg) 94%, transparent) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+  border-color: var(--ink-divider) !important;
+}
+
+/* ── Neo-Brutalist Cards & Pastel Bento Surfaces ─────────────────────────── */
+:is(div, a, section):is(.rounded-3xl, .rounded-2xl).border.bg-surface {
+  border-radius: 20px;
+  border-width: 1.5px;
+  border-color: var(--border);
+  box-shadow: var(--shadow-1);
+}
+
+.qx-card {
+  border-radius: 20px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-1);
+}
+
+.qx-card-butter {
+  background: var(--pastel-butter) !important;
+  border: 1.5px solid var(--border) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--shadow-1) !important;
+  color: var(--fg) !important;
+}
+
+.qx-card-sky {
+  background: var(--pastel-sky) !important;
+  border: 1.5px solid var(--border) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--shadow-1) !important;
+  color: var(--fg) !important;
+}
+
+.qx-card-gold {
+  background: var(--pastel-gold) !important;
+  border: 1.5px solid var(--border) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--shadow-1) !important;
+  color: var(--fg) !important;
+}
+
+.qx-card-coral {
+  background: var(--pastel-coral) !important;
+  border: 1.5px solid var(--border) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--shadow-1) !important;
+  color: var(--fg) !important;
+}
+
+.qx-card-mint {
+  background: var(--pastel-mint) !important;
+  border: 1.5px solid var(--border) !important;
+  border-radius: 20px !important;
+  box-shadow: var(--shadow-1) !important;
+  color: var(--fg) !important;
+}
+
+/* Circular white icon badge inside KPI cards (bottom-right) */
+.qx-kpi-icon-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1.5px solid var(--border);
+  color: var(--fg);
+  flex-shrink: 0;
+}
+
+/* Pill row item (History, Personal details, Build your test, All learners, Review answers) */
+.qx-pill-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.75rem 1.15rem;
+  border-radius: 999px;
+  border: 1.25px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 0.9rem;
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.qx-pill-row:hover {
+  background: var(--surface-2);
+}
+
+.qx-pill-row-dark {
+  background: var(--row-dark) !important;
+  color: var(--row-dark-fg) !important;
+  border-color: var(--border) !important;
+  font-weight: 700;
+}
+
+/* Pill button & search trigger */
+.qx-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: var(--shadow-pill);
+  font-weight: 700;
+  transition: transform 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+.qx-pill-btn:hover {
+  background: var(--surface-2);
+}
+
+.qx-pill-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
+.qx-pill-btn-orange {
+  background: var(--cta) !important;
+  color: var(--cta-fg) !important;
+  border: 1.5px solid var(--border) !important;
+  box-shadow: var(--shadow-pill) !important;
+}
+
+.qx-pill-btn-orange:hover {
+  background: var(--cta-hover) !important;
+}
+
+/* Mascot Owl + Warm Speech Bubble Banner */
+.qx-mascot-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.qx-mascot-bubble {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0.65rem 1.15rem;
+  border-radius: 16px;
+  background: var(--bubble);
+  color: var(--fg);
+  font-size: 0.92rem;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+/* ── Hero Section (re-skinned to warm butter neo-brutalist banner) ────────── */
+.q-hero {
+  background: var(--pastel-butter) !important;
+  color: var(--fg) !important;
+  border: 1.5px solid var(--border) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--shadow-1) !important;
+  min-height: 0;
+  display: block;
+  overflow: hidden;
+}
+
+.q-hero h1 {
+  font-size: clamp(1.5rem, 3.6vw, 2.25rem);
+  line-height: 1.15;
+  color: var(--brand);
+}
+
+.q-hero p {
+  color: var(--fg-muted) !important;
+}
+
+.q-hero button.font-extrabold,
+.q-hero a button {
+  background: var(--cta) !important;
+  border: 1.5px solid var(--border) !important;
+  color: var(--cta-fg) !important;
+  border-radius: 999px !important;
+  box-shadow: var(--shadow-pill) !important;
+  min-height: 2.85rem;
+  padding-inline: 1.4rem;
+}
+
+/* Tactile button press */
+button,
+a.bg-primary {
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+button:active,
+a.bg-primary:active {
+  transform: scale(0.97);
+}
+
+/* ── Score Trend & Orange Progress Bars ──────────────────────────────────── */
+.qx-trend {
+  position: relative;
+  height: 11rem;
+  margin: 0 0.5rem;
+}
+
+.qx-trend svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  color: var(--cta);
+  animation: qx-wipe 900ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.qx-trend button {
+  position: absolute;
+  width: 2.25rem;
+  height: 2.25rem;
+  margin: -1.125rem;
+  display: grid;
+  place-items: center;
+}
+
+.qx-trend button::after {
+  content: "";
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 99px;
+  background: var(--surface);
+  border: 2.5px solid var(--border);
+}
+
+.qx-trend button[aria-pressed="true"]::after {
+  background: var(--cta);
+  transform: scale(1.35);
+}
+
+@keyframes qx-wipe {
+  from {
+    clip-path: inset(-10% 100% -10% 0);
+  }
+}
+
+/* ── Admin Bar Chart (orange rounded bars) & Pastel Tabs ─────────────────── */
+.qx-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  height: 8.5rem;
+}
+
+.qx-bars i {
+  flex: 1;
+  min-height: 6px;
+  background: var(--cta);
+  border-radius: 6px 6px 3px 3px;
+  max-width: 2.5rem;
+  transform-origin: bottom;
+  animation: qx-grow 600ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  animation-delay: calc(var(--i) * 30ms);
+}
+
+@keyframes qx-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.qx-admin .qx-mark {
+  background: var(--pastel-gold);
+  color: var(--fg);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-pill);
+}
+
+.qx-admin .qx-links {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.5rem;
+  overflow-x: auto;
+  margin-top: 0.75rem;
+  padding: 0.25rem 0.15rem 0.5rem;
+  background: transparent;
+  scrollbar-width: none;
+}
+
+.qx-admin .qx-link {
+  flex: none;
+  min-height: 2.6rem;
+  display: flex;
+  align-items: center;
+  padding: 0 1.1rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 0.84rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-pill);
+}
+
+.qx-admin .qx-link.active,
+.qx-admin .qx-link.active:hover {
+  background: var(--pastel-gold);
+  color: var(--fg);
+}
+
+/* ── Mobile Navigation (max-width: 1023px) ───────────────────────────────── */
 @media (max-width: 1023px) {
-  nav[aria-label="Primary Bottom Navigation"] { border-radius: 20px 20px 0 0; border: 0; background: var(--night) !important; }
-  nav[aria-label="Primary Bottom Navigation"] > div { gap: 0; padding-inline: .25rem; overflow: hidden; justify-content: space-between; }
-  nav[aria-label="Primary Bottom Navigation"] a { flex: 1 1 0; min-width: 0; padding-inline: 0; font-size: .68rem; color: #c3cbef; }
-  nav[aria-label="Primary Bottom Navigation"] a[aria-current="page"] { color: var(--gold); }
-  nav[aria-label="Primary Bottom Navigation"] a > span:first-child { width: 2.75rem; }
-  nav[aria-label="Primary Bottom Navigation"] a[aria-current="page"] > span:first-child { background: var(--gold); color: var(--night); }
-  .q-hero { min-height: 0; }
+  nav[aria-label="Primary Bottom Navigation"] {
+    border-radius: 0;
+    border-top: 1.5px solid var(--border) !important;
+    background: var(--surface) !important;
+    box-shadow: none !important;
+  }
+
+  nav[aria-label="Primary Bottom Navigation"] > div {
+    gap: 0.15rem;
+    padding-inline: 0.35rem;
+    overflow-x: auto;
+    justify-content: space-around;
+  }
+
+  nav[aria-label="Primary Bottom Navigation"] a {
+    flex: 1 1 0;
+    min-width: 60px;
+    padding: 0.35rem 0.25rem;
+    font-size: 0.7rem;
+    color: var(--fg-muted);
+    border-radius: 16px;
+  }
+
+  nav[aria-label="Primary Bottom Navigation"] a[aria-current="page"] {
+    color: var(--fg);
+    background: var(--bubble);
+    font-weight: 800;
+  }
+
+  nav[aria-label="Primary Bottom Navigation"] a > span:first-child {
+    width: auto;
+    height: 1.5rem;
+    background: transparent !important;
+    color: inherit;
+  }
 }
 
-/* desktop: the same nav becomes a left rail, KPIs become a bento */
+/* ── Desktop White Left Sidebar with Dashed Ink Divider (min-width: 1024px) ─ */
 @media (min-width: 1024px) {
-  div:has(> nav[aria-label="Primary Bottom Navigation"]) { padding-left: 14rem; }
-  nav[aria-label="Primary Bottom Navigation"] { top: 0; right: auto; width: 14rem; border: 0; background: var(--night) !important; box-shadow: none; }
-  nav[aria-label="Primary Bottom Navigation"] > div { flex-direction: column; justify-content: flex-start; align-items: stretch; height: 100%; padding: 5rem .75rem 1rem; gap: .35rem; }
-  nav[aria-label="Primary Bottom Navigation"] a { flex: none; flex-direction: row; justify-content: flex-start; gap: .75rem; min-height: 3rem; font-size: .9rem; color: #c5c6e6; }
-  nav[aria-label="Primary Bottom Navigation"] a:hover { background: rgb(255 255 255 / .08); color: #fff; }
-  nav[aria-label="Primary Bottom Navigation"] a[aria-current="page"] { background: var(--gold); color: var(--night); }
-  nav[aria-label="Primary Bottom Navigation"] a > span:first-child { background: none; color: inherit; }
-  main { padding-bottom: 3rem !important; }
-  .qx-kpis > :first-child { grid-column: span 2; background: var(--gold); color: var(--night); }
-  .qx-kpis > :first-child * { color: var(--night); }
+  div:has(> nav[aria-label="Primary Bottom Navigation"]) {
+    padding-left: 15rem;
+  }
+
+  nav[aria-label="Primary Bottom Navigation"] {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: auto;
+    width: 15rem;
+    border-top: 0 !important;
+    border-right: 1.5px dashed var(--border) !important;
+    background: var(--surface) !important;
+    box-shadow: none !important;
+  }
+
+  nav[aria-label="Primary Bottom Navigation"] > div {
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: stretch;
+    height: 100%;
+    max-width: none;
+    padding: 1.25rem 0.9rem 1.5rem;
+    gap: 0.35rem;
+    overflow-y: auto;
+  }
+
+  nav[aria-label="Primary Bottom Navigation"] a {
+    flex: none;
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    min-height: 2.85rem;
+    padding: 0.55rem 0.9rem;
+    border-radius: 14px;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--fg-muted);
+    border: 1.5px solid transparent;
+    transition: background-color 140ms ease, color 140ms ease, transform 120ms ease;
+  }
+
+  nav[aria-label="Primary Bottom Navigation"] a:hover {
+    background: var(--surface-2);
+    color: var(--fg);
+  }
+
+  nav[aria-label="Primary Bottom Navigation"] a[aria-current="page"] {
+    background: var(--bubble);
+    color: var(--fg);
+    font-weight: 800;
+    border: 1.5px solid var(--border);
+    box-shadow: var(--shadow-pill);
+  }
+
+  nav[aria-label="Primary Bottom Navigation"] a > span:first-child {
+    width: 1.35rem;
+    height: 1.35rem;
+    background: transparent !important;
+    color: inherit;
+  }
+
+  main {
+    padding-bottom: 3rem !important;
+  }
 }
 
-:root:is([data-motion="off"], [data-motion="lite"]) :is(main .space-y-6 > *, .qx-bars i, .qx-trend svg) { animation: none; }
-@media (prefers-reduced-motion: reduce) { main .space-y-6 > *, .qx-bars i, .qx-trend svg { animation: none !important; } a.group > div, button { transition: none !important; } }
+/* ── Results Summary & History Cards ─────────────────────────────────────── */
+.qx-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.25rem;
+  padding: 1.5rem;
+  border-radius: 20px;
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-1);
+  background: var(--pastel-butter);
+  color: var(--fg);
+}
 
-/* results: summary banner and score-coded cards */
-.qx-summary { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1.25rem; padding: 1.5rem; border-radius: 28px; background: var(--night); color: #fff; }
-.qx-summary strong { display: block; font-family: var(--font-display); font-size: clamp(2.75rem, 9vw, 4.5rem); line-height: 1; color: var(--gold); }
-.qx-summary .qx-bars { flex: 1; min-width: 12rem; max-width: 28rem; color: var(--gold); }
-.qx-results > a > div { border-left: 6px solid var(--primary) !important; }
-.qx-results > a[data-band="high"] > div { border-left-color: var(--success) !important; }
-.qx-results > a[data-band="low"] > div { border-left-color: var(--warning) !important; }
+.qx-summary strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: clamp(2.5rem, 7vw, 3.75rem);
+  line-height: 1;
+  color: var(--fg);
+}
 
-/* sign-in, register, forgot password: larger, calmer fields */
-main input:is([type="text"], [type="email"], [type="password"], [type="search"]) { min-height: 3rem; border-radius: 14px; }
+.qx-summary .qx-bars {
+  flex: 1;
+  min-width: 12rem;
+  max-width: 28rem;
+  height: 5.5rem;
+}
 
-/* header: logo and buttons share one 40px rhythm */
-header a > span.h-9 { width: 2.5rem; height: 2.5rem; padding: 2px; border-radius: 12px; }
-header .font-display { font-size: 1.3rem; color: var(--night); }
-:root[data-theme="dark"] header .font-display { color: #fff; }
+.qx-results > a > div {
+  border-radius: 999px !important;
+  border: 1.25px solid var(--border) !important;
+  box-shadow: none !important;
+  padding-inline: 1.25rem !important;
+}
 
-@media (max-width: 359px) { [data-main-menu] { right: -2.25rem; } }
+.qx-results > a:hover > div {
+  background: var(--surface-2) !important;
+}
 
-/* a finished entrance must not keep a transform, or fixed overlays inside the page move with it */
-.animate-route-enter, .animate-fade-up { animation-fill-mode: backwards !important; }
+/* ── Leaderboard Podium (Sky #2 | Gold #1 | Coral #3) ────────────────────── */
+.qx-podium-1 {
+  background: var(--pastel-gold);
+  border: 1.5px solid var(--border);
+  border-radius: 14px 14px 0 0;
+  color: var(--fg);
+}
+
+.qx-podium-2 {
+  background: var(--pastel-sky);
+  border: 1.5px solid var(--border);
+  border-radius: 14px 14px 0 0;
+  color: var(--fg);
+}
+
+.qx-podium-3 {
+  background: var(--pastel-coral);
+  border: 1.5px solid var(--border);
+  border-radius: 14px 14px 0 0;
+  color: var(--fg);
+}
+
+/* ── Auth & Form Pill Inputs ─────────────────────────────────────────────── */
+main input:is([type="text"], [type="email"], [type="password"], [type="search"]) {
+  min-height: 2.9rem;
+  border-radius: 999px;
+  border-width: 1.25px;
+}
+
+main textarea {
+  border-radius: 18px;
+  border-width: 1.5px;
+}
+
+/* ── Reduced Motion & Mobile Edge Cases ──────────────────────────────────── */
+:root:is([data-motion="off"], [data-motion="lite"])
+  :is(.qx-bars i, .qx-trend svg) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qx-bars i,
+  .qx-trend svg {
+    animation: none !important;
+  }
+  button {
+    transition: none !important;
+  }
+}
+
+@media (max-width: 359px) {
+  [data-main-menu] {
+    right: -2.25rem;
+  }
+}
+
+/* Keep entrance animation clean so fixed overlays aren't trapped by transform */
+.animate-route-enter,
+.animate-fade-up {
+  animation-fill-mode: backwards !important;
+}

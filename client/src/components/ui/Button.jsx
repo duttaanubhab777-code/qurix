@@ -2,34 +2,34 @@ import Spinner from "./Spinner.jsx";
 
 const VARIANTS = {
   navy:
-    "bg-[image:var(--grad-header)] text-white shadow-xs hover:brightness-110 focus-visible:ring-primary/40",
+    "bg-[image:var(--grad-header)] text-white border-[1.5px] border-line shadow-[var(--shadow-pill)] hover:brightness-110 focus-visible:ring-primary/40",
   primary:
-    "btn-grad hover:-translate-y-px focus-visible:ring-primary/40",
+    "btn-grad focus-visible:ring-primary/40",
   success:
-    "bg-success text-white dark:text-[#081024] shadow-xs hover:opacity-92 focus-visible:ring-success/40",
+    "bg-[var(--pastel-mint)] text-fg border-[1.5px] border-line shadow-[var(--shadow-pill)] hover:brightness-95 focus-visible:ring-success/40",
   warn:
-    "border border-warning/35 bg-warning/12 text-warning shadow-2xs hover:bg-warning/18 focus-visible:ring-warning/35",
+    "border-[1.5px] border-line bg-[var(--pastel-butter)] text-fg shadow-[var(--shadow-pill)] hover:brightness-95 focus-visible:ring-warning/35",
   danger:
-    "border border-danger/35 bg-danger/10 text-danger hover:bg-danger/16 focus-visible:ring-danger/35",
+    "border-[1.5px] border-line bg-[var(--pastel-coral)] text-fg shadow-[var(--shadow-pill)] hover:brightness-95 focus-visible:ring-danger/35",
   outline:
-    "border border-line-strong bg-surface text-fg shadow-2xs hover:bg-surface-2 focus-visible:ring-primary/30",
+    "border-[1.5px] border-line bg-surface text-fg shadow-[var(--shadow-pill)] hover:bg-surface-2 focus-visible:ring-primary/30",
   secondary:
-    "border border-line-strong bg-surface text-fg shadow-2xs hover:bg-surface-2 focus-visible:ring-primary/30",
+    "border-[1.5px] border-line bg-surface text-fg shadow-[var(--shadow-pill)] hover:bg-surface-2 focus-visible:ring-primary/30",
   soft:
-    "border border-primary/25 bg-primary/10 text-primary hover:bg-primary/16 focus-visible:ring-primary/30",
+    "border-[1.5px] border-line bg-[var(--bubble)] text-fg shadow-[var(--shadow-pill)] hover:brightness-95 focus-visible:ring-primary/30",
   ghost:
     "bg-transparent text-muted hover:bg-surface-2 hover:text-fg focus-visible:ring-primary/30",
 };
 
 const SIZES = {
-  xs: "rounded-xl px-2.5 py-1.5 text-xs gap-1.5 min-h-[34px]",
-  sm: "rounded-xl px-3.5 py-2 text-xs gap-1.5 min-h-[38px]",
-  md: "rounded-2xl px-4 py-2.5 text-sm gap-2 min-h-[44px]",
-  lg: "rounded-2xl px-5 py-3 text-sm sm:text-[15px] gap-2 min-h-[48px]",
+  xs: "rounded-full px-3 py-1.5 text-xs gap-1.5 min-h-[34px]",
+  sm: "rounded-full px-4 py-2 text-xs gap-1.5 min-h-[38px]",
+  md: "rounded-full px-5 py-2.5 text-sm gap-2 min-h-[44px]",
+  lg: "rounded-full px-6 py-3 text-sm sm:text-[15px] gap-2 min-h-[48px]",
 };
 
 /**
- * Token-based tactile button with built-in round spinner crossfade (§6.2).
+ * Tactile neo-brutalist pill button with built-in spinner crossfade.
  */
 export default function Button({
   type = "button",
@@ -53,7 +53,7 @@ export default function Button({
       type={type}
       disabled={isDisabled}
       aria-busy={loading || undefined}
-      className={`inline-flex items-center justify-center font-bold tracking-[-0.01em] transition-[transform,opacity,background-color,border-color,color] duration-150 select-none active:scale-[0.97] focus-visible:outline-none focus-visible:ring-3 disabled:pointer-events-none disabled:opacity-55 ${
+      className={`inline-flex items-center justify-center font-bold tracking-[-0.01em] transition-[transform,opacity,background-color,border-color,color,box-shadow] duration-150 select-none active:translate-x-[2px] active:translate-y-[2px] focus-visible:outline-none focus-visible:ring-3 disabled:pointer-events-none disabled:opacity-55 ${
         VARIANTS[variant] || VARIANTS.primary
       } ${SIZES[size] || SIZES.md} ${className}`}
       {...rest}
@@ -76,9 +76,9 @@ export default function Button({
 }
 
 const ICON_SIZES = {
-  sm: "h-9 w-9 rounded-xl",
-  md: "h-10 w-10 rounded-xl",
-  lg: "h-11 w-11 rounded-2xl",
+  sm: "h-9 w-9 rounded-full",
+  md: "h-10 w-10 rounded-full",
+  lg: "h-11 w-11 rounded-full",
 };
 
 export function IconButton({

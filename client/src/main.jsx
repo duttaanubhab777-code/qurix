@@ -34,13 +34,3 @@ createRoot(document.getElementById("root")).render(
   </StrictMode>
 );
 
-// Spotlight follows the mouse over cards; touch devices skip it.
-if (window.matchMedia?.("(hover: hover)").matches) {
-  document.addEventListener("pointermove", (e) => {
-    const card = e.target.closest?.(".border.bg-surface");
-    if (!card) return;
-    const box = card.getBoundingClientRect();
-    card.style.setProperty("--mx", `${e.clientX - box.left}px`);
-    card.style.setProperty("--my", `${e.clientY - box.top}px`);
-  }, { passive: true });
-}
