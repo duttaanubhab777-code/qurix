@@ -24,7 +24,7 @@ import {
   ConfirmDialog,
   ThemeToggle,
 } from "../../components/ui/index.js";
-import qurixIcon from "../../assets/images/qurix-icon.png";
+import { QurixLogoMark } from "../../components/ui/BrandAssets.jsx";
 import {
   buildResponsePayload,
   clearAttemptSessionStorage,
@@ -1380,13 +1380,7 @@ export default function TestRunnerPage() {
               >
                 <ChevronLeftIcon className="h-4 w-4" />
               </button>
-              <img
-                src={qurixIcon}
-                alt="Qurix"
-                width={32}
-                height={32}
-                className="h-8 w-8 shrink-0 rounded-lg bg-white p-0.5"
-              />
+              <QurixLogoMark className="h-8 w-8 shrink-0" />
               <div className="min-w-0 flex-1">
                 <h1 className="truncate text-sm font-extrabold tracking-tight sm:text-base">
                   {test.title}

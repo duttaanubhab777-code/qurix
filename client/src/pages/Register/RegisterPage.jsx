@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { authApi } from "../../services/auth.api.js";
 import { uploadApi } from "../../services/upload.api.js";
 import { getErrorMessage } from "../../utils/format.js";
-import qurixIcon from "../../assets/images/qurix-icon.png";
+import { QurixLogoMark } from "../../components/ui/BrandAssets.jsx";
 import PasswordInput from "../../components/ui/PasswordInput.jsx";
 import Button from "../../components/ui/Button.jsx";
 import {
@@ -233,13 +233,7 @@ export default function RegisterPage() {
         <aside className="hidden lg:flex lg:col-span-5 flex-col justify-between rounded-3xl border border-line bg-surface p-8 shadow-sm animate-fade-up">
           <div>
             <div className="inline-flex items-center gap-3 rounded-2xl border border-line bg-surface-2/80 px-3.5 py-2">
-              <img
-                src={qurixIcon}
-                alt="Qurix"
-                width="36"
-                height="36"
-                className="h-9 w-9 rounded-xl bg-white p-1 object-contain shadow-2xs"
-              />
+              <QurixLogoMark className="h-9 w-9" />
               <div>
                 <p className="font-display text-lg font-extrabold leading-none text-fg">
                   Qurix
@@ -303,14 +297,7 @@ export default function RegisterPage() {
           {/* Header */}
           <div className="text-center">
             <div className="mx-auto inline-flex h-14 w-14 items-center justify-center rounded-2xl bg-white p-2 shadow-sm ring-1 ring-black/8 lg:hidden">
-              <img
-                src={qurixIcon}
-                alt="Qurix"
-                width="44"
-                height="44"
-                decoding="async"
-                className="h-full w-full object-contain"
-              />
+              <QurixLogoMark className="h-11 w-11" />
             </div>
             <h1 className="mt-2.5 font-display text-2xl font-extrabold text-brand sm:text-3xl">
               Create your account

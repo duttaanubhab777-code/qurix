@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { authApi } from "../../services/auth.api.js";
 import { getErrorMessage } from "../../utils/format.js";
-import qurixIcon from "../../assets/images/qurix-icon.png";
+import { QurixLogoMark } from "../../components/ui/BrandAssets.jsx";
 import PasswordInput from "../../components/ui/PasswordInput.jsx";
 import Button from "../../components/ui/Button.jsx";
 import {
@@ -54,14 +54,7 @@ export default function ForgotPasswordPage() {
     <div className="mx-auto max-w-md py-8 animate-fade-up">
       <Card className="p-7 sm:p-8 shadow-sm">
         <div className="text-center">
-          <img
-            src={qurixIcon}
-            alt="Qurix"
-            width="64"
-            height="64"
-            decoding="async"
-            className="mx-auto h-16 w-16 object-contain"
-          />
+          <QurixLogoMark className="mx-auto h-16 w-16" />
           <h1 className="mt-3 text-3xl font-extrabold text-brand">Reset your password</h1>
           <p className="mt-1.5 text-sm text-muted">
             Enter your email and new password, then verify via Email Sender Hosted OTP.
