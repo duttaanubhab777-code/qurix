@@ -17,6 +17,7 @@ import Spinner from "../../components/ui/Spinner.jsx";
 import DiagramImage from "../../components/ui/DiagramImage.jsx";
 import {
   SearchIcon,
+  CheckIcon,
   FilterIcon,
   EditIcon,
   TrashIcon,
@@ -593,7 +594,7 @@ export default function QuestionBankPage() {
                   : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
               }`}
             >
-              {filters.isPyq === "true" ? "PYQ Only ✓" : "PYQ Only"}
+              <span className="inline-flex items-center gap-1"><span>PYQ Only</span>{filters.isPyq === "true" && <CheckIcon className="h-3.5 w-3.5" />}</span>
             </button>
             <button
               type="button"

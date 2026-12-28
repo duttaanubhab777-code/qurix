@@ -100,7 +100,6 @@ const NOT_RANKED_TEXT = {
 };
 
 const TIER = ["lb-gold", "lb-silver", "lb-bronze"];
-const MEDAL = ["🥇", "🥈", "🥉"];
 
 export default function LeaderboardPage() {
   const auth = useAuth();
@@ -392,8 +391,9 @@ export default function LeaderboardPage() {
               >
                 {idx === 0 && <TrophyIcon className="lb-crown h-6 w-6" />}
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="lb-medal">
-                    {MEDAL[idx]} #{entry.rank}
+                  <span className="lb-medal inline-flex items-center gap-1">
+                    <TrophyIcon className="h-3.5 w-3.5" />
+                    <span>#{entry.rank}</span>
                   </span>
                   <Badge tone="neutral">Lv {entry.level}</Badge>
                   {isStaffBoard && entry.role && (
@@ -456,8 +456,10 @@ export default function LeaderboardPage() {
                         }`}
                       >
                         <td className="whitespace-nowrap px-4 py-3 font-display font-extrabold text-fg">
-                          {row.rank <= 3 ? `${MEDAL[row.rank - 1]} ` : "#"}
-                          {row.rank <= 3 ? "" : row.rank}
+                          <span className="inline-flex items-center gap-1">
+                            {row.rank <= 3 && <TrophyIcon className="h-3.5 w-3.5 text-primary" />}
+                            <span>#{row.rank}</span>
+                          </span>
                         </td>
                         <td className="px-4 py-3">
                           <div className="flex items-center gap-2.5">

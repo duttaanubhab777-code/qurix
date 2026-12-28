@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CheckIcon } from "../../components/ui/Icons.jsx";
 import { Link } from "react-router-dom";
 import Button from "../../components/ui/Button.jsx";
 import { DownloadIcon, SparklesIcon, CheckCircleIcon } from "../../components/ui/Icons.jsx";
@@ -298,7 +299,7 @@ export default function CodeUploadDocsPage() {
               onClick={() => copyText("passage", PASSAGE_JSON)}
               className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200 print:hidden"
             >
-              {copiedKey === "passage" ? "Copied ✓" : "Copy Passage JSON"}
+              {copiedKey === "passage" ? <span className="inline-flex items-center gap-1">Copied <CheckIcon className="h-3.5 w-3.5" /></span> : "Copy Passage JSON"}
             </button>
           </div>
           <p className="text-xs leading-relaxed text-slate-700">
@@ -333,7 +334,7 @@ export default function CodeUploadDocsPage() {
               onClick={() => copyText("sample", SAMPLE_JSON)}
               className="rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-200 print:hidden"
             >
-              {copiedKey === "sample" ? "Copied ✓" : "Copy JSON"}
+              {copiedKey === "sample" ? <span className="inline-flex items-center gap-1">Copied <CheckIcon className="h-3.5 w-3.5" /></span> : "Copy JSON"}
             </button>
           </div>
           <pre className="overflow-x-auto rounded-2xl bg-slate-950 p-4 font-mono text-[11px] leading-relaxed text-sky-300 print:whitespace-pre-wrap print:bg-slate-100 print:text-slate-900 print:border print:border-slate-300">
@@ -352,7 +353,7 @@ export default function CodeUploadDocsPage() {
               onClick={() => copyText("prompt2", AI_PROMPT)}
               className="rounded-lg bg-indigo-50 px-2.5 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 print:hidden"
             >
-              {copiedKey === "prompt2" ? "Copied ✓" : "Copy Prompt"}
+              {copiedKey === "prompt2" ? <span className="inline-flex items-center gap-1">Copied <CheckIcon className="h-3.5 w-3.5" /></span> : "Copy Prompt"}
             </button>
           </div>
           <pre className="whitespace-pre-wrap rounded-2xl border border-slate-200 bg-slate-50 p-4 font-mono text-[11px] leading-relaxed text-slate-800">

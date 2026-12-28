@@ -16,7 +16,7 @@ const FALLBACK_ARENAS = (FUN_CATEGORIES || []).map((c, idx) => ({
   _id: c.slug || c.value || `fallback-${idx}`,
   name: c.label || c.name || c.slug,
   slug: c.slug || c.value,
-  icon: c.icon || "🎯",
+  icon: c.icon || "target",
   accent: "violet",
   tagline: c.desc || "",
   questionCount: 0,

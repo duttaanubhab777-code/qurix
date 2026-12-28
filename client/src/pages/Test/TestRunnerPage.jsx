@@ -1655,7 +1655,7 @@ export default function TestRunnerPage() {
                     <Badge tone="info">Syncing...</Badge>
                   )}
                   {saveState === "saved" && unsyncedCount === 0 && (
-                    <Badge tone="success">✓ Saved</Badge>
+                    <Badge tone="success"><CheckIcon className="h-3 w-3" /><span>Saved</span></Badge>
                   )}
                   {(saveState === "error" || saveState === "unsynced" || unsyncedCount > 0) &&
                     saveState !== "saving" && (

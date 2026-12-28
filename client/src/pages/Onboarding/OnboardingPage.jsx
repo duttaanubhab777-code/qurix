@@ -9,6 +9,7 @@ import {
   derivePersona,
 } from "../../constants/personas.js";
 import { useT } from "../../i18n/useT.js";
+import { SparklesIcon, BookOpenIcon, TrophyIcon, CheckIcon } from "../../components/ui/Icons.jsx";
 
 const SAMPLE_QUESTIONS = {
   EN: {
@@ -24,9 +25,9 @@ const SAMPLE_QUESTIONS = {
 };
 
 const GROUP_META = [
-  { key: "COMPETITIVE", label: "Competitive Entrance", icon: "🚀" },
-  { key: "BOARD", label: "Board Examinations", icon: "📘" },
-  { key: "OTHER", label: "Fun & Trivia Arena", icon: "🎮" },
+  { key: "COMPETITIVE", label: "Competitive Entrance", icon: SparklesIcon },
+  { key: "BOARD", label: "Board Examinations", icon: BookOpenIcon },
+  { key: "OTHER", label: "Fun & Trivia Arena", icon: TrophyIcon },
 ];
 
 export default function OnboardingPage() {
@@ -190,7 +191,7 @@ export default function OnboardingPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-2xl px-4 pb-28 pt-6 sm:pb-12 sm:pt-10">
+    <div className="mx-auto max-w-2xl px-4 pb-40 pt-6 lg:pb-12 lg:pt-10">
       {/* Progress Header */}
       <div className="mb-6">
         <div className="flex items-center justify-between text-xs font-bold text-[var(--fg-muted)]">
@@ -237,10 +238,17 @@ export default function OnboardingPage() {
               ))}
             </div>
           ) : (
-            groupedExams.map((group) => (
+            groupedExams.map((group) => {
+              const GroupIcon = group.icon;
+              return (
               <section key={group.key} className="space-y-2.5">
                 <h2 className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-[var(--fg-muted)]">
-                  <span aria-hidden="true">{group.icon}</span>
+                  <span
+                    aria-hidden="true"
+                    className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--pastel-butter)] text-[var(--fg)]"
+                  >
+                    <GroupIcon className="h-3.5 w-3.5" />
+                  </span>
                   <span>{group.label}</span>
                 </h2>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -275,7 +283,7 @@ export default function OnboardingPage() {
                                 : "border border-[var(--border-strong)]"
                             }`}
                           >
-                            {active ? "✓" : ""}
+                            {active ? <CheckIcon className="h-3 w-3" /> : null}
                           </span>
                         </div>
                         <p className="mt-1 line-clamp-2 text-xs text-[var(--fg-muted)]">
@@ -286,7 +294,8 @@ export default function OnboardingPage() {
                   })}
                 </div>
               </section>
-            ))
+              );
+            })
           )}
         </div>
       )}
@@ -386,7 +395,7 @@ export default function OnboardingPage() {
       {step === 4 && (
         <div className="space-y-5">
           <div
-            className="rounded-3xl p-6 text-white shadow-md"
+            className="rounded-3xl border-[1.5px] border-line p-6 text-[var(--cta-fg)] shadow-[var(--shadow-1)]"
             style={{ background: "var(--grad-brand)" }}
           >
             <p className="text-xs font-bold uppercase tracking-wider opacity-90">
@@ -428,14 +437,14 @@ export default function OnboardingPage() {
         </div>
       )}
 
-      {/* Sticky Bottom CTA on phone / Inline footer on desktop */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border)] bg-[var(--surface)]/90 px-4 py-3 backdrop-blur-md safe-bottom sm:static sm:mt-8 sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none">
+      {/* Sticky Bottom CTA above mobile nav bar / Inline footer on desktop */}
+      <div className="fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom,0px))] z-40 border-t-[1.5px] border-line bg-surface/95 px-4 py-3 backdrop-blur-md lg:static lg:mt-8 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
         <div className="mx-auto flex max-w-2xl items-center justify-between gap-3">
           {step > 1 ? (
             <button
               type="button"
               onClick={handleBack}
-              className="min-h-[44px] rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-2.5 text-sm font-bold text-[var(--fg)] hover:bg-[var(--surface-2)] active:scale-[0.97]"
+              className="min-h-[44px] rounded-full border-[1.5px] border-line bg-surface px-5 py-2.5 text-sm font-bold text-fg shadow-[var(--shadow-pill)] hover:bg-surface-2 active:scale-[0.97]"
             >
               {t("onboarding.back")}
             </button>
@@ -447,7 +456,7 @@ export default function OnboardingPage() {
             <button
               type="button"
               onClick={handleNext}
-              className="min-h-[44px] rounded-xl bg-[var(--primary)] px-6 py-2.5 text-sm font-bold text-[var(--primary-fg)] shadow-sm hover:opacity-95 active:scale-[0.97]"
+              className="min-h-[44px] rounded-full border-[1.5px] border-line bg-[var(--cta)] px-6 py-2.5 text-sm font-extrabold text-[var(--cta-fg)] shadow-[var(--shadow-pill)] hover:bg-[var(--cta-hover)] active:scale-[0.97]"
             >
               {t("onboarding.next")}
             </button>
@@ -456,7 +465,7 @@ export default function OnboardingPage() {
               type="button"
               disabled={saving}
               onClick={handleFinish}
-              className="min-h-[44px] rounded-xl bg-[var(--primary)] px-7 py-2.5 text-sm font-bold text-[var(--primary-fg)] shadow-sm hover:opacity-95 active:scale-[0.97] disabled:opacity-50"
+              className="min-h-[44px] rounded-full border-[1.5px] border-line bg-[var(--cta)] px-7 py-2.5 text-sm font-extrabold text-[var(--cta-fg)] shadow-[var(--shadow-pill)] hover:bg-[var(--cta-hover)] active:scale-[0.97] disabled:opacity-50"
             >
               {saving ? "Setting up…" : t("onboarding.start")}
             </button>

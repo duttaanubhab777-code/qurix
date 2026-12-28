@@ -3,9 +3,10 @@ import Sheet from "./Sheet.jsx";
 import PopupSelect from "./PopupSelect.jsx";
 import { CLASS_LEVEL_OPTIONS } from "../../constants/personas.js";
 import { useT } from "../../i18n/useT.js";
+import { EditIcon } from "./Icons.jsx";
 
 /**
- * Reusable compact preference chip bar ("Class 12 · JEE Main · EN  ✎ Change").
+ * Reusable compact preference chip bar ("Class 12 · JEE Main · EN  Edit Change").
  * Opens a responsive Sheet (bottom sheet on phone, modal on desktop) allowing
  * either session-only override or saving as persistent profile default.
  */
@@ -110,7 +111,7 @@ export default function PreferenceBar({
           onClick={() => setOpen(true)}
           className="ml-auto inline-flex min-h-[32px] items-center gap-1 rounded-full border-[1.25px] border-[var(--border)] bg-[var(--pastel-butter)] px-3 py-1 text-xs font-bold text-[var(--fg)] transition hover:brightness-95 active:scale-[0.97]"
         >
-          <span aria-hidden="true">✎</span>
+          <EditIcon className="h-3.5 w-3.5" />
           <span>{t("pref.change")}</span>
         </button>
       </div>

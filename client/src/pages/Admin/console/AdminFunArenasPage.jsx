@@ -18,7 +18,7 @@ export default function AdminFunArenasPage() {
   const [arenaForm, setArenaForm] = useState({
     name: "",
     slug: "",
-    icon: "🎬",
+    icon: "film",
     accent: "violet",
     tagline: "",
     order: 0,
@@ -57,7 +57,7 @@ export default function AdminFunArenasPage() {
     setArenaForm({
       name: "",
       slug: "",
-      icon: "🎯",
+      icon: "target",
       accent: "violet",
       tagline: "",
       order: arenas.length + 1,
@@ -70,7 +70,7 @@ export default function AdminFunArenasPage() {
     setArenaForm({
       name: arena.name || "",
       slug: arena.slug || "",
-      icon: arena.icon || "🎬",
+      icon: arena.icon || "film",
       accent: arena.accent || "violet",
       tagline: arena.tagline || "",
       order: arena.order ?? 0,
@@ -84,7 +84,7 @@ export default function AdminFunArenasPage() {
       const payload = {
         name: arenaForm.name.trim(),
         ...(arenaForm.slug.trim() ? { slug: arenaForm.slug.trim().toLowerCase() } : {}),
-        icon: arenaForm.icon.trim() || "🎬",
+        icon: arenaForm.icon.trim() || "film",
         accent: arenaForm.accent,
         tagline: arenaForm.tagline.trim(),
         order: Number(arenaForm.order) || 0,

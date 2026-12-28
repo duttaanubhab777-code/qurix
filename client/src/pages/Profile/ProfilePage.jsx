@@ -415,7 +415,7 @@ export default function ProfilePage() {
                         : "border-border bg-surface text-fg-muted hover:bg-surface-2"
                     }`}
                   >
-                    {active ? "✓ " : "+ "}
+                    {active ? <CheckIcon className="h-3.5 w-3.5 inline mr-1" /> : <PlusIcon className="h-3.5 w-3.5 inline mr-1" />}
                     {cls}
                   </button>
                 );
@@ -443,7 +443,7 @@ export default function ProfilePage() {
                           : "border-border bg-surface text-fg-muted hover:bg-surface-2"
                       }`}
                     >
-                      {active ? "✓ " : "+ "}
+                      {active ? <CheckIcon className="h-3.5 w-3.5 inline mr-1" /> : <PlusIcon className="h-3.5 w-3.5 inline mr-1" />}
                       {ex.name}
                     </button>
                   );

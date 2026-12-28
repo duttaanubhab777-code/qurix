@@ -30,6 +30,8 @@ import {
 } from "../../components/ui/index.js";
 import {
   PlayIcon,
+  PlusIcon,
+  CheckIcon,
   SparklesIcon,
   ClockIcon,
   LayersIcon,
@@ -795,7 +797,7 @@ export default function PracticePage() {
                                   : "border-border bg-surface text-fg-muted hover:bg-surface-2"
                               }`}
                             >
-                              {active ? "✓ " : "+ "}
+                              {active ? <CheckIcon className="h-3.5 w-3.5 inline mr-1" /> : <PlusIcon className="h-3.5 w-3.5 inline mr-1" />}
                               {chip.label}
                             </button>
                           );
