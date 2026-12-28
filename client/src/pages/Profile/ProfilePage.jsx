@@ -33,6 +33,8 @@ import {
   CloseIcon,
   LogOutIcon,
   SparklesIcon,
+  CheckIcon,
+  PlusIcon,
 } from "../../components/ui/Icons.jsx";
 
 const LANGUAGE_OPTIONS = [

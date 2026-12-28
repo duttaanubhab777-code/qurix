@@ -47,6 +47,7 @@ import {
   TrashIcon,
   CloseIcon,
   RefreshIcon,
+  CheckIcon,
 } from "../../components/ui/Icons.jsx";
 import "../../styles/RichText.css";
 import "../../styles/TestRunnerPage.css";

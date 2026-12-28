@@ -6,6 +6,7 @@ import { ATTEMPT_STATES } from "../constants/status.constants.js";
 import bcrypt from "bcryptjs";
 import { User } from "../models/user.model.js";
 import { ROLES, normalizeRole } from "../constants/roles.constants.js";
+import { getPermissionsForRole } from "../constants/permissions.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { revokeAllUserSessions } from "./auth.service.js";
 
@@ -14,7 +15,17 @@ export const getUserProfile = async (userId) => {
     .populate("targetExamIds", "name code slug domain category")
     .lean();
   if (!user) throw ApiError.notFound("User not found");
-  return user;
+  const canonicalRole = normalizeRole(user.role);
+  return {
+    ...user,
+    id: user._id.toString(),
+    role: canonicalRole,
+    permissions: getPermissionsForRole(canonicalRole),
+    onboarding: {
+      completedAt: user.onboarding?.completedAt || null,
+      version: user.onboarding?.version ?? 1,
+    },
+  };
 };
 
 export const updateUserProfile = async (userId, payload) => {

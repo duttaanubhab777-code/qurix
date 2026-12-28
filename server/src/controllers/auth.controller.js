@@ -106,6 +106,13 @@ export const getMe = async (req, res) => {
       isEmailVerified: req.user.isEmailVerified,
       avatarUrl: req.user.avatarUrl,
       classLevels: req.user.classLevels || [],
+      targetExamIds: (req.user.targetExamIds || []).map((id) =>
+        id && id._id ? id._id.toString() : id.toString()
+      ),
+      onboarding: {
+        completedAt: req.user.onboarding?.completedAt || null,
+        version: req.user.onboarding?.version ?? 1,
+      },
       gamification: req.user.gamification,
     },
   });
