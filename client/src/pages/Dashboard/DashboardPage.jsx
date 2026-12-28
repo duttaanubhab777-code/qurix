@@ -32,6 +32,7 @@ import {
   ClockIcon,
 } from "../../components/ui/Icons.jsx";
 import "../../styles/DashboardPage.css";
+import ScoreTrend from "./ScoreTrend.jsx";
 
 const getGreeting = () => {
   const hour = new Date().getHours();
@@ -265,7 +266,7 @@ export default function DashboardPage() {
           ))}
         </div>
       ) : (
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <section className="qx-kpis grid grid-cols-2 gap-3 lg:grid-cols-5 lg:gap-4">
           <Card className="flex items-center justify-between gap-3">
             <div>
               <p className="text-xs font-semibold uppercase tracking-wide text-fg-muted">
@@ -341,6 +342,8 @@ export default function DashboardPage() {
           </Card>
         </section>
       )}
+
+      <ScoreTrend results={overview?.recentResults} />
 
       {/* Quick-Start Practice Presets */}
       <section className="space-y-3">

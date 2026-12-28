@@ -106,11 +106,25 @@ export default function ResultsListPage() {
           />
         </Card>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
+        <>
+        <section className="qx-summary" aria-label="Summary of listed results">
+          <div>
+            <strong>
+              {Math.round(items.reduce((n, r) => n + (Number(r.percentage) || 0), 0) / items.length)}%
+            </strong>
+            average score across the {items.length} results listed
+          </div>
+          <div className="qx-bars" aria-hidden="true">
+            {[...items].reverse().map((r, i) => (
+              <i key={r._id} style={{ "--i": i, height: `${Math.max(0, Math.min(100, Number(r.percentage) || 0))}%` }} />
+            ))}
+          </div>
+        </section>
+        <div className="qx-results grid gap-4 sm:grid-cols-2">
           {items.map((item) => {
             const pct = Math.max(0, Math.min(100, Math.round(Number(item.percentage) || 0)));
             return (
-              <Link key={item._id} to={`/results/${item._id}`} className="group block">
+              <Link key={item._id} to={`/results/${item._id}`} className="group block" data-band={pct >= 75 ? "high" : pct >= 45 ? "mid" : "low"}>
                 <Card className="flex h-full flex-col justify-between transition-all group-hover:border-primary/50 group-hover:shadow-md">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0 flex-1">
@@ -174,6 +188,7 @@ export default function ResultsListPage() {
             );
           })}
         </div>
+        </>
       )}
     </div>
   );

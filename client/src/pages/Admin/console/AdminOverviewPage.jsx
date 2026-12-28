@@ -9,48 +9,32 @@ import {
   ErrorState,
 } from "../../../components/ui/index.js";
 
-/**
- * Pure inline SVG 14-day sparkline — zero external charting library (§5.1).
- */
-function Sparkline({ data = [], colorClass = "text-primary", label = "" }) {
+/** 14-day bar chart, CSS only. */
+function TrendChart({ data = [], colorClass = "text-primary", label = "" }) {
   const values = data.map((d) => Number(typeof d === "number" ? d : d?.count ?? 0));
   const max = Math.max(1, ...values);
   const total = values.reduce((a, b) => a + b, 0);
-  const w = 160;
-  const h = 44;
-  const step = values.length > 1 ? w / (values.length - 1) : w;
-  const points = values
-    .map((v, i) => {
-      const x = Math.round(i * step * 10) / 10;
-      const y = Math.round((h - 4 - (v / max) * (h - 10)) * 10) / 10;
-      return `${x},${y}`;
-    })
-    .join(" ");
 
   return (
-    <div className="space-y-1.5">
+    <div className="space-y-2">
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-semibold text-fg-muted">{label}</span>
+        <span className="text-sm font-semibold text-fg-muted">{label}</span>
         <span className="text-sm font-extrabold text-fg">{total} (14d)</span>
       </div>
-      {values.length > 1 ? (
-        <svg
-          viewBox={`0 0 ${w} ${h}`}
-          className={`h-11 w-full overflow-visible ${colorClass}`}
-          role="img"
-          aria-label={`${label}: ${total} in last 14 days`}
-        >
-          <polyline
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            points={points}
+      <div className={`qx-bars ${colorClass}`} role="img" aria-label={`${label}: ${total} in last 14 days`}>
+        {values.map((v, i) => (
+          <i
+            key={data[i]?.date || i}
+            title={`${data[i]?.date || ""}: ${v}`}
+            style={{ "--i": i, height: `${(v / max) * 100}%` }}
           />
-        </svg>
-      ) : (
-        <div className="h-11 rounded-xl bg-surface-2" />
+        ))}
+      </div>
+      {data[0]?.date && (
+        <div className="flex justify-between text-xs text-fg-muted">
+          <span>{data[0].date.slice(5)}</span>
+          <span>{data[data.length - 1].date.slice(5)}</span>
+        </div>
       )}
     </div>
   );
@@ -81,19 +65,19 @@ export default function AdminOverviewPage() {
   const overview = adminData?.overview || null;
   const stats = adminData?.stats || null;
 
-  const counts = overview?.counts || stats?.kpis || {};
+  const counts = { ...overview?.stats, ...stats?.kpis };
   const series = stats?.series || {};
 
   const attentionItems = [
     {
       label: "Pending Question Reviews",
-      count: counts.pendingQuestions ?? counts.pendingReviews ?? 0,
+      count: counts.pendingReviews ?? counts.pendingQuestions ?? 0,
       to: "/admin/studio?tab=review",
       tone: "warning",
     },
     {
       label: "Pending Manual Grading",
-      count: counts.pendingGrading ?? counts.pendingManualAttempts ?? 0,
+      count: counts.pendingManualGrading ?? counts.pendingGrading ?? 0,
       to: "/admin/studio?tab=grading",
       tone: "info",
     },
@@ -185,21 +169,21 @@ export default function AdminOverviewPage() {
           {/* 14-Day Inline SVG Sparklines */}
           <div className="grid gap-4 md:grid-cols-3">
             <Card>
-              <Sparkline
+              <TrendChart
                 label="New Signups"
                 data={series.signups || []}
                 colorClass="text-primary"
               />
             </Card>
             <Card>
-              <Sparkline
+              <TrendChart
                 label="Test Attempts"
                 data={series.attempts || []}
                 colorClass="text-success"
               />
             </Card>
             <Card>
-              <Sparkline
+              <TrendChart
                 label="Questions Added"
                 data={series.questions || []}
                 colorClass="text-warning"

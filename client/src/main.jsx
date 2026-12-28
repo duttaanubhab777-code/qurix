@@ -11,6 +11,7 @@ import "./styles/index.css";
 import "./styles/motion.css";
 import "./styles/theme-dark-overrides.css";
 import "./styles/print.css";
+import "./styles/skin.css";
 import { registerServiceWorker } from "./utils/pwa.js";
 
 registerServiceWorker();
@@ -32,3 +33,14 @@ createRoot(document.getElementById("root")).render(
     </ErrorBoundary>
   </StrictMode>
 );
+
+// Spotlight follows the mouse over cards; touch devices skip it.
+if (window.matchMedia?.("(hover: hover)").matches) {
+  document.addEventListener("pointermove", (e) => {
+    const card = e.target.closest?.(".border.bg-surface");
+    if (!card) return;
+    const box = card.getBoundingClientRect();
+    card.style.setProperty("--mx", `${e.clientX - box.left}px`);
+    card.style.setProperty("--my", `${e.clientY - box.top}px`);
+  }, { passive: true });
+}

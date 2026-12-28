@@ -40,6 +40,7 @@ export const getAdminOverview = async () => {
     totalAttempts,
     pendingManualGrading,
     recentLogs,
+    pendingReviews,
   ] = await Promise.all([
     User.countDocuments({}),
     Question.countDocuments({}),
@@ -53,10 +54,12 @@ export const getAdminOverview = async () => {
       .sort({ createdAt: -1 })
       .limit(15)
       .lean(),
+    Question.countDocuments({ status: "PENDING_REVIEW" }),
   ]);
 
   return {
     stats: {
+      pendingReviews,
       totalUsers,
       totalQuestions,
       approvedQuestions,
@@ -77,7 +80,7 @@ export const getAdminStats = async () => {
     { $match: { [dateField]: { $gte: fourteenDaysAgo } } },
     {
       $group: {
-        _id: { $dateToString: { format: "%Y-%m-%d", date: `$${dateField}` } },
+        _id: { $dateToString: { format: "%Y-%m-%d", date: `$${dateField}`, timezone: "Asia/Kolkata" } },
         count: { $sum: 1 },
       },
     },
@@ -92,15 +95,25 @@ export const getAdminStats = async () => {
       User.countDocuments({ status: USER_STATUSES.SUSPENDED }),
     ]);
 
+  // Always 14 IST days, oldest first: days with no activity count as 0.
+  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+  const days = Array.from({ length: 14 }, (_, i) =>
+    new Date(Date.now() + IST_OFFSET_MS - (13 - i) * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  );
+  const fill = (rows) => {
+    const byDay = new Map(rows.map((d) => [d._id, d.count]));
+    return days.map((date) => ({ date, count: byDay.get(date) || 0 }));
+  };
+
   return {
     kpis: {
       ...overview.stats,
       suspendedUsers,
     },
     series: {
-      signups: signupsSeries.map((d) => ({ date: d._id, count: d.count })),
-      attempts: attemptsSeries.map((d) => ({ date: d._id, count: d.count })),
-      questions: questionsSeries.map((d) => ({ date: d._id, count: d.count })),
+      signups: fill(signupsSeries),
+      attempts: fill(attemptsSeries),
+      questions: fill(questionsSeries),
     },
   };
 };

@@ -12,6 +12,7 @@ const KEYWORDS = {
   "/admin/overview": "home dashboard stats ওভারভিউ",
   "/admin/studio": "question create প্রশ্ন তৈরি",
   "/admin/exams": "test blueprint পরীক্ষা",
+  "/admin/fun-arenas": "arena quiz",
   "/admin/passages": "comprehension অনুচ্ছেদ",
   "/admin/users": "student teacher account ইউজার ছাত্র",
   "/admin/audit": "log history লগ",
