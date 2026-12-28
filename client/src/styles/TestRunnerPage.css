@@ -19,9 +19,6 @@
     box-shadow: none;
   }
 
-  .q-exam-header * {
-    color: inherit;
-  }
 
   .q-progress-track {
     height: 6px;

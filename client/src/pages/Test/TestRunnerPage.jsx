@@ -1368,7 +1368,7 @@ export default function TestRunnerPage() {
 
       <div className="flex min-h-screen select-none flex-col text-fg print:hidden">
       {/* Sticky CBT Header */}
-      <header className="q-exam-header animate-header-drop safe-top sticky top-0 z-30 border-b border-white/10">
+      <header className="q-exam-header animate-header-drop safe-top sticky top-0 z-30">
         <div className="mx-auto max-w-7xl px-3.5 py-2.5 sm:px-4">
           <div className="flex items-center justify-between gap-2.5">
             <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -1376,16 +1376,16 @@ export default function TestRunnerPage() {
                 type="button"
                 onClick={() => setExitConfirmOpen(true)}
                 aria-label="Leave test"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/10 text-white hover:bg-white/20"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[1.5px] border-line bg-surface text-fg shadow-[var(--shadow-pill)] hover:bg-surface-2"
               >
                 <ChevronLeftIcon className="h-4 w-4" />
               </button>
               <QurixLogoMark className="h-8 w-8 shrink-0" />
               <div className="min-w-0 flex-1">
-                <h1 className="truncate text-sm font-extrabold tracking-tight sm:text-base">
+                <h1 className="truncate font-display text-sm font-extrabold tracking-tight text-fg sm:text-base">
                   {test.title}
                 </h1>
-                <p className="hidden whitespace-nowrap text-[11px] font-medium text-white/75 md:block">
+                <p className="hidden whitespace-nowrap text-[11px] font-semibold text-fg-muted md:block">
                   {test.language || "EN"} • {questions.length} Qs • {test.totalMarks} Marks
                 </p>
               </div>
@@ -1396,10 +1396,10 @@ export default function TestRunnerPage() {
               <div
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-bold ${
                   disqualified
-                    ? "border border-red-400/40 bg-red-500/20 text-red-200"
+                    ? "border-[1.5px] border-danger bg-danger-soft text-danger"
                     : strikes > 0
-                      ? "border border-amber-400/40 bg-amber-500/20 text-amber-200"
-                      : "bg-white/10 text-white/90"
+                      ? "border-[1.5px] border-warning bg-warning-soft text-warning"
+                      : "border-[1.5px] border-line bg-surface text-fg"
                 }`}
                 title="3-Strike Proctoring Status"
               >
@@ -1410,8 +1410,8 @@ export default function TestRunnerPage() {
               <div
                 className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 q-timer text-sm font-extrabold ${
                   isTimerLow
-                    ? "animate-timer-danger bg-red-600 text-white"
-                    : "border border-white/20 bg-white/15 text-white"
+                    ? "animate-timer-danger border-[1.5px] border-line bg-danger text-white"
+                    : "border-[1.5px] border-line bg-surface text-fg shadow-[var(--shadow-pill)]"
                 }`}
               >
                 <ClockIcon className="h-4 w-4 shrink-0" />
@@ -1422,27 +1422,27 @@ export default function TestRunnerPage() {
                 <button
                   type="button"
                   onClick={toggleFullscreen}
-                  className="rounded-lg bg-white/10 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/20"
+                  className="rounded-full border-[1.5px] border-line bg-surface px-3 py-1.5 text-xs font-bold text-fg shadow-[var(--shadow-pill)] hover:bg-surface-2"
                 >
                   {isFullscreen ? "Exit FS" : "Fullscreen"}
                 </button>
               )}
 
-              <ThemeToggle className="!border-white/15 !bg-white/10 !text-white hover:!bg-white/20" />
+              <ThemeToggle />
             </div>
 
             <button
               type="button"
               onClick={() => setConfirmOpen(true)}
-              className="min-h-10 shrink-0 rounded-xl bg-amber-400 px-4 py-2 text-xs font-extrabold text-slate-950 shadow-[0_8px_20px_-6px_rgb(245_158_11/0.6)] transition-[transform,background-color] duration-150 hover:bg-amber-300 active:scale-95 sm:text-sm"
+              className="min-h-10 shrink-0 rounded-full border-[1.5px] border-line bg-[var(--cta)] px-4 py-2 text-xs font-extrabold text-[var(--cta-fg)] shadow-[var(--shadow-pill)] transition-[transform,background-color] duration-150 hover:bg-[var(--cta-hover)] active:scale-95 sm:text-sm"
             >
               Submit
             </button>
           </div>
 
           {/* Mobile Status Strip */}
-          <div className="mt-2 flex items-center justify-between gap-2 border-t border-white/10 pt-2 md:hidden">
-            <span className="whitespace-nowrap text-[11px] font-semibold text-white/80">
+          <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--ink-divider)] pt-2 md:hidden">
+            <span className="whitespace-nowrap text-[11px] font-bold text-fg-muted">
               {test.language || "EN"} • {questions.length} Qs • {test.totalMarks} Marks
             </span>
 
@@ -1450,10 +1450,10 @@ export default function TestRunnerPage() {
               <div
                 className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1 text-[11px] font-bold ${
                   disqualified
-                    ? "border border-red-400/40 bg-red-500/25 text-red-200"
+                    ? "border-[1.5px] border-danger bg-danger-soft text-danger"
                     : strikes > 0
-                      ? "border border-amber-400/40 bg-amber-500/25 text-amber-200"
-                      : "bg-white/10 text-white/90"
+                      ? "border-[1.5px] border-warning bg-warning-soft text-warning"
+                      : "border-[1.5px] border-line bg-surface text-fg"
                 }`}
               >
                 <ShieldCheckIcon className="h-3.5 w-3.5 shrink-0" />
@@ -1463,8 +1463,8 @@ export default function TestRunnerPage() {
               <div
                 className={`inline-flex items-center gap-1 whitespace-nowrap rounded-lg px-2.5 py-1 q-timer text-xs font-extrabold ${
                   isTimerLow
-                    ? "animate-timer-danger bg-red-600 text-white"
-                    : "border border-white/20 bg-white/15 text-white"
+                    ? "animate-timer-danger border-[1.5px] border-line bg-danger text-white"
+                    : "border-[1.5px] border-line bg-surface text-fg shadow-[var(--shadow-pill)]"
                 }`}
               >
                 <ClockIcon className="h-3.5 w-3.5 shrink-0" />
@@ -1476,7 +1476,7 @@ export default function TestRunnerPage() {
 
         {/* Section Tabs */}
         {sections.length > 1 && (
-          <div className="border-t border-white/10 bg-black/20">
+          <div className="border-t border-[var(--ink-divider)] bg-surface/60">
             <div className="mx-auto flex max-w-7xl gap-1.5 overflow-x-auto px-3.5 py-1.5 sm:px-4">
               {sections.map((sec) => {
                 const isActive = currentQuestion?.sectionKey === sec.key;
@@ -1489,8 +1489,8 @@ export default function TestRunnerPage() {
                     onClick={() => goToQuestion(firstIdx)}
                     className={`whitespace-nowrap rounded-lg px-3 py-1 text-xs font-bold transition-colors ${
                       isActive
-                        ? "bg-white text-slate-950"
-                        : "bg-white/10 text-white/80 hover:bg-white/20"
+                        ? "border-[1.5px] border-line bg-[var(--pastel-gold)] text-fg shadow-[var(--shadow-pill)]"
+                        : "border border-line/40 bg-surface text-fg-muted hover:bg-surface-2 hover:text-fg"
                     }`}
                   >
                     {sec.title || sec.key}
@@ -1503,24 +1503,24 @@ export default function TestRunnerPage() {
 
         {/* Section Rules Banner (attemptLimit / sectionTimeLimitSec) */}
         {(currentSection?.attemptLimit || currentSection?.sectionTimeLimitSec) && (
-          <div className="border-t border-white/10 bg-white/5 px-3.5 py-1.5 text-xs text-white/90 sm:px-4">
+          <div className="border-t border-[var(--ink-divider)] bg-surface/70 px-3.5 py-1.5 text-xs text-fg sm:px-4">
             <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3">
-              <span className="font-semibold text-white">
+              <span className="font-bold text-fg">
                 {currentSection.title || currentSection.key} Rules:
               </span>
               {currentSection.attemptLimit ? (
                 <span
                   className={`rounded-md px-2 py-0.5 font-bold ${
                     currentSectionAnsweredCount >= currentSection.attemptLimit
-                      ? "bg-amber-500/25 text-amber-200"
-                      : "bg-white/10 text-white"
+                      ? "border border-warning/50 bg-warning-soft text-warning"
+                      : "border border-line/30 bg-surface text-fg"
                   }`}
                 >
                   Attempt limit: {currentSectionAnsweredCount} / {currentSection.attemptLimit}
                 </span>
               ) : null}
               {currentSection.sectionTimeLimitSec ? (
-                <span className="rounded-md bg-white/10 px-2 py-0.5 font-bold text-white">
+                <span className="rounded-md border border-line/30 bg-surface px-2 py-0.5 font-bold text-fg">
                   Section time limit: {formatDuration(currentSection.sectionTimeLimitSec)}
                 </span>
               ) : null}
@@ -1631,7 +1631,7 @@ export default function TestRunnerPage() {
             {/* Question Meta Bar + Outbox Sync Pill */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3.5">
               <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <span className="rounded-lg bg-[image:var(--grad-brand)] px-3 py-1 text-xs font-extrabold text-white shadow-[var(--shadow-glow)]">
+                <span className="rounded-full border-[1.25px] border-line bg-[var(--cta)] px-3 py-1 text-xs font-extrabold text-[var(--cta-fg)] shadow-[var(--shadow-pill)]">
                   Q {activeIndex + 1} / {questions.length}
                 </span>
                 <Badge tone="neutral">{currentQuestion.type.replace(/_/g, " ")}</Badge>
