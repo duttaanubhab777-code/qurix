@@ -230,6 +230,9 @@ export default function DashboardPage() {
       {/* Personalisation Bar */}
       <PreferenceBar
         classLevels={profile.classLevels}
+        curriculumProfile={profile.curriculumProfile}
+        boardLabel={profile.curriculumProfile?.board?.shortName || profile.curriculumProfile?.board?.code || ""}
+        sessionLabel={profile.curriculumProfile?.academicSession?.name || ""}
         examId={profile.targetExams?.[0]?._id || ""}
         examName={profile.targetExams?.map((e) => e.name).filter(Boolean).join(", ") || ""}
         language={profile.language}

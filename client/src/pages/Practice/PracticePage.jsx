@@ -479,6 +479,7 @@ export default function PracticePage() {
 
       <PreferenceBar
         classLevels={classLevels}
+        curriculumProfile={profile.curriculumProfile}
         boardLabel={profile.curriculumProfile?.board?.shortName || profile.curriculumProfile?.board?.code || ""}
         sessionLabel={profile.curriculumProfile?.academicSession?.name || ""}
         examId={examId}
@@ -486,11 +487,14 @@ export default function PracticePage() {
         language={language}
         exams={exams}
         allowBothLanguage
-        onApplySession={({ classLevels: nextCls, examId: nextEx, language: nextLang }) => {
+        onApplySession={({ classLevels: nextCls, examId: nextEx, language: nextLang, curriculumVersionId: nextVerId }) => {
           setPrefsTouched(true);
           setClassLevels(nextCls || []);
           if (nextEx !== undefined) setExamId(nextEx);
           if (nextLang) setLanguage(nextLang);
+          if (nextVerId !== undefined) {
+            setCurriculumVersionId(nextVerId);
+          }
         }}
         onSaveDefault={(patch) => profile.setPreferences(patch)}
       />
