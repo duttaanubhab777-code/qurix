@@ -2,6 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { curriculumApi } from "../../services/curriculum.api.js";
+import {
+  extractId,
+  getEligibleBoardsForClasses,
+  resolveSmartBoardOnClassChange,
+  inferBoardAndClassFromExam,
+} from "../../utils/curriculumIntelligence.js";
 import PopupSelect from "../../components/ui/PopupSelect.jsx";
 import { useStudentProfile } from "../../hooks/useStudentProfile.js";
 import { EXAM_PROFILES } from "../Admin/questionProfiles.js";
@@ -98,22 +104,24 @@ export default function OnboardingPage() {
     [exams, selectedExamIds]
   );
 
-  // Auto-preselect class when a Board exam is selected
+  // Auto-preselect Class and Board when a Board exam is selected
   useEffect(() => {
-    const codes = selectedExams.map((e) => String(e.code || "").toUpperCase());
-    if (codes.includes("WBCHSE_11") && !codes.includes("WBCHSE_12") && !codes.includes("CBSE_12")) {
-      setSelectedClassOption("11");
-      setClassHint("Pre-selected Class 11 for WBCHSE Class 11.");
-    } else if (
-      (codes.includes("WBCHSE_12") || codes.includes("CBSE_12")) &&
-      !codes.includes("WBCHSE_11")
-    ) {
-      setSelectedClassOption("12");
-      setClassHint("Pre-selected Class 12 for your Board exam.");
-    } else {
+    const boardMatches = selectedExams
+      .map((ex) => inferBoardAndClassFromExam(ex, curriculumCatalog.boards))
+      .filter(Boolean);
+    if (boardMatches.length === 1) {
+      const m = boardMatches[0];
+      if (m.classLevels?.[0]) {
+        setSelectedClassOption(m.classLevels[0]);
+      }
+      if (m.boardId) {
+        setSelectedBoardId(m.boardId);
+      }
+      setClassHint("Auto-matched your Board & Class from your selected Board exam.");
+    } else if (boardMatches.length === 0) {
       setClassHint("");
     }
-  }, [selectedExams]);
+  }, [selectedExams, curriculumCatalog.boards]);
 
   const previewPersona = useMemo(() => derivePersona(selectedExams), [selectedExams]);
   const previewConfig = PERSONA_CONFIGS[previewPersona] || PERSONA_CONFIGS.JEE;
@@ -139,6 +147,30 @@ export default function OnboardingPage() {
   const chosenClassObj =
     ALL_CLASS_LEVEL_OPTIONS.find((c) => c.id === selectedClassOption) ||
     CLASS_LEVEL_OPTIONS[1];
+
+  const eligibleBoards = useMemo(
+    () =>
+      getEligibleBoardsForClasses(
+        curriculumCatalog.boards,
+        chosenClassObj?.classLevels || [],
+        curriculumCatalog.publishedVersions
+      ),
+    [curriculumCatalog.boards, chosenClassObj, curriculumCatalog.publishedVersions]
+  );
+
+  const handleSelectClassOption = (optId) => {
+    setSelectedClassOption(optId);
+    const nextObj =
+      ALL_CLASS_LEVEL_OPTIONS.find((c) => c.id === optId) || CLASS_LEVEL_OPTIONS[1];
+    setSelectedBoardId((prev) =>
+      resolveSmartBoardOnClassChange(
+        prev,
+        nextObj.classLevels,
+        curriculumCatalog.boards,
+        curriculumCatalog.publishedVersions
+      )
+    );
+  };
 
   const matchedCurriculumVersion = useMemo(() => {
     if (!selectedBoardId || !chosenClassObj) return null;
@@ -206,6 +238,10 @@ export default function OnboardingPage() {
   }, [
     selectedExamIds,
     chosenClassObj.classLevels,
+    selectedBoardId,
+    matchedCurriculumVersion,
+    curriculumCatalog.classes,
+    curriculumCatalog.sessions,
     uiLang,
     profile,
     location.state,
@@ -365,7 +401,7 @@ export default function OnboardingPage() {
                 onChange={setSelectedBoardId}
                 options={[
                   { value: "", label: "No specific board (Competitive / General)" },
-                  ...curriculumCatalog.boards.map((b) => ({
+                  ...eligibleBoards.map((b) => ({
                     value: b._id,
                     label: `${b.shortName || b.code} — ${b.name}`,
                     sublabel: b.state ? `${b.boardType} · ${b.state}` : b.boardType,
@@ -389,7 +425,7 @@ export default function OnboardingPage() {
                   key={opt.id}
                   type="button"
                   aria-pressed={active}
-                  onClick={() => setSelectedClassOption(opt.id)}
+                  onClick={() => handleSelectClassOption(opt.id)}
                   className={`flex min-h-[112px] flex-col justify-between rounded-2xl border p-4 text-left transition active:scale-[0.98] ${
                     active
                       ? "border-[var(--primary)] bg-[var(--primary-soft)] ring-2 ring-[var(--primary)]/20"

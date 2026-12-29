@@ -3,6 +3,16 @@ import Sheet from "./Sheet.jsx";
 import PopupSelect from "./PopupSelect.jsx";
 import { ALL_CLASS_LEVEL_OPTIONS } from "../../constants/personas.js";
 import { curriculumApi } from "../../services/curriculum.api.js";
+import {
+  extractId,
+  getEligibleBoardsForClasses,
+  resolveSmartBoardOnClassChange,
+  getMatchingCurriculumVersions,
+  getEligibleExamsForContext,
+  resolveSmartExamOnContextChange,
+  inferBoardAndClassFromExam,
+  isDropperSelection,
+} from "../../utils/curriculumIntelligence.js";
 import { useT } from "../../i18n/useT.js";
 import { EditIcon } from "./Icons.jsx";
 
@@ -20,12 +30,9 @@ const loadStudentCatalogOnce = () => {
   return cachedCatalogPromise;
 };
 
-const extractId = (val) => (val && typeof val === "object" ? String(val._id || val.id || "") : String(val || ""));
-
 /**
  * Reusable compact preference chip bar ("Class 12 · WBCHSE (2026-27) · JEE Main · EN  Edit Change").
- * Opens a responsive Sheet (bottom sheet on phone, modal on desktop) allowing
- * either session-only override or saving as persistent profile default.
+ * Opens a responsive Sheet with intelligent Class -> Board -> Curriculum -> Target Exam filtering.
  */
 export default function PreferenceBar({
   classLevels = [],
@@ -44,6 +51,7 @@ export default function PreferenceBar({
   const { t } = useT("EN");
   const [open, setOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [showAllExams, setShowAllExams] = useState(false);
 
   const [catalog, setCatalog] = useState({
     boards: [],
@@ -65,6 +73,7 @@ export default function PreferenceBar({
       setDraftVersionId(extractId(curriculumProfile?.curriculumVersionId));
       setDraftExamId(examId);
       setDraftLang(language);
+      setShowAllExams(false);
 
       let active = true;
       loadStudentCatalogOnce().then((data) => {
@@ -77,29 +86,115 @@ export default function PreferenceBar({
     return undefined;
   }, [open, classLevels, curriculumProfile, examId, language]);
 
-  const matchingVersions = useMemo(() => {
-    const versions = catalog.publishedVersions || [];
-    return versions.filter((v) => {
-      const vBoardId = extractId(v.boardId);
-      const vClassCode = String(v.classId?.code || "");
-      const boardOk = !draftBoardId || vBoardId === draftBoardId;
-      const classOk =
-        draftClasses.length === 0 ||
-        !vClassCode ||
-        draftClasses.includes(vClassCode);
-      return boardOk && classOk;
-    });
-  }, [catalog.publishedVersions, draftBoardId, draftClasses]);
+  const eligibleBoards = useMemo(
+    () =>
+      getEligibleBoardsForClasses(
+        catalog.boards,
+        draftClasses,
+        catalog.publishedVersions
+      ),
+    [catalog.boards, draftClasses, catalog.publishedVersions]
+  );
 
-  // Keep draftVersionId valid when board or class changes inside the sheet
-  useEffect(() => {
-    if (!open || !draftBoardId) {
-      if (open && !draftBoardId && draftVersionId) setDraftVersionId("");
-      return;
+  const matchingVersions = useMemo(
+    () =>
+      getMatchingCurriculumVersions(catalog.publishedVersions, {
+        boardId: draftBoardId,
+        classLevels: draftClasses,
+      }),
+    [catalog.publishedVersions, draftBoardId, draftClasses]
+  );
+
+  const { eligibleExams, hiddenCount, modeHint } = useMemo(
+    () =>
+      getEligibleExamsForContext(exams, {
+        classLevels: draftClasses,
+        boardId: draftBoardId,
+        boards: catalog.boards,
+        showAllExams,
+      }),
+    [exams, draftClasses, draftBoardId, catalog.boards, showAllExams]
+  );
+
+  const handleSelectClass = (nextClasses) => {
+    setDraftClasses(nextClasses);
+    setShowAllExams(false);
+
+    const nextBoardId = isDropperSelection(nextClasses)
+      ? ""
+      : resolveSmartBoardOnClassChange(
+          draftBoardId,
+          nextClasses,
+          catalog.boards,
+          catalog.publishedVersions
+        );
+    setDraftBoardId(nextBoardId);
+
+    const nextVersions = getMatchingCurriculumVersions(catalog.publishedVersions, {
+      boardId: nextBoardId,
+      classLevels: nextClasses,
+    });
+    setDraftVersionId(nextVersions[0] ? extractId(nextVersions[0]) : "");
+
+    const { eligibleExams: nextEligible } = getEligibleExamsForContext(exams, {
+      classLevels: nextClasses,
+      boardId: nextBoardId,
+      boards: catalog.boards,
+      showAllExams: false,
+    });
+    setDraftExamId(
+      resolveSmartExamOnContextChange(draftExamId, nextEligible, {
+        boardId: nextBoardId,
+        boards: catalog.boards,
+      })
+    );
+  };
+
+  const handleSelectBoard = (nextBoardId) => {
+    setDraftBoardId(nextBoardId);
+    const nextVersions = getMatchingCurriculumVersions(catalog.publishedVersions, {
+      boardId: nextBoardId,
+      classLevels: draftClasses,
+    });
+    setDraftVersionId(nextVersions[0] ? extractId(nextVersions[0]) : "");
+
+    const { eligibleExams: nextEligible } = getEligibleExamsForContext(exams, {
+      classLevels: draftClasses,
+      boardId: nextBoardId,
+      boards: catalog.boards,
+      showAllExams,
+    });
+    setDraftExamId(
+      resolveSmartExamOnContextChange(draftExamId, nextEligible, {
+        boardId: nextBoardId,
+        boards: catalog.boards,
+      })
+    );
+  };
+
+  const handleSelectExam = (nextExamId) => {
+    setDraftExamId(nextExamId);
+    const picked = exams.find((e) => extractId(e) === String(nextExamId));
+    const inferred = inferBoardAndClassFromExam(picked, catalog.boards);
+    if (inferred) {
+      const nextClasses = inferred.classLevels || draftClasses;
+      const nextBoardId = inferred.boardId || draftBoardId;
+      if (inferred.classLevels) setDraftClasses(nextClasses);
+      if (inferred.boardId) setDraftBoardId(nextBoardId);
+      const nextVersions = getMatchingCurriculumVersions(catalog.publishedVersions, {
+        boardId: nextBoardId,
+        classLevels: nextClasses,
+      });
+      setDraftVersionId(nextVersions[0] ? extractId(nextVersions[0]) : "");
     }
-    const stillValid = matchingVersions.some((v) => String(v._id || v.id) === draftVersionId);
+  };
+
+  // Auto-sync version when catalog finishes loading while sheet is open
+  useEffect(() => {
+    if (!open || !draftBoardId) return;
+    const stillValid = matchingVersions.some((v) => extractId(v) === draftVersionId);
     if (!stillValid) {
-      setDraftVersionId(matchingVersions[0] ? String(matchingVersions[0]._id || matchingVersions[0].id) : "");
+      setDraftVersionId(matchingVersions[0] ? extractId(matchingVersions[0]) : "");
     }
   }, [open, draftBoardId, matchingVersions, draftVersionId]);
 
@@ -128,15 +223,17 @@ export default function PreferenceBar({
 
   const resolvedExamName =
     examName ||
-    exams.find((e) => String(e._id || e.id) === String(examId))?.name ||
+    exams.find((e) => extractId(e) === String(examId))?.name ||
     "All Exams";
 
   const langLabel =
     language === "ALL" ? "EN + বাংলা" : language === "BN" ? "বাংলা" : "EN";
 
+  const selectedBoardDoc = catalog.boards.find((b) => extractId(b) === draftBoardId);
+
   const buildCurriculumPayload = () => {
     const selectedVersion = (catalog.publishedVersions || []).find(
-      (v) => String(v._id || v.id) === draftVersionId
+      (v) => extractId(v) === draftVersionId
     );
     const matchedClass =
       draftClasses.length === 1
@@ -279,7 +376,7 @@ export default function PreferenceBar({
                   <button
                     key={opt.id}
                     type="button"
-                    onClick={() => setDraftClasses(opt.classLevels)}
+                    onClick={() => handleSelectClass(opt.classLevels)}
                     className={`min-h-[42px] rounded-xl border px-2.5 py-2 text-xs font-bold transition active:scale-[0.97] ${
                       active
                         ? "border-[var(--primary)] bg-[var(--primary-soft)] text-[var(--primary)]"
@@ -293,31 +390,38 @@ export default function PreferenceBar({
             </div>
           </div>
 
-          {catalog.boards.length > 0 && (
-            <PopupSelect
-              label="Board"
-              value={draftBoardId}
-              onChange={setDraftBoardId}
-              options={[
-                { value: "", label: "No Board / Competitive Only" },
-                ...catalog.boards.map((b) => ({
-                  value: String(b._id || b.id),
-                  label: b.shortName ? `${b.shortName} — ${b.name}` : b.name,
-                  sublabel: [b.code, b.state || b.boardType].filter(Boolean).join(" • ") || undefined,
-                })),
-              ]}
-              placeholder="Select Education Board"
-              searchable
-            />
+          {eligibleBoards.length > 0 && !isDropperSelection(draftClasses) && (
+            <div className="space-y-2">
+              <PopupSelect
+                label="Education Board"
+                value={draftBoardId}
+                onChange={handleSelectBoard}
+                options={[
+                  { value: "", label: "No Board / Competitive Only" },
+                  ...eligibleBoards.map((b) => ({
+                    value: extractId(b),
+                    label: b.shortName ? `${b.shortName} — ${b.name}` : b.name,
+                    sublabel: [b.code, b.state || b.boardType].filter(Boolean).join(" • ") || undefined,
+                  })),
+                ]}
+                placeholder="Select Education Board"
+                searchable
+              />
+              {draftBoardId && matchingVersions.length === 0 && (
+                <p className="text-[11px] font-medium text-[var(--fg-muted)]">
+                  No published syllabus version yet for {selectedBoardDoc?.shortName || selectedBoardDoc?.code} Class {draftClasses.join(", ")}. You can still save this board; syllabus chapters will unlock once published.
+                </p>
+              )}
+            </div>
           )}
 
           {draftBoardId && matchingVersions.length > 0 && (
             <PopupSelect
-              label="Curriculum Version & Session"
+              label="Active Curriculum & Session"
               value={draftVersionId}
               onChange={setDraftVersionId}
               options={matchingVersions.map((v) => ({
-                value: String(v._id || v.id),
+                value: extractId(v),
                 label: v.versionLabel || `v${v.version}`,
                 sublabel: [
                   v.boardId?.code,
@@ -333,21 +437,37 @@ export default function PreferenceBar({
           )}
 
           {exams.length > 0 && (
-            <PopupSelect
-              label={t("pref.exam")}
-              value={draftExamId}
-              onChange={setDraftExamId}
-              options={[
-                { value: "", label: "All Exams" },
-                ...exams.map((ex) => ({
-                  value: String(ex._id || ex.id),
-                  label: ex.name,
-                  sublabel: [ex.code, ex.category].filter(Boolean).join(" • ") || undefined,
-                })),
-              ]}
-              placeholder="All Exams"
-              searchable
-            />
+            <div className="space-y-1.5">
+              <PopupSelect
+                label={t("pref.exam")}
+                value={draftExamId}
+                onChange={handleSelectExam}
+                options={[
+                  { value: "", label: "All Relevant Exams" },
+                  ...eligibleExams.map((ex) => ({
+                    value: extractId(ex),
+                    label: ex.name,
+                    sublabel: [ex.code, ex.category].filter(Boolean).join(" • ") || undefined,
+                  })),
+                ]}
+                placeholder="All Relevant Exams"
+                searchable
+              />
+              {(modeHint || hiddenCount > 0) && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--fg-muted)]">
+                  <span>{modeHint}</span>
+                  {hiddenCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllExams((v) => !v)}
+                      className="font-bold text-[var(--primary)] hover:underline"
+                    >
+                      {showAllExams ? "Filter by class & board" : `Show all exams (+${hiddenCount})`}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           <div>

@@ -8,6 +8,13 @@ import { userApi } from "../../services/user.api.js";
 import { authApi } from "../../services/auth.api.js";
 import { catalogueApi } from "../../services/catalogue.api.js";
 import { curriculumApi } from "../../services/curriculum.api.js";
+import {
+  extractId,
+  getEligibleBoardsForClasses,
+  resolveSmartBoardOnClassChange,
+  getMatchingCurriculumVersions,
+  getEligibleExamsForContext,
+} from "../../utils/curriculumIntelligence.js";
 import { uploadApi } from "../../services/upload.api.js";
 import { formatDateIST, getErrorMessage } from "../../utils/format.js";
 import {
@@ -168,10 +175,35 @@ export default function ProfilePage() {
     loadSessions();
   }, [loadSessions]);
 
+  const [showAllProfileExams, setShowAllProfileExams] = useState(false);
+
+  const eligibleProfileBoards = getEligibleBoardsForClasses(boards, classLevels, publishedVersions);
+  const matchingProfileVersions = getMatchingCurriculumVersions(publishedVersions, {
+    boardId,
+    classLevels,
+  });
+  const { eligibleExams: eligibleProfileExams, hiddenCount: hiddenProfileExamCount, modeHint: profileExamHint } =
+    getEligibleExamsForContext(exams, {
+      classLevels,
+      boardId,
+      boards,
+      showAllExams: showAllProfileExams,
+    });
+
   const toggleClassLevel = (cls) => {
-    setClassLevels((prev) =>
-      prev.includes(cls) ? prev.filter((c) => c !== cls) : [...prev, cls].slice(0, 5)
-    );
+    setClassLevels((prev) => {
+      const next = prev.includes(cls) ? prev.filter((c) => c !== cls) : [...prev, cls].slice(0, 5);
+      const nextBoard = resolveSmartBoardOnClassChange(boardId, next, boards, publishedVersions);
+      if (nextBoard !== boardId) {
+        setBoardId(nextBoard);
+        const nextVers = getMatchingCurriculumVersions(publishedVersions, {
+          boardId: nextBoard,
+          classLevels: next,
+        });
+        setCurriculumVersionId(nextVers[0] ? extractId(nextVers[0]) : "");
+      }
+      return next;
+    });
   };
 
   const toggleExam = (id) => {
@@ -436,11 +468,15 @@ export default function ProfilePage() {
                 value={boardId}
                 onChange={(nextBoardId) => {
                   setBoardId(nextBoardId);
-                  setCurriculumVersionId("");
+                  const nextVers = getMatchingCurriculumVersions(publishedVersions, {
+                    boardId: nextBoardId,
+                    classLevels,
+                  });
+                  setCurriculumVersionId(nextVers[0] ? extractId(nextVers[0]) : "");
                 }}
                 options={[
                   { value: "", label: "None / Competitive Focus" },
-                  ...boards.map((b) => ({
+                  ...eligibleProfileBoards.map((b) => ({
                     value: b._id,
                     label: `${b.shortName || b.code} — ${b.name}`,
                     sublabel: b.state ? `${b.boardType} · ${b.state}` : b.boardType,
@@ -455,12 +491,7 @@ export default function ProfilePage() {
                 onChange={setCurriculumVersionId}
                 options={[
                   { value: "", label: "Auto / All Published Syllabuses" },
-                  ...publishedVersions
-                    .filter(
-                      (v) =>
-                        !boardId ||
-                        String(v.boardId?._id || v.boardId) === String(boardId)
-                    )
+                  ...(boardId ? matchingProfileVersions : publishedVersions)
                     .map((v) => ({
                       value: v._id,
                       label: v.versionLabel,
@@ -503,11 +534,25 @@ export default function ProfilePage() {
           {/* Target Exams */}
           {exams.length > 0 && (
             <div className="space-y-2">
-              <p className="text-xs font-bold uppercase tracking-wide text-fg-muted">
-                Target Exams
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold uppercase tracking-wide text-fg-muted">
+                  Target Exams
+                </p>
+                {hiddenProfileExamCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllProfileExams((v) => !v)}
+                    className="text-xs font-bold text-primary hover:underline"
+                  >
+                    {showAllProfileExams ? "Filter by class & board" : `Show all exams (+${hiddenProfileExamCount})`}
+                  </button>
+                )}
+              </div>
+              {profileExamHint && (
+                <p className="text-[11px] font-medium text-fg-muted">{profileExamHint}</p>
+              )}
               <div className="flex flex-wrap gap-2">
-                {exams.map((ex) => {
+                {eligibleProfileExams.map((ex) => {
                   const active = targetExamIds.includes(ex._id);
                   return (
                     <button
