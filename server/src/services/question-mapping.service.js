@@ -9,7 +9,7 @@ import {
   MAPPING_STATUSES,
   VERIFICATION_STATUSES,
 } from "../constants/curriculum.constants.js";
-import { PERMISSIONS, roleHasPermission } from "../constants/permissions.constants.js";
+import { PERMISSIONS, hasPermission } from "../constants/permissions.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { recordAuditLog } from "../utils/audit.js";
@@ -24,7 +24,7 @@ const normalizeActor = (actorOrId) => {
 };
 
 const canVerifyMappings = (actor) =>
-  Boolean(actor?.role && roleHasPermission(actor.role, PERMISSIONS.QUESTION_MAP_VERIFY));
+  Boolean(actor?.role && hasPermission(actor.role, PERMISSIONS.QUESTION_MAP_VERIFY));
 
 /**
  * Resolves verificationStatus safely on the server so clients can NEVER forge VERIFIED/REJECTED
