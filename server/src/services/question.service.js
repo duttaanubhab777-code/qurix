@@ -7,6 +7,8 @@ import {
 import { Subject } from "../models/subject.model.js";
 import { Chapter } from "../models/chapter.model.js";
 import { Exam } from "../models/exam.model.js";
+import { QuestionCurriculumMapping } from "../models/question-curriculum-mapping.model.js";
+import { QuestionExamMapping } from "../models/question-exam-mapping.model.js";
 import { Passage } from "../models/passage.model.js";
 import { BulkIdempotency } from "../models/bulk-idempotency.model.js";
 import {
@@ -539,6 +541,30 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
 
   const boardOid = toObjectId(query.boardId);
   if (boardOid) filter["academic.boardIds"] = boardOid;
+
+  const curriculumVersionOid = toObjectId(query.curriculumVersionId);
+  const curriculumSubjectOid = toObjectId(query.curriculumSubjectId);
+  const curriculumChapterOid = toObjectId(query.curriculumChapterId);
+  if (curriculumVersionOid || curriculumSubjectOid || curriculumChapterOid) {
+    const mapFilter = { mappingStatus: "ACTIVE" };
+    if (curriculumVersionOid) mapFilter.curriculumVersionId = curriculumVersionOid;
+    if (curriculumSubjectOid) mapFilter.curriculumSubjectId = curriculumSubjectOid;
+    if (curriculumChapterOid) mapFilter.curriculumChapterId = curriculumChapterOid;
+    const mappedIds = await QuestionCurriculumMapping.distinct("questionId", mapFilter);
+    filter._id = { $in: mappedIds };
+  }
+
+  if (query.examRole && examOid) {
+    const roleMappedIds = await QuestionExamMapping.distinct("questionId", {
+      examId: examOid,
+      role: query.examRole,
+      status: "ACTIVE",
+    });
+    delete filter["academic.examIds"];
+    filter._id = filter._id
+      ? { $in: filter._id.$in.filter((id) => roleMappedIds.some((r) => r.equals(id))) }
+      : { $in: roleMappedIds };
+  }
 
   if (query.classLevel) filter["academic.classLevels"] = query.classLevel;
   if (query.term) filter["academic.term"] = query.term;

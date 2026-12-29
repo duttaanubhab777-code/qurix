@@ -1,6 +1,10 @@
 import { Test } from "../models/test.model.js";
 import { Blueprint } from "../models/blueprint.model.js";
 import { Exam } from "../models/exam.model.js";
+import { CurriculumVersion } from "../models/curriculum-version.model.js";
+import { QuestionCurriculumMapping } from "../models/question-curriculum-mapping.model.js";
+import { QuestionExamMapping } from "../models/question-exam-mapping.model.js";
+import { CURRICULUM_VERSION_STATUSES, MAPPING_STATUSES } from "../constants/curriculum.constants.js";
 import { Chapter } from "../models/chapter.model.js";
 import { Question } from "../models/question.model.js";
 import { Passage } from "../models/passage.model.js";
@@ -432,19 +436,81 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
     qFilter.type = { $in: payload.questionTypes };
   }
   const customAndClauses = [];
+  let activeCurriculumVersion = null;
+  let curriculumMappingByQId = new Map();
   if (payload.domain === QUESTION_DOMAINS.ACADEMIC) {
-    if (payload.examId) {
-      selectedExam = await Exam.findById(payload.examId).select("name code").lean();
-      if (selectedExam?.code) {
-        customAndClauses.push({
-          $or: [
-            { "academic.examIds": payload.examId },
-            { "source.examCode": selectedExam.code.toUpperCase() },
-          ],
-        });
-      } else {
-        qFilter["academic.examIds"] = payload.examId;
+    // Strict curriculum-constrained test generation: never silently fall back to another board's questions
+    if (payload.curriculumVersionId) {
+      activeCurriculumVersion = await CurriculumVersion.findById(payload.curriculumVersionId)
+        .populate("boardId", "name shortName code")
+        .populate("classId", "name code")
+        .populate("academicSessionId", "name code")
+        .lean();
+      if (!activeCurriculumVersion) {
+        throw ApiError.notFound("Selected curriculum version not found");
       }
+      if (
+        activeCurriculumVersion.status !== CURRICULUM_VERSION_STATUSES.PUBLISHED &&
+        !(payload.includeArchivedCurriculum && isAdminRole(user.role))
+      ) {
+        throw ApiError.badRequest(
+          "Selected curriculum version is not published and cannot be used for practice tests"
+        );
+      }
+
+      const mapFilter = {
+        curriculumVersionId: activeCurriculumVersion._id,
+        mappingStatus: MAPPING_STATUSES.ACTIVE,
+      };
+      if (payload.curriculumSubjectIds?.length > 0) {
+        mapFilter.curriculumSubjectId = { $in: payload.curriculumSubjectIds };
+      }
+      if (payload.curriculumChapterIds?.length > 0) {
+        mapFilter.curriculumChapterId = { $in: payload.curriculumChapterIds };
+      }
+      if (payload.topicSlugs?.length > 0) {
+        mapFilter.topicSlug = { $in: payload.topicSlugs };
+      }
+
+      const mappings = await QuestionCurriculumMapping.find(mapFilter)
+        .select("_id questionId")
+        .lean();
+
+      if (mappings.length === 0) {
+        throw ApiError.badRequest(
+          "No approved questions are mapped to the selected board curriculum/chapter yet."
+        );
+      }
+
+      const mappedQuestionIds = [];
+      for (const m of mappings) {
+        const qid = m.questionId.toString();
+        if (!curriculumMappingByQId.has(qid)) {
+          curriculumMappingByQId.set(qid, m._id);
+          mappedQuestionIds.push(m.questionId);
+        }
+      }
+      qFilter._id = { $in: mappedQuestionIds };
+    }
+
+    if (payload.examId) {
+      selectedExam = await Exam.findById(payload.examId).select("name code isCurriculumBound").lean();
+      const examMappings = await QuestionExamMapping.find({
+        examId: payload.examId,
+        status: MAPPING_STATUSES.ACTIVE,
+      })
+        .select("questionId")
+        .lean();
+      const examMappedQIds = examMappings.map((m) => m.questionId);
+
+      const examOr = [{ "academic.examIds": payload.examId }];
+      if (selectedExam?.code) {
+        examOr.push({ "source.examCode": selectedExam.code.toUpperCase() });
+      }
+      if (examMappedQIds.length > 0) {
+        examOr.push({ _id: { $in: examMappedQIds } });
+      }
+      customAndClauses.push({ $or: examOr });
     }
     if (payload.classLevels?.length > 0) {
       customAndClauses.push({
@@ -598,6 +664,12 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
         : payload.language,
     filters: {
       examId: payload.examId || null,
+      boardId: payload.boardId || activeCurriculumVersion?.boardId?._id || null,
+      classId: payload.classId || activeCurriculumVersion?.classId?._id || null,
+      academicSessionId: payload.academicSessionId || activeCurriculumVersion?.academicSessionId?._id || null,
+      curriculumVersionId: activeCurriculumVersion?._id || null,
+      curriculumSubjectIds: payload.curriculumSubjectIds || [],
+      curriculumChapterIds: payload.curriculumChapterIds || [],
       subjectIds: payload.subjectIds || [],
       chapterIds: payload.chapterIds || [],
       topicSlugs: payload.topicSlugs || [],

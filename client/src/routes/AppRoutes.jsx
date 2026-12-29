@@ -40,6 +40,8 @@ const loadAdminSettingsPage = () =>
   import("../pages/Admin/console/AdminSettingsPage.jsx");
 const loadAdminExamsBlueprintsPage = () =>
   import("../pages/Admin/console/AdminExamsBlueprintsPage.jsx");
+const loadAdminCurriculumPage = () =>
+  import("../pages/Admin/console/AdminCurriculumPage.jsx");
 const loadAdminFunArenasPage = () =>
   import("../pages/Admin/console/AdminFunArenasPage.jsx");
 const loadAdminPassagesPage = () =>
@@ -68,6 +70,7 @@ const AdminUsersPage = lazy(loadAdminUsersPage);
 const AdminAuditPage = lazy(loadAdminAuditPage);
 const AdminSettingsPage = lazy(loadAdminSettingsPage);
 const AdminExamsBlueprintsPage = lazy(loadAdminExamsBlueprintsPage);
+const AdminCurriculumPage = lazy(loadAdminCurriculumPage);
 const AdminFunArenasPage = lazy(loadAdminFunArenasPage);
 const AdminPassagesPage = lazy(loadAdminPassagesPage);
 const CodeUploadDocsPage = lazy(loadCodeUploadDocsPage);
@@ -300,6 +303,16 @@ export default function AppRoutes() {
                 <RouteFrame>
                   <AdminPage />
                 </RouteFrame>
+              }
+            />
+            <Route
+              path="curriculum"
+              element={
+                <RequirePermission perm="test:manage">
+                  <RouteFrame>
+                    <AdminCurriculumPage />
+                  </RouteFrame>
+                </RequirePermission>
               }
             />
             <Route

@@ -4,6 +4,14 @@ import {
   User,
   AuthSession,
   PendingAuth,
+  Board,
+  GradeClass,
+  AcademicSession,
+  CurriculumVersion,
+  CurriculumSubject,
+  CurriculumChapter,
+  QuestionCurriculumMapping,
+  QuestionExamMapping,
   Exam,
   Subject,
   Chapter,
@@ -18,7 +26,7 @@ import {
   UploadAsset,
   AuditLog,
   Notification,
-  FunArena
+  FunArena,
 } from "../src/models/index.js";
 import { AppSetting } from "../src/models/app-setting.model.js";
 
@@ -26,6 +34,14 @@ const MODELS = [
   User,
   AuthSession,
   PendingAuth,
+  Board,
+  GradeClass,
+  AcademicSession,
+  CurriculumVersion,
+  CurriculumSubject,
+  CurriculumChapter,
+  QuestionCurriculumMapping,
+  QuestionExamMapping,
   Exam,
   Subject,
   Chapter,
@@ -41,7 +57,7 @@ const MODELS = [
   AuditLog,
   Notification,
   AppSetting,
-  FunArena
+  FunArena,
 ];
 
 const run = async () => {

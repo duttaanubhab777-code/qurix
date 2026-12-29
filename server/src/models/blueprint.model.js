@@ -141,6 +141,17 @@ const blueprintSchema = new mongoose.Schema(
             default: null,
             index: true
         },
+        curriculumVersionIds: [
+            {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "CurriculumVersion"
+            }
+        ],
+        examSession: {
+            type: String,
+            trim: true,
+            default: null
+        },
         categorySlug: {
             type: String,
             lowercase: true,

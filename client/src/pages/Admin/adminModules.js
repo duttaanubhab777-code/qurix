@@ -18,6 +18,13 @@ export const ADMIN_MODULES = [
     perm: "question:create",
   },
   {
+    to: "/admin/curriculum",
+    label: "Boards & Curriculum",
+    shortLabel: "Curriculum",
+    icon: BookOpenIcon,
+    perm: "test:manage",
+  },
+  {
     to: "/admin/exams",
     label: "Exams & Blueprints",
     shortLabel: "Exams",

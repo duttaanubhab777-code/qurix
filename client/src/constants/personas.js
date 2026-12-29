@@ -4,6 +4,15 @@ export const CLASS_LEVEL_OPTIONS = Object.freeze([
   { id: "both", label: "Dropper / Passed 12", labelBn: "ড্রপার / ১২ পাস", classLevels: ["11", "12"], hint: "Full Class 11 + 12 syllabus" },
 ]);
 
+export const ALL_CLASS_LEVEL_OPTIONS = Object.freeze([
+  { id: "6", label: "Class 6", labelBn: "ক্লাস ৬", classLevels: ["6"], hint: "Middle school Class 6 curriculum" },
+  { id: "7", label: "Class 7", labelBn: "ক্লাস ৭", classLevels: ["7"], hint: "Middle school Class 7 curriculum" },
+  { id: "8", label: "Class 8", labelBn: "ক্লাস ৮", classLevels: ["8"], hint: "Middle school Class 8 curriculum" },
+  { id: "9", label: "Class 9", labelBn: "ক্লাস ৯", classLevels: ["9"], hint: "Secondary Class 9 curriculum" },
+  { id: "10", label: "Class 10", labelBn: "ক্লাস ১০", classLevels: ["10"], hint: "Board Class 10 (Madhyamik / CBSE / ICSE)" },
+  ...CLASS_LEVEL_OPTIONS,
+]);
+
 export const PERSONA_CONFIGS = Object.freeze({
   JEE: {
     id: "JEE",

@@ -7,6 +7,14 @@ export {
 export { markingSchema } from "./marking.schema.js";
 export { User } from "./user.model.js";
 export { AuthSession, PendingAuth } from "./auth.model.js";
+export { Board } from "./board.model.js";
+export { GradeClass } from "./grade-class.model.js";
+export { AcademicSession } from "./academic-session.model.js";
+export { CurriculumVersion } from "./curriculum-version.model.js";
+export { CurriculumSubject } from "./curriculum-subject.model.js";
+export { CurriculumChapter } from "./curriculum-chapter.model.js";
+export { QuestionCurriculumMapping } from "./question-curriculum-mapping.model.js";
+export { QuestionExamMapping } from "./question-exam-mapping.model.js";
 export { Exam } from "./exam.model.js";
 export { Subject } from "./subject.model.js";
 export { Chapter } from "./chapter.model.js";

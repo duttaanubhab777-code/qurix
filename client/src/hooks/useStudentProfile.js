@@ -119,8 +119,30 @@ export function useStudentProfile(providedExams = null) {
     [optimisticPatch, auth, toast]
   );
 
+  const curriculumProfile = useMemo(() => {
+    const raw = optimisticPatch?.curriculumProfile ?? user?.curriculumProfile ?? null;
+    if (!raw) return null;
+    return {
+      board: raw.boardId && typeof raw.boardId === "object" ? raw.boardId : null,
+      boardId: raw.boardId?._id || raw.boardId || null,
+      gradeClass: raw.classId && typeof raw.classId === "object" ? raw.classId : null,
+      classId: raw.classId?._id || raw.classId || null,
+      academicSession:
+        raw.academicSessionId && typeof raw.academicSessionId === "object"
+          ? raw.academicSessionId
+          : null,
+      academicSessionId: raw.academicSessionId?._id || raw.academicSessionId || null,
+      curriculumVersion:
+        raw.curriculumVersionId && typeof raw.curriculumVersionId === "object"
+          ? raw.curriculumVersionId
+          : null,
+      curriculumVersionId: raw.curriculumVersionId?._id || raw.curriculumVersionId || null,
+    };
+  }, [optimisticPatch?.curriculumProfile, user?.curriculumProfile]);
+
   return {
     classLevels,
+    curriculumProfile,
     primaryClass,
     targetExams,
     allExams,

@@ -12,6 +12,8 @@ import { EditIcon } from "./Icons.jsx";
  */
 export default function PreferenceBar({
   classLevels = [],
+  boardLabel = "",
+  sessionLabel = "",
   examId = "",
   examName = "",
   language = "EN",
@@ -99,6 +101,14 @@ export default function PreferenceBar({
           <span className="rounded-lg bg-[var(--primary-soft)] px-2 py-0.5 text-[var(--primary)]">
             {classLabel}
           </span>
+          {boardLabel && (
+            <>
+              <span aria-hidden="true" className="text-[var(--fg-subtle)]">·</span>
+              <span className="rounded-lg bg-[var(--surface-2)] px-2 py-0.5 font-bold text-[var(--fg)]">
+                {boardLabel}{sessionLabel ? ` (${sessionLabel})` : ""}
+              </span>
+            </>
+          )}
           <span aria-hidden="true" className="text-[var(--fg-subtle)]">·</span>
           <span className="max-w-[150px] truncate">{resolvedExamName}</span>
           <span aria-hidden="true" className="text-[var(--fg-subtle)]">·</span>

@@ -11,6 +11,7 @@ import PreferenceBar from "../../components/ui/PreferenceBar.jsx";
 import FunArenaPicker from "../../components/ui/FunArenaPicker.jsx";
 import { useToast } from "../../context/ToastContext.jsx";
 import { catalogueApi } from "../../services/catalogue.api.js";
+import { curriculumApi } from "../../services/curriculum.api.js";
 import { testApi } from "../../services/test.api.js";
 import { formatDuration, getErrorMessage } from "../../utils/format.js";
 import { useCachedQuery } from "../../utils/queryCache.js";
@@ -161,6 +162,14 @@ export default function PracticePage() {
   const [examId, setExamId] = useState(() => profile.targetExams?.[0]?._id || "");
   const [subjectId, setSubjectId] = useState("");
   const [chapterId, setChapterId] = useState("");
+  const [curriculumVersionId, setCurriculumVersionId] = useState(
+    () => profile.curriculumProfile?.curriculumVersionId || ""
+  );
+  const [publishedVersions, setPublishedVersions] = useState([]);
+  const [curriculumSubjects, setCurriculumSubjects] = useState([]);
+  const [curriculumSubjectId, setCurriculumSubjectId] = useState("");
+  const [curriculumChapters, setCurriculumChapters] = useState([]);
+  const [curriculumChapterId, setCurriculumChapterId] = useState("");
   const [selectedArenas, setSelectedArenas] = useState(() => {
     const fromUrl = urlParams.get("arena");
     return fromUrl ? [fromUrl] : ["marvel-studios"];
@@ -220,6 +229,39 @@ export default function PracticePage() {
   const blueprints = catalogueData?.blueprints || [];
   const subjects = catalogueData?.subjects || [];
   const exams = catalogueData?.exams || [];
+
+  useEffect(() => {
+    curriculumApi
+      .getStudentCatalog()
+      .then((res) => setPublishedVersions(res?.data?.publishedVersions || []))
+      .catch(() => setPublishedVersions([]));
+  }, []);
+
+  useEffect(() => {
+    if (!curriculumVersionId) {
+      setCurriculumSubjects([]);
+      setCurriculumSubjectId("");
+      setCurriculumChapters([]);
+      setCurriculumChapterId("");
+      return;
+    }
+    curriculumApi
+      .listVersionSubjects(curriculumVersionId)
+      .then((res) => setCurriculumSubjects(res?.data?.subjects || []))
+      .catch(() => setCurriculumSubjects([]));
+  }, [curriculumVersionId]);
+
+  useEffect(() => {
+    if (!curriculumVersionId || !curriculumSubjectId) {
+      setCurriculumChapters([]);
+      setCurriculumChapterId("");
+      return;
+    }
+    curriculumApi
+      .listVersionChapters(curriculumVersionId, { curriculumSubjectId })
+      .then((res) => setCurriculumChapters(res?.data?.chapters || []))
+      .catch(() => setCurriculumChapters([]));
+  }, [curriculumVersionId, curriculumSubjectId]);
 
   useEffect(() => {
     if (!subjectId) {
@@ -334,7 +376,7 @@ export default function PracticePage() {
 
   const handleNextStep = () => {
     setActionError("");
-    if (step === 2 && domain === "ACADEMIC" && !subjectId && !examId) {
+    if (step === 2 && domain === "ACADEMIC" && !subjectId && !examId && !curriculumVersionId) {
       setActionError("Please select a Target Exam or a Subject before continuing.");
       return;
     }
@@ -347,7 +389,7 @@ export default function PracticePage() {
 
   const handleCustomSubmit = (e) => {
     e.preventDefault();
-    if (domain === "ACADEMIC" && !subjectId && !examId) {
+    if (domain === "ACADEMIC" && !subjectId && !examId && !curriculumVersionId) {
       setActionError("Please select a Target Exam or a Subject first.");
       setStep(2);
       return;
@@ -359,8 +401,13 @@ export default function PracticePage() {
             testKind: chapterId ? "CHAPTER_WISE" : "FULL_SYLLABUS",
             language,
             ...(examId && { examId }),
-            subjectIds: subjectId ? [subjectId] : [],
-            chapterIds: chapterId ? [chapterId] : [],
+            ...(curriculumVersionId && {
+              curriculumVersionId,
+              curriculumSubjectIds: curriculumSubjectId ? [curriculumSubjectId] : [],
+              curriculumChapterIds: curriculumChapterId ? [curriculumChapterId] : [],
+            }),
+            subjectIds: !curriculumVersionId && subjectId ? [subjectId] : [],
+            chapterIds: !curriculumVersionId && chapterId ? [chapterId] : [],
             questionTypes: selectedTypes,
             ...(classLevels.length > 0 && { classLevels }),
             questionCount: Number(questionCount),
@@ -432,6 +479,8 @@ export default function PracticePage() {
 
       <PreferenceBar
         classLevels={classLevels}
+        boardLabel={profile.curriculumProfile?.board?.shortName || profile.curriculumProfile?.board?.code || ""}
+        sessionLabel={profile.curriculumProfile?.academicSession?.name || ""}
         examId={examId}
         examName={selectedExamName}
         language={language}
@@ -668,6 +717,34 @@ export default function PracticePage() {
 
                 {domain === "ACADEMIC" ? (
                   <div className="grid gap-4 sm:grid-cols-2">
+                    {publishedVersions.length > 0 && (
+                      <div className="sm:col-span-2">
+                        <PopupSelect
+                          label="Board Syllabus / Curriculum (Optional — strict board syllabus)"
+                          value={curriculumVersionId}
+                          onChange={(val) => {
+                            setCurriculumVersionId(val);
+                            setCurriculumSubjectId("");
+                            setCurriculumChapterId("");
+                          }}
+                          options={[
+                            {
+                              value: "",
+                              label: "Competitive / Exam Mode (No board lock)",
+                              sublabel: "JEE, NEET, WBJEE, or general subject practice",
+                            },
+                            ...publishedVersions.map((v) => ({
+                              value: v._id,
+                              label: v.versionLabel,
+                              sublabel: `${v.boardId?.code || ""} · ${v.classId?.name || ""} · Session ${v.academicSessionId?.name || ""}`,
+                            })),
+                          ]}
+                          placeholder="Competitive / Exam Mode"
+                          searchable
+                        />
+                      </div>
+                    )}
+
                     <PopupSelect
                       label="Target Exam"
                       value={examId}
@@ -677,29 +754,76 @@ export default function PracticePage() {
                       searchable
                     />
 
-                    <PopupSelect
-                      label={examId ? "Subject (Optional)" : "Subject"}
-                      value={subjectId}
-                      onChange={(val) => {
-                        setSubjectId(val);
-                        setChapterId("");
-                      }}
-                      options={subjectOptions}
-                      placeholder={examId ? "All Subjects" : "Choose Subject"}
-                      searchable
-                    />
+                    {curriculumVersionId ? (
+                      <>
+                        <PopupSelect
+                          label="Curriculum Subject (Optional)"
+                          value={curriculumSubjectId}
+                          onChange={(val) => {
+                            setCurriculumSubjectId(val);
+                            setCurriculumChapterId("");
+                          }}
+                          options={[
+                            { value: "", label: "All Subjects in Syllabus" },
+                            ...curriculumSubjects.map((s) => ({
+                              value: s._id,
+                              label: s.name,
+                              sublabel: `${s.code} · ${s.category}`,
+                            })),
+                          ]}
+                          placeholder="All Subjects in Syllabus"
+                          searchable
+                        />
+                        <div className="sm:col-span-2">
+                          <PopupSelect
+                            label="Curriculum Chapter (Optional)"
+                            value={curriculumChapterId}
+                            onChange={setCurriculumChapterId}
+                            options={[
+                              { value: "", label: "All Chapters in Subject" },
+                              ...curriculumChapters.map((c) => ({
+                                value: c._id,
+                                label: c.title,
+                                sublabel: c.term || undefined,
+                              })),
+                            ]}
+                            placeholder={
+                              curriculumSubjectId
+                                ? "All Chapters in Subject"
+                                : "Select curriculum subject first"
+                            }
+                            disabled={!curriculumSubjectId}
+                            searchable
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <PopupSelect
+                          label={examId ? "Subject (Optional)" : "Subject"}
+                          value={subjectId}
+                          onChange={(val) => {
+                            setSubjectId(val);
+                            setChapterId("");
+                          }}
+                          options={subjectOptions}
+                          placeholder={examId ? "All Subjects" : "Choose Subject"}
+                          searchable
+                        />
 
-                    <div className="sm:col-span-2">
-                      <PopupSelect
-                        label="Chapter (Optional)"
-                        value={chapterId}
-                        onChange={setChapterId}
-                        options={chapterOptions}
-                        placeholder={subjectId ? "All Chapters" : "Select subject first"}
-                        disabled={!subjectId}
-                        searchable
-                      />
-                    </div>
+                        <div className="sm:col-span-2">
+                          <PopupSelect
+                            label="Chapter (Optional)"
+                            value={chapterId}
+                            onChange={setChapterId}
+                            options={chapterOptions}
+                            placeholder={subjectId ? "All Chapters" : "Select subject first"}
+                            disabled={!subjectId}
+                            searchable
+                          />
+                        </div>
+                      </>
+                    )}
                   </div>
                 ) : (
                   <FunArenaPicker

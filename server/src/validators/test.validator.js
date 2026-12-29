@@ -33,6 +33,13 @@ export const generateAutoTestSchema = z.object({
 
       // কাস্টম প্র্যাকটিস/মক টেস্ট ফিল্টার (blueprintId না থাকলে)
       examId: objectIdSchema.optional(),
+      boardId: objectIdSchema.optional(),
+      classId: objectIdSchema.optional(),
+      academicSessionId: objectIdSchema.optional(),
+      curriculumVersionId: objectIdSchema.optional(),
+      curriculumSubjectIds: z.array(objectIdSchema).optional().default([]),
+      curriculumChapterIds: z.array(objectIdSchema).optional().default([]),
+      includeArchivedCurriculum: z.boolean().optional().default(false),
       subjectIds: z.array(objectIdSchema).optional().default([]),
       chapterIds: z.array(objectIdSchema).optional().default([]),
       topicSlugs: z.array(z.string().trim().toLowerCase().min(1)).optional().default([]),
@@ -68,7 +75,8 @@ export const generateAutoTestSchema = z.object({
           data.domain === QUESTION_DOMAINS.ACADEMIC &&
           data.subjectIds.length === 0 &&
           data.chapterIds.length === 0 &&
-          !data.examId
+          !data.examId &&
+          !data.curriculumVersionId
         ) {
           ctx.addIssue({
             code: "custom",

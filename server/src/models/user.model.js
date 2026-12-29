@@ -138,6 +138,32 @@ const userSchema = new mongoose.Schema(
         ref: "Exam",
       },
     ],
+    curriculumProfile: {
+      boardId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Board",
+        default: null,
+      },
+      classId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "GradeClass",
+        default: null,
+      },
+      academicSessionId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "AcademicSession",
+        default: null,
+      },
+      curriculumVersionId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "CurriculumVersion",
+        default: null,
+      },
+      assignedAt: {
+        type: Date,
+        default: null,
+      },
+    },
     assignedSubjectIds: [
       {
         type: mongoose.Schema.Types.ObjectId,

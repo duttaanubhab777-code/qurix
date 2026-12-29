@@ -7,6 +7,7 @@ import { useMotionMode } from "../../hooks/useMotion.js";
 import { userApi } from "../../services/user.api.js";
 import { authApi } from "../../services/auth.api.js";
 import { catalogueApi } from "../../services/catalogue.api.js";
+import { curriculumApi } from "../../services/curriculum.api.js";
 import { uploadApi } from "../../services/upload.api.js";
 import { formatDateIST, getErrorMessage } from "../../utils/format.js";
 import {
@@ -57,10 +58,13 @@ const MOTION_OPTIONS = [
 ];
 
 const CLASS_LEVEL_OPTIONS = [
-  "Class 9",
-  "Class 10",
-  "Class 11",
-  "Class 12",
+  "6",
+  "7",
+  "8",
+  "9",
+  "10",
+  "11",
+  "12",
   "Dropper",
 ];
 
@@ -87,6 +91,16 @@ export default function ProfilePage() {
     Boolean(user?.leaderboardOptOut)
   );
   const [exams, setExams] = useState([]);
+  const [boards, setBoards] = useState([]);
+  const [publishedVersions, setPublishedVersions] = useState([]);
+  const [boardId, setBoardId] = useState(
+    user?.curriculumProfile?.boardId?._id || user?.curriculumProfile?.boardId || ""
+  );
+  const [curriculumVersionId, setCurriculumVersionId] = useState(
+    user?.curriculumProfile?.curriculumVersionId?._id ||
+      user?.curriculumProfile?.curriculumVersionId ||
+      ""
+  );
 
   const [currentPassword, setCurrentPassword] = useState("");
   const location = useLocation();
@@ -129,6 +143,12 @@ export default function ProfilePage() {
             (u.targetExamIds || []).map((id) => (typeof id === "object" ? id._id : id))
           );
           setLeaderboardOptOut(Boolean(u.leaderboardOptOut));
+          setBoardId(u.curriculumProfile?.boardId?._id || u.curriculumProfile?.boardId || "");
+          setCurriculumVersionId(
+            u.curriculumProfile?.curriculumVersionId?._id ||
+              u.curriculumProfile?.curriculumVersionId ||
+              ""
+          );
         }
       })
       .catch(() => {});
@@ -136,6 +156,13 @@ export default function ProfilePage() {
     catalogueApi
       .listExams({ isActive: true, limit: 50 })
       .then((res) => setExams(res?.data?.exams || []))
+      .catch(() => {});
+    curriculumApi
+      .getStudentCatalog()
+      .then((res) => {
+        setBoards(res?.data?.boards || []);
+        setPublishedVersions(res?.data?.publishedVersions || []);
+      })
       .catch(() => {});
 
     loadSessions();
@@ -216,6 +243,10 @@ export default function ProfilePage() {
         phone: phone.trim() || null,
         classLevels,
         targetExamIds,
+        curriculumProfile: {
+          boardId: boardId || null,
+          curriculumVersionId: curriculumVersionId || null,
+        },
         leaderboardOptOut,
         preferences: { language, theme, motion: motionPref },
       });
@@ -397,6 +428,50 @@ export default function ProfilePage() {
               options={LANGUAGE_OPTIONS}
             />
           </div>
+
+          {boards.length > 0 && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <PopupSelect
+                label="Education Board"
+                value={boardId}
+                onChange={(nextBoardId) => {
+                  setBoardId(nextBoardId);
+                  setCurriculumVersionId("");
+                }}
+                options={[
+                  { value: "", label: "None / Competitive Focus" },
+                  ...boards.map((b) => ({
+                    value: b._id,
+                    label: `${b.shortName || b.code} — ${b.name}`,
+                    sublabel: b.state ? `${b.boardType} · ${b.state}` : b.boardType,
+                  })),
+                ]}
+                placeholder="Select your board..."
+                searchable
+              />
+              <PopupSelect
+                label="Active Curriculum / Syllabus Version"
+                value={curriculumVersionId}
+                onChange={setCurriculumVersionId}
+                options={[
+                  { value: "", label: "Auto / All Published Syllabuses" },
+                  ...publishedVersions
+                    .filter(
+                      (v) =>
+                        !boardId ||
+                        String(v.boardId?._id || v.boardId) === String(boardId)
+                    )
+                    .map((v) => ({
+                      value: v._id,
+                      label: v.versionLabel,
+                      sublabel: `${v.classId?.name || ""} · Session ${v.academicSessionId?.name || ""}`,
+                    })),
+                ]}
+                placeholder="Select syllabus version..."
+                searchable
+              />
+            </div>
+          )}
 
           {/* Class Levels */}
           <div className="space-y-2">

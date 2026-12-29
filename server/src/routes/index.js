@@ -16,6 +16,7 @@ import analyticsRoutes from "./analytics.routes.js";
 import uploadRoutes from "./upload.routes.js";
 import notificationRoutes from "./notification.routes.js";
 import funArenaRoutes from "./fun-arena.routes.js";
+import curriculumRoutes from "./curriculum.routes.js";
 
 const router = Router();
 
@@ -36,5 +37,6 @@ router.use("/analytics", analyticsRoutes);
 router.use("/uploads", uploadRoutes);
 router.use("/notifications", notificationRoutes);
 router.use("/fun-arenas", funArenaRoutes);
+router.use("/curriculum", curriculumRoutes);
 
 export default router;

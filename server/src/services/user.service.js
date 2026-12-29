@@ -5,6 +5,8 @@ import { BLUEPRINT_STATUSES } from "../constants/pattern.constants.js";
 import { ATTEMPT_STATES } from "../constants/status.constants.js";
 import bcrypt from "bcryptjs";
 import { User } from "../models/user.model.js";
+import { CurriculumVersion } from "../models/curriculum-version.model.js";
+import { CURRICULUM_VERSION_STATUSES } from "../constants/curriculum.constants.js";
 import { ROLES, normalizeRole } from "../constants/roles.constants.js";
 import { getPermissionsForRole } from "../constants/permissions.constants.js";
 import { ApiError } from "../utils/ApiError.js";
@@ -13,6 +15,10 @@ import { revokeAllUserSessions } from "./auth.service.js";
 export const getUserProfile = async (userId) => {
   const user = await User.findById(userId)
     .populate("targetExamIds", "name code slug domain category")
+    .populate("curriculumProfile.boardId", "name shortName code boardType")
+    .populate("curriculumProfile.classId", "name code level")
+    .populate("curriculumProfile.academicSessionId", "name code isDefault status")
+    .populate("curriculumProfile.curriculumVersionId", "version versionLabel status publishedAt")
     .lean();
   if (!user) throw ApiError.notFound("User not found");
   const canonicalRole = normalizeRole(user.role);
@@ -35,6 +41,31 @@ export const updateUserProfile = async (userId, payload) => {
   if (payload.avatarUrl !== undefined) updates.avatarUrl = payload.avatarUrl || null;
   if (payload.classLevels !== undefined) updates.classLevels = payload.classLevels;
   if (payload.targetExamIds !== undefined) updates.targetExamIds = payload.targetExamIds;
+  if (payload.curriculumProfile !== undefined) {
+    const cp = payload.curriculumProfile || {};
+    if (cp.curriculumVersionId) {
+      const cv = await CurriculumVersion.findById(cp.curriculumVersionId)
+        .select("boardId classId academicSessionId status")
+        .lean();
+      if (!cv) {
+        throw ApiError.notFound("Selected curriculum version not found");
+      }
+      if (cv.status !== CURRICULUM_VERSION_STATUSES.PUBLISHED) {
+        throw ApiError.badRequest("Selected curriculum version is not published");
+      }
+      updates["curriculumProfile.curriculumVersionId"] = cv._id;
+      updates["curriculumProfile.boardId"] = cp.boardId || cv.boardId;
+      updates["curriculumProfile.classId"] = cp.classId || cv.classId;
+      updates["curriculumProfile.academicSessionId"] = cp.academicSessionId || cv.academicSessionId;
+      updates["curriculumProfile.assignedAt"] = new Date();
+    } else {
+      if (cp.boardId !== undefined) updates["curriculumProfile.boardId"] = cp.boardId || null;
+      if (cp.classId !== undefined) updates["curriculumProfile.classId"] = cp.classId || null;
+      if (cp.academicSessionId !== undefined) updates["curriculumProfile.academicSessionId"] = cp.academicSessionId || null;
+      if (cp.curriculumVersionId === null) updates["curriculumProfile.curriculumVersionId"] = null;
+      updates["curriculumProfile.assignedAt"] = new Date();
+    }
+  }
   if (payload.leaderboardOptOut !== undefined) {
     updates.leaderboardOptOut = Boolean(payload.leaderboardOptOut);
   }
@@ -82,6 +113,10 @@ export const updateUserProfile = async (userId, payload) => {
     { returnDocument: "after", runValidators: true }
   )
     .populate("targetExamIds", "name code slug domain category")
+    .populate("curriculumProfile.boardId", "name shortName code boardType")
+    .populate("curriculumProfile.classId", "name code level")
+    .populate("curriculumProfile.academicSessionId", "name code isDefault status")
+    .populate("curriculumProfile.curriculumVersionId", "version versionLabel status publishedAt")
     .lean();
 
   if (!user) throw ApiError.notFound("User not found");

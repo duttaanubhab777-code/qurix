@@ -13,7 +13,9 @@
     "seed:blueprints": "node src/database/seeds/exam-blueprints.seed.js",
     "sync:indexes": "node scripts/sync-indexes.js",
     "migrate:onboarding": "node scripts/migrate-onboarding-complete.js",
-    "migrate:fun-arenas": "node scripts/migrate-fun-arenas.js"
+    "migrate:fun-arenas": "node scripts/migrate-fun-arenas.js",
+    "seed:curriculum": "node src/database/seeds/curriculum.seed.js",
+    "migrate:curriculum": "node scripts/migrate-curriculum-question-bank.js"
   },
   "keywords": [],
   "author": "",

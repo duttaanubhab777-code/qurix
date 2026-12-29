@@ -27,6 +27,14 @@ export const updateProfileSchema = z.object({
         .optional(),
       classLevels: z.array(z.string().trim().min(1).max(20)).max(5).optional(),
       targetExamIds: z.array(objectIdSchema).max(10).optional(),
+      curriculumProfile: z
+        .object({
+          boardId: objectIdSchema.nullable().optional(),
+          classId: objectIdSchema.nullable().optional(),
+          academicSessionId: objectIdSchema.nullable().optional(),
+          curriculumVersionId: objectIdSchema.nullable().optional(),
+        })
+        .optional(),
       leaderboardOptOut: z.boolean().optional(),
       preferences: z
         .object({

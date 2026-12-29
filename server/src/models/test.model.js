@@ -88,6 +88,11 @@ const questionSnapshotSchema = new mongoose.Schema(
             default: null
         },
         topicSlug: { type: String, default: null },
+        curriculumMappingId: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "QuestionCurriculumMapping",
+            default: null
+        },
 
         numericConfig: {
             allowDecimal: { type: Boolean, default: false },
@@ -180,6 +185,32 @@ const testSchema = new mongoose.Schema(
                 ref: "Exam",
                 default: null
             },
+            boardId: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "Board",
+                default: null
+            },
+            classId: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "GradeClass",
+                default: null
+            },
+            academicSessionId: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "AcademicSession",
+                default: null
+            },
+            curriculumVersionId: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: "CurriculumVersion",
+                default: null
+            },
+            curriculumSubjectIds: [
+                { type: mongoose.Schema.Types.ObjectId, ref: "CurriculumSubject" }
+            ],
+            curriculumChapterIds: [
+                { type: mongoose.Schema.Types.ObjectId, ref: "CurriculumChapter" }
+            ],
             subjectIds: [
                 { type: mongoose.Schema.Types.ObjectId, ref: "Subject" }
             ],

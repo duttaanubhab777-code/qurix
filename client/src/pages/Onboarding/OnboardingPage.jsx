@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { catalogueApi } from "../../services/catalogue.api.js";
+import { curriculumApi } from "../../services/curriculum.api.js";
+import PopupSelect from "../../components/ui/PopupSelect.jsx";
 import { useStudentProfile } from "../../hooks/useStudentProfile.js";
 import { EXAM_PROFILES } from "../Admin/questionProfiles.js";
 import {
+  ALL_CLASS_LEVEL_OPTIONS,
   CLASS_LEVEL_OPTIONS,
   PERSONA_CONFIGS,
   derivePersona,
@@ -40,6 +43,13 @@ export default function OnboardingPage() {
   const [loadingExams, setLoadingExams] = useState(true);
   const [selectedExamIds, setSelectedExamIds] = useState([]);
   const [selectedClassOption, setSelectedClassOption] = useState("12");
+  const [curriculumCatalog, setCurriculumCatalog] = useState({
+    boards: [],
+    classes: [],
+    sessions: [],
+    publishedVersions: [],
+  });
+  const [selectedBoardId, setSelectedBoardId] = useState("");
   const [classHint, setClassHint] = useState("");
   const [selectedLang, setSelectedLang] = useState(profile.language || "EN");
   const [saving, setSaving] = useState(false);
@@ -62,6 +72,18 @@ export default function OnboardingPage() {
       .finally(() => {
         if (active) setLoadingExams(false);
       });
+    curriculumApi
+      .getStudentCatalog()
+      .then((res) => {
+        if (!active || !res?.data) return;
+        setCurriculumCatalog({
+          boards: res.data.boards || [],
+          classes: res.data.classes || [],
+          sessions: res.data.sessions || [],
+          publishedVersions: res.data.publishedVersions || [],
+        });
+      })
+      .catch(() => {});
     return () => {
       active = false;
     };
@@ -115,8 +137,20 @@ export default function OnboardingPage() {
   };
 
   const chosenClassObj =
-    CLASS_LEVEL_OPTIONS.find((c) => c.id === selectedClassOption) ||
+    ALL_CLASS_LEVEL_OPTIONS.find((c) => c.id === selectedClassOption) ||
     CLASS_LEVEL_OPTIONS[1];
+
+  const matchedCurriculumVersion = useMemo(() => {
+    if (!selectedBoardId || !chosenClassObj) return null;
+    const primaryCode = chosenClassObj.classLevels?.[chosenClassObj.classLevels.length - 1];
+    return (
+      curriculumCatalog.publishedVersions.find(
+        (v) =>
+          String(v.boardId?._id || v.boardId) === String(selectedBoardId) &&
+          String(v.classId?.code || "") === String(primaryCode)
+      ) || null
+    );
+  }, [selectedBoardId, chosenClassObj, curriculumCatalog.publishedVersions]);
 
   const handleNext = useCallback(() => {
     setError("");
@@ -141,9 +175,24 @@ export default function OnboardingPage() {
     setSaving(true);
     setError("");
     try {
+      const matchedClassDoc = curriculumCatalog.classes.find(
+        (c) => String(c.code) === String(chosenClassObj.classLevels?.[chosenClassObj.classLevels.length - 1])
+      );
+      const defaultSessionDoc =
+        curriculumCatalog.sessions.find((s) => s.isDefault) || curriculumCatalog.sessions[0] || null;
       await profile.setPreferences({
         targetExamIds: selectedExamIds,
         classLevels: chosenClassObj.classLevels,
+        ...(selectedBoardId
+          ? {
+              curriculumProfile: {
+                boardId: selectedBoardId,
+                classId: matchedClassDoc?._id || null,
+                academicSessionId: defaultSessionDoc?._id || null,
+                curriculumVersionId: matchedCurriculumVersion?._id || null,
+              },
+            }
+          : {}),
         preferences: { language: uiLang },
         onboarding: { complete: true },
       });
@@ -308,8 +357,32 @@ export default function OnboardingPage() {
               {classHint}
             </p>
           )}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {CLASS_LEVEL_OPTIONS.map((opt) => {
+          {curriculumCatalog.boards.length > 0 && (
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-2">
+              <PopupSelect
+                label="Education Board (Optional — for School/Board syllabus)"
+                value={selectedBoardId}
+                onChange={setSelectedBoardId}
+                options={[
+                  { value: "", label: "No specific board (Competitive / General)" },
+                  ...curriculumCatalog.boards.map((b) => ({
+                    value: b._id,
+                    label: `${b.shortName || b.code} — ${b.name}`,
+                    sublabel: b.state ? `${b.boardType} · ${b.state}` : b.boardType,
+                  })),
+                ]}
+                placeholder="Select your board (optional)..."
+                searchable
+              />
+              {matchedCurriculumVersion && (
+                <p className="text-xs font-semibold text-[var(--primary)]">
+                  Active syllabus matched: {matchedCurriculumVersion.versionLabel}
+                </p>
+              )}
+            </div>
+          )}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {ALL_CLASS_LEVEL_OPTIONS.map((opt) => {
               const active = selectedClassOption === opt.id;
               return (
                 <button
