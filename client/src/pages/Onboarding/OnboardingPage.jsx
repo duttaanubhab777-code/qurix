@@ -218,9 +218,12 @@ export default function OnboardingPage() {
         ...(selectedBoardId
           ? {
               curriculumProfile: {
-                boardId: selectedBoardId,
-                classId: matchedClassDoc?._id || null,
-                academicSessionId: defaultSessionDoc?._id || null,
+                boardId: extractId(matchedCurriculumVersion?.boardId) || selectedBoardId,
+                classId: extractId(matchedCurriculumVersion?.classId) || matchedClassDoc?._id || null,
+                academicSessionId:
+                  extractId(matchedCurriculumVersion?.academicSessionId) ||
+                  defaultSessionDoc?._id ||
+                  null,
                 curriculumVersionId: matchedCurriculumVersion?._id || null,
               },
             }

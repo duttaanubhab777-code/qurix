@@ -60,6 +60,11 @@ const questionCurriculumMappingSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    verificationNote: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     createdBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -79,14 +84,41 @@ const questionCurriculumMappingSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    rejectedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    rejectedAt: {
+      type: Date,
+      default: null,
+    },
+    archivedAt: {
+      type: Date,
+      default: null,
+    },
+    archivedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    archiveReason: {
+      type: String,
+      trim: true,
+      default: "",
+    },
   },
   { timestamps: true }
 );
 
-// Prevent duplicate mapping of the same question to the exact same version + chapter + topic
+// Prevent duplicate ACTIVE mapping of the same question to the exact same version + chapter + topic
+// while allowing archived historical mappings to remain preserved and safely restored/re-mapped.
 questionCurriculumMappingSchema.index(
   { questionId: 1, curriculumVersionId: 1, curriculumChapterId: 1, topicSlug: 1 },
-  { unique: true }
+  {
+    unique: true,
+    partialFilterExpression: { mappingStatus: MAPPING_STATUSES.ACTIVE },
+  }
 );
 
 // Fast test-generation & admin filtering lookup
@@ -98,7 +130,7 @@ questionCurriculumMappingSchema.index({
   verificationStatus: 1,
 });
 
-questionCurriculumMappingSchema.index({ questionId: 1, mappingStatus: 1 });
+questionCurriculumMappingSchema.index({ questionId: 1, mappingStatus: 1, verificationStatus: 1 });
 
 export const QuestionCurriculumMapping =
   mongoose.models.QuestionCurriculumMapping ||

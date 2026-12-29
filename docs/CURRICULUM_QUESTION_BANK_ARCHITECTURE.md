@@ -107,3 +107,27 @@ pnpm --filter server run migrate:curriculum
 - `GET/POST /versions/:id/subjects`, `GET/POST /versions/:id/chapters`, `PATCH /chapters/:chapterId` — Version-scoped syllabus tree.
 - `GET/POST/DELETE /mappings/questions`, `POST /mappings/questions/bulk`, `PATCH /mappings/questions/:mappingId` — Canonical Question ↔ Curriculum mappings.
 - `GET/POST/DELETE /mappings/exams` — Canonical Question ↔ Exam / Past-Paper mappings.
+
+
+## Post-Audit Security & Lifecycle Guarantees
+
+### Mapping Verification & Authorization
+- `mappingStatus` (`ACTIVE`, `ARCHIVED`) and `verificationStatus` (`UNVERIFIED`, `VERIFIED`, `REJECTED`) are enforced independently on the backend.
+- Creating a curriculum or exam mapping defaults to `UNVERIFIED`. Client payloads cannot forge `VERIFIED` or `REJECTED` unless the authenticated user holds `PERMISSIONS.QUESTION_MAP_VERIFY` (otherwise `403 Forbidden`).
+- Student-facing practice queries (`test.service.js` and `question.service.js`) strictly require `mappingStatus: ACTIVE`, `verificationStatus: VERIFIED`, and a `PUBLISHED` curriculum version.
+
+### Archival & History Retention (Zero Hard-Deletes)
+- Unmapping a question (`DELETE /api/v1/curriculum/mappings/questions/:mappingId` or `/mappings/exams/:mappingId`) soft-archives the mapping (`ARCHIVED`, `archivedAt`, `archivedBy`, `archiveReason`) instead of deleting the record, preserving audit history and never touching the canonical `Question`.
+- Partial unique indexes enforce uniqueness only on `ACTIVE` mappings so archived history stays intact while `POST .../restore` safely restores archived mappings.
+
+### Student Profile Session & Curriculum Consistency
+- `PATCH /api/v1/users/me` validates that `boardId`, `classId`, and `academicSessionId` strictly match the chosen `PUBLISHED` `CurriculumVersion`. Mismatched combinations or unpublished versions are rejected (`400`), and changing board/class/session automatically clears any stale `curriculumVersionId`.
+
+### Blueprint & Competitive Exam Mapping Precedence
+- Both blueprint-based and custom test generation use `resolveExamMappingClause`:
+  1. `ACTIVE` + `VERIFIED` `QuestionExamMapping` records are eligible (`PAST_PAPER` enforced when `isPyq: true`).
+  2. Explicitly `REJECTED`, `ARCHIVED`, or solely `UNVERIFIED` exam mappings override stale legacy `academic.examIds` / `source.examCode` so ineligible questions cannot leak into tests.
+  3. Unmigrated questions without `QuestionExamMapping` records remain backward-compatible via legacy `academic.examIds` / `source.examCode`.
+
+### Safe Class 10 Scaffolding
+- `pnpm --filter server run seed:curriculum` creates idempotent **DRAFT** scaffolding for `WBBSE Class 10` and `CBSE Class 10` (`status: DRAFT`, zero invented chapters). Admins attach verified official syllabus documents in `/admin/curriculum` and add official subjects/chapters before publishing.

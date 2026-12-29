@@ -295,11 +295,68 @@ export const seedCurriculumBaseline = async () => {
     }
   }
 
+  // Safe Class 10 DRAFT scaffolding (zero invented chapters; never auto-published empty)
+  let draftClass10Scaffolded = 0;
+  const class10Doc = classMap.get("10");
+  if (class10Doc && defaultSession) {
+    const class10DraftTargets = [
+      {
+        boardCode: "WBBSE",
+        versionLabel: "WBBSE Class 10 Madhyamik (2026-27) v1 [Draft]",
+        sourceUrl: "https://wbbse.wb.gov.in",
+        issuingAuthority: "West Bengal Board of Secondary Education",
+      },
+      {
+        boardCode: "CBSE",
+        versionLabel: "CBSE Class 10 (2026-27) v1 [Draft]",
+        sourceUrl: "https://cbseacademic.nic.in",
+        issuingAuthority: "Central Board of Secondary Education",
+      },
+    ];
+
+    for (const target of class10DraftTargets) {
+      const boardDoc = boardMap.get(target.boardCode);
+      if (!boardDoc) continue;
+      const existingDraft = await CurriculumVersion.findOne({
+        boardId: boardDoc._id,
+        classId: class10Doc._id,
+        academicSessionId: defaultSession._id,
+        version: 1,
+      }).lean();
+      if (!existingDraft) {
+        await CurriculumVersion.create({
+          boardId: boardDoc._id,
+          classId: class10Doc._id,
+          academicSessionId: defaultSession._id,
+          version: 1,
+          versionLabel: target.versionLabel,
+          effectiveFrom: defaultSession.startDate,
+          effectiveTo: defaultSession.endDate,
+          status: CURRICULUM_VERSION_STATUSES.DRAFT,
+          sourceReferences: [
+            {
+              title: `${target.boardCode} Class 10 Official Syllabus Portal (Pending Document Verification)`,
+              url: target.sourceUrl,
+              issuingAuthority: target.issuingAuthority,
+              sourceType: "SYLLABUS",
+              verificationStatus: "UNVERIFIED",
+              notes: "Draft scaffolding — attach verified official syllabus PDF/circular and add subjects/chapters before publishing.",
+            },
+          ],
+          changeSummary:
+            "Draft scaffolding created by baseline seed. Official Class 10 subjects and chapters must be added and verified by an admin before publishing.",
+        });
+        draftClass10Scaffolded += 1;
+      }
+    }
+  }
+
   return {
     boardsSeeded: boardMap.size,
     classesSeeded: classMap.size,
     sessionsSeeded: sessionMap.size,
     versionsSeeded,
+    draftClass10Scaffolded,
     curriculumSubjectsSeeded,
     curriculumChaptersSeeded,
   };

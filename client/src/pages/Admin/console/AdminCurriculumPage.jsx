@@ -136,6 +136,18 @@ export default function AdminCurriculumPage() {
   const [mapExamId, setMapExamId] = useState("");
   const [mapExamRole, setMapExamRole] = useState("COMPETITIVE_TAG");
   const [mapExamYear, setMapExamYear] = useState("");
+  const [bulkSelectedQIds, setBulkSelectedQIds] = useState([]);
+  const [bulkResult, setBulkResult] = useState(null);
+  const [sourceForm, setSourceForm] = useState({
+    title: "",
+    url: "",
+    issuingAuthority: "",
+    sourceType: "SYLLABUS",
+    publishedDate: "",
+    effectiveDate: "",
+    verificationStatus: "UNVERIFIED",
+    notes: "",
+  });
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -439,9 +451,8 @@ export default function AdminCurriculumPage() {
         curriculumVersionId: mapVersionId,
         curriculumSubjectId: mapSubjectId,
         curriculumChapterId: mapChapterId,
-        verificationStatus: "VERIFIED",
       });
-      toast.success("Question mapped to curriculum");
+      toast.success("Question mapped as UNVERIFIED — review & verify to activate for students");
       await loadSelectedQuestionMappings(selectedQuestionId);
     } catch (err) {
       toast.error(getErrorMessage(err, "Mapping failed"));
@@ -450,14 +461,67 @@ export default function AdminCurriculumPage() {
     }
   };
 
+  const handleBulkMapQuestions = async () => {
+    if (bulkSelectedQIds.length === 0 || !mapVersionId || !mapSubjectId || !mapChapterId) {
+      toast.error("Select questions and a target curriculum version, subject, and chapter");
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await curriculumApi.bulkMapQuestions({
+        questionIds: bulkSelectedQIds,
+        curriculumVersionId: mapVersionId,
+        curriculumSubjectId: mapSubjectId,
+        curriculumChapterId: mapChapterId,
+      });
+      const data = res?.data || {};
+      setBulkResult(data);
+      toast.success(
+        `Bulk mapping done: ${data.createdCount || 0} created, ${data.skippedCount || 0} skipped`
+      );
+      setBulkSelectedQIds([]);
+      if (selectedQuestionId) await loadSelectedQuestionMappings(selectedQuestionId);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Bulk mapping failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyMapping = async (mappingId, verificationStatus) => {
+    setBusy(true);
+    try {
+      await curriculumApi.updateQuestionMapping(mappingId, { verificationStatus });
+      toast.success(`Mapping marked ${verificationStatus}`);
+      await loadSelectedQuestionMappings(selectedQuestionId);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Verification update failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleUnmapQuestion = async (mappingId) => {
     setBusy(true);
     try {
-      await curriculumApi.unmapQuestion(mappingId);
-      toast.success("Mapping removed (canonical question preserved)");
+      await curriculumApi.unmapQuestion(mappingId, "Archived via Admin Curriculum Console");
+      toast.success("Mapping archived (history & canonical question preserved)");
       await loadSelectedQuestionMappings(selectedQuestionId);
     } catch (err) {
-      toast.error(getErrorMessage(err, "Could not remove mapping"));
+      toast.error(getErrorMessage(err, "Could not archive mapping"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestoreMapping = async (mappingId) => {
+    setBusy(true);
+    try {
+      await curriculumApi.restoreQuestionMapping(mappingId);
+      toast.success("Mapping restored to ACTIVE");
+      await loadSelectedQuestionMappings(selectedQuestionId);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not restore mapping"));
     } finally {
       setBusy(false);
     }
@@ -475,12 +539,106 @@ export default function AdminCurriculumPage() {
         examId: mapExamId,
         role: mapExamRole,
         examYear: mapExamYear ? Number(mapExamYear) : null,
-        verificationStatus: "VERIFIED",
       });
-      toast.success("Question mapped to exam");
+      toast.success("Exam mapping created (pending verification)");
       await loadSelectedQuestionMappings(selectedQuestionId);
     } catch (err) {
       toast.error(getErrorMessage(err, "Exam mapping failed"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerifyExamMapping = async (mappingId, verificationStatus) => {
+    setBusy(true);
+    try {
+      await curriculumApi.updateExamMapping(mappingId, { verificationStatus });
+      toast.success(`Exam mapping marked ${verificationStatus}`);
+      await loadSelectedQuestionMappings(selectedQuestionId);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not update exam mapping"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRestoreExamMapping = async (mappingId) => {
+    setBusy(true);
+    try {
+      await curriculumApi.restoreExamMapping(mappingId);
+      toast.success("Exam mapping restored");
+      await loadSelectedQuestionMappings(selectedQuestionId);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not restore exam mapping"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddOfficialSource = async (e) => {
+    e.preventDefault();
+    if (!selectedVersionId || !sourceForm.title.trim()) return;
+    setBusy(true);
+    try {
+      const existingRefs = versionDetail?.version?.sourceReferences || [];
+      const nextRefs = [
+        ...existingRefs,
+        {
+          title: sourceForm.title.trim(),
+          url: sourceForm.url.trim(),
+          issuingAuthority: sourceForm.issuingAuthority.trim(),
+          sourceType: sourceForm.sourceType,
+          verificationStatus: sourceForm.verificationStatus,
+          publishedDate: sourceForm.publishedDate || null,
+          effectiveDate: sourceForm.effectiveDate || null,
+          notes: sourceForm.notes.trim(),
+        },
+      ];
+      await curriculumApi.updateVersion(selectedVersionId, { sourceReferences: nextRefs });
+      toast.success("Official syllabus source attached");
+      setSourceForm({
+        title: "",
+        url: "",
+        issuingAuthority: "",
+        sourceType: "SYLLABUS",
+        publishedDate: "",
+        effectiveDate: "",
+        verificationStatus: "UNVERIFIED",
+        notes: "",
+      });
+      await loadVersionDetail(selectedVersionId);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not save official source"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRemoveOfficialSource = async (idx) => {
+    if (!selectedVersionId) return;
+    setBusy(true);
+    try {
+      const existingRefs = versionDetail?.version?.sourceReferences || [];
+      const nextRefs = existingRefs.filter((_, i) => i !== idx);
+      await curriculumApi.updateVersion(selectedVersionId, { sourceReferences: nextRefs });
+      toast.success("Source reference removed");
+      await loadVersionDetail(selectedVersionId);
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not remove source reference"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleToggleBoardStatus = async (board) => {
+    setBusy(true);
+    try {
+      const nextStatus = board.status === "ARCHIVED" ? "ACTIVE" : "ARCHIVED";
+      await curriculumApi.updateBoard(board._id, { status: nextStatus });
+      toast.success(`Board ${board.code} marked ${nextStatus}`);
+      await loadAll();
+    } catch (err) {
+      toast.error(getErrorMessage(err, "Could not update board status"));
     } finally {
       setBusy(false);
     }
@@ -817,6 +975,83 @@ export default function AdminCurriculumPage() {
                       </form>
                     </div>
                   )}
+
+                  {/* Official Syllabus Sources */}
+                  <div className="space-y-3 rounded-xl border border-line bg-surface-2/40 p-4">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-muted">
+                      Official Syllabus Sources ({versionDetail.version.sourceReferences?.length || 0})
+                    </h3>
+                    {(versionDetail.version.sourceReferences || []).length === 0 ? (
+                      <p className="text-xs text-muted">No official source documents attached yet.</p>
+                    ) : (
+                      <div className="space-y-2">
+                        {(versionDetail.version.sourceReferences || []).map((sr, idx) => (
+                          <div
+                            key={`${sr.title}-${idx}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-xs"
+                          >
+                            <div>
+                              <p className="font-bold text-fg">
+                                {sr.title}{" "}
+                                <Badge tone={sr.verificationStatus === "VERIFIED" ? "success" : "warning"}>
+                                  {sr.sourceType || "SYLLABUS"} · {sr.verificationStatus || "UNVERIFIED"}
+                                </Badge>
+                              </p>
+                              <p className="text-muted">
+                                {sr.issuingAuthority ? `${sr.issuingAuthority} · ` : ""}
+                                {sr.url || "No URL"}
+                              </p>
+                            </div>
+                            {isSelectedEditable && (
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => handleRemoveOfficialSource(idx)}
+                              >
+                                Remove
+                              </Button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {isSelectedEditable && (
+                      <form onSubmit={handleAddOfficialSource} className="grid gap-2 sm:grid-cols-2">
+                        <Input
+                          required
+                          placeholder="Official Document Title"
+                          value={sourceForm.title}
+                          onChange={(e) => setSourceForm((p) => ({ ...p, title: e.target.value }))}
+                        />
+                        <Input
+                          placeholder="Official URL (https://...)"
+                          value={sourceForm.url}
+                          onChange={(e) => setSourceForm((p) => ({ ...p, url: e.target.value }))}
+                        />
+                        <Input
+                          placeholder="Issuing Authority (e.g. WBCHSE / WBBSE / CBSE)"
+                          value={sourceForm.issuingAuthority}
+                          onChange={(e) =>
+                            setSourceForm((p) => ({ ...p, issuingAuthority: e.target.value }))
+                          }
+                        />
+                        <PopupSelect
+                          value={sourceForm.sourceType}
+                          onChange={(val) => setSourceForm((p) => ({ ...p, sourceType: val }))}
+                          options={[
+                            { value: "SYLLABUS", label: "Syllabus" },
+                            { value: "NOTIFICATION", label: "Notification" },
+                            { value: "CORRIGENDUM", label: "Corrigendum" },
+                            { value: "CLARIFICATION", label: "Clarification" },
+                            { value: "OTHER", label: "Other" },
+                          ]}
+                        />
+                        <Button type="submit" size="sm" variant="secondary" loading={busy} className="sm:col-span-2">
+                          Attach Official Source
+                        </Button>
+                      </form>
+                    )}
+                  </div>
                 </div>
               )}
             </Card>
@@ -839,30 +1074,71 @@ export default function AdminCurriculumPage() {
                 Search
               </Button>
             </div>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold text-muted">
+                Bulk selected: {bulkSelectedQIds.length}
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBulkSelectedQIds(questions.map((q) => q._id))}
+                  className="font-bold text-primary hover:underline"
+                >
+                  Select all
+                </button>
+                {bulkSelectedQIds.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setBulkSelectedQIds([])}
+                    className="font-bold text-muted hover:underline"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
             <div className="max-h-[420px] space-y-2 overflow-y-auto pr-1">
               {questions.map((q) => {
                 const active = selectedQuestionId === q._id;
+                const checked = bulkSelectedQIds.includes(q._id);
                 return (
-                  <button
+                  <div
                     key={q._id}
-                    type="button"
-                    onClick={() => setSelectedQuestionId(q._id)}
-                    className={`w-full rounded-xl border p-3 text-left text-xs transition ${
+                    className={`flex items-start gap-2 rounded-xl border p-3 text-left text-xs transition ${
                       active
                         ? "border-primary bg-primary-soft ring-1 ring-primary/30"
                         : "border-line bg-surface hover:bg-surface-2"
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <Badge tone="neutral">{q.type}</Badge>
-                      <span className="text-[11px] font-semibold text-muted">
-                        {q.language} · {q.difficulty}
-                      </span>
-                    </div>
-                    <p className="mt-1.5 line-clamp-2 font-medium text-fg">
-                      {q.content?.text || "(Image-based question)"}
-                    </p>
-                  </button>
+                    <input
+                      type="checkbox"
+                      aria-label="Select question for bulk mapping"
+                      checked={checked}
+                      onChange={() =>
+                        setBulkSelectedQIds((prev) =>
+                          prev.includes(q._id)
+                            ? prev.filter((id) => id !== q._id)
+                            : [...prev, q._id]
+                        )
+                      }
+                      className="mt-1 h-4 w-4 accent-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setSelectedQuestionId(q._id)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge tone="neutral">{q.type}</Badge>
+                        <span className="text-[11px] font-semibold text-muted">
+                          {q.language} · {q.difficulty}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 line-clamp-2 font-medium text-fg">
+                        {q.content?.text || "(Image-based question)"}
+                      </p>
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -905,15 +1181,28 @@ export default function AdminCurriculumPage() {
                       searchable
                     />
                   </div>
-                  <Button variant="primary" size="sm" loading={busy} onClick={handleMapQuestion}>
-                    Map to Selected Curriculum
-                  </Button>
+                  <div className="flex flex-wrap gap-2">
+                    <Button variant="primary" size="sm" loading={busy} onClick={handleMapQuestion}>
+                      Map Selected Question
+                    </Button>
+                    {bulkSelectedQIds.length > 0 && (
+                      <Button variant="secondary" size="sm" loading={busy} onClick={handleBulkMapQuestions}>
+                        Bulk Map ({bulkSelectedQIds.length} questions)
+                      </Button>
+                    )}
+                  </div>
+                  {bulkResult && (
+                    <p className="text-xs font-semibold text-primary">
+                      Last bulk batch: {bulkResult.createdCount || 0} created ·{" "}
+                      {bulkResult.skippedCount || 0} skipped · {bulkResult.invalidCount || 0} invalid
+                    </p>
+                  )}
                 </div>
 
-                {/* Active Curriculum Mappings */}
+                {/* Curriculum Mappings (Active & Historical Archived) */}
                 <div className="space-y-2">
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-muted">
-                    Current Curriculum Mappings ({questionMappings.length})
+                    Curriculum Mappings ({questionMappings.length})
                   </h3>
                   {questionMappings.length === 0 ? (
                     <p className="text-xs text-muted">No curriculum mappings yet.</p>
@@ -921,24 +1210,70 @@ export default function AdminCurriculumPage() {
                     questionMappings.map((m) => (
                       <div
                         key={m._id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface-2/50 px-3 py-2 text-xs"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface-2/50 px-3 py-2 text-xs"
                       >
                         <div>
-                          <p className="font-bold text-fg">
-                            {m.curriculumVersionId?.boardId?.code} {m.curriculumVersionId?.classId?.name} ({m.curriculumVersionId?.academicSessionId?.name})
-                          </p>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <p className="font-bold text-fg">
+                              {m.curriculumVersionId?.boardId?.code} {m.curriculumVersionId?.classId?.name} ({m.curriculumVersionId?.academicSessionId?.name})
+                            </p>
+                            <Badge tone={m.mappingStatus === "ARCHIVED" ? "danger" : "neutral"}>
+                              {m.mappingStatus}
+                            </Badge>
+                            <Badge
+                              tone={
+                                m.verificationStatus === "VERIFIED"
+                                  ? "success"
+                                  : m.verificationStatus === "REJECTED"
+                                    ? "danger"
+                                    : "warning"
+                              }
+                            >
+                              {m.verificationStatus}
+                            </Badge>
+                          </div>
                           <p className="text-muted">
                             {m.curriculumSubjectId?.name} → {m.curriculumChapterId?.title}
                           </p>
                         </div>
-                        <Button
-                          size="xs"
-                          variant="ghost"
-                          icon={TrashIcon}
-                          onClick={() => handleUnmapQuestion(m._id)}
-                        >
-                          Unmap
-                        </Button>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {m.mappingStatus !== "ARCHIVED" && m.verificationStatus !== "VERIFIED" && (
+                            <Button
+                              size="xs"
+                              variant="secondary"
+                              onClick={() => handleVerifyMapping(m._id, "VERIFIED")}
+                            >
+                              Verify
+                            </Button>
+                          )}
+                          {m.mappingStatus !== "ARCHIVED" && m.verificationStatus !== "REJECTED" && (
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              onClick={() => handleVerifyMapping(m._id, "REJECTED")}
+                            >
+                              Reject
+                            </Button>
+                          )}
+                          {m.mappingStatus === "ARCHIVED" ? (
+                            <Button
+                              size="xs"
+                              variant="secondary"
+                              onClick={() => handleRestoreMapping(m._id)}
+                            >
+                              Restore
+                            </Button>
+                          ) : (
+                            <Button
+                              size="xs"
+                              variant="ghost"
+                              icon={TrashIcon}
+                              onClick={() => handleUnmapQuestion(m._id)}
+                            >
+                              Archive
+                            </Button>
+                          )}
+                        </div>
                       </div>
                     ))
                   )}
@@ -976,12 +1311,82 @@ export default function AdminCurriculumPage() {
                     Add Exam Mapping
                   </Button>
                   {examMappings.length > 0 && (
-                    <div className="flex flex-wrap gap-2 pt-2">
+                    <div className="space-y-2 pt-2">
                       {examMappings.map((em) => (
-                        <Badge key={em._id} tone="info">
-                          {em.examId?.name} · {em.role}
-                          {em.examYear ? ` (${em.examYear})` : ""}
-                        </Badge>
+                        <div
+                          key={em._id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface-2/50 px-3 py-2 text-xs"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-fg">
+                              {em.examId?.name} · {em.role}
+                              {em.examYear ? ` (${em.examYear})` : ""}
+                            </span>
+                            <Badge tone={em.status === "ARCHIVED" ? "danger" : "neutral"}>
+                              {em.status}
+                            </Badge>
+                            <Badge
+                              tone={
+                                em.verificationStatus === "VERIFIED"
+                                  ? "success"
+                                  : em.verificationStatus === "REJECTED"
+                                    ? "danger"
+                                    : "warning"
+                              }
+                            >
+                              {em.verificationStatus}
+                            </Badge>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1">
+                            {em.status !== "ARCHIVED" && em.verificationStatus !== "VERIFIED" && (
+                              <Button
+                                size="xs"
+                                variant="secondary"
+                                onClick={() => handleVerifyExamMapping(em._id, "VERIFIED")}
+                              >
+                                Verify
+                              </Button>
+                            )}
+                            {em.status !== "ARCHIVED" && em.verificationStatus !== "REJECTED" && (
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => handleVerifyExamMapping(em._id, "REJECTED")}
+                              >
+                                Reject
+                              </Button>
+                            )}
+                            {em.status === "ARCHIVED" ? (
+                              <Button
+                                size="xs"
+                                variant="secondary"
+                                onClick={() => handleRestoreExamMapping(em._id)}
+                              >
+                                Restore
+                              </Button>
+                            ) : (
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                icon={TrashIcon}
+                                onClick={async () => {
+                                  setBusy(true);
+                                  try {
+                                    await curriculumApi.unmapQuestionFromExam(em._id, "Archived via Admin Console");
+                                    toast.success("Exam mapping archived");
+                                    await loadSelectedQuestionMappings(selectedQuestionId);
+                                  } catch (err) {
+                                    toast.error(getErrorMessage(err, "Could not archive exam mapping"));
+                                  } finally {
+                                    setBusy(false);
+                                  }
+                                }}
+                              >
+                                Archive
+                              </Button>
+                            )}
+                          </div>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -1011,7 +1416,12 @@ export default function AdminCurriculumPage() {
                       {b.boardType} {b.state ? `· ${b.state}` : "· National"}
                     </p>
                   </div>
-                  <Badge tone={STATUS_TONE[b.status] || "neutral"}>{b.status}</Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge tone={STATUS_TONE[b.status] || "neutral"}>{b.status}</Badge>
+                    <Button size="xs" variant="ghost" onClick={() => handleToggleBoardStatus(b)}>
+                      {b.status === "ARCHIVED" ? "Restore" : "Archive"}
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>

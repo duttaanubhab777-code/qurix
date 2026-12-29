@@ -29,6 +29,7 @@ import {
   mappingIdParamSchema,
   mapQuestionExamSchema,
   listQuestionExamMappingsSchema,
+  updateQuestionExamMappingSchema,
 } from "../validators/curriculum.validator.js";
 
 const router = Router();
@@ -157,6 +158,12 @@ router.delete(
   validate(mappingIdParamSchema),
   curriculumController.unmapQuestionFromCurriculum
 );
+router.post(
+  "/mappings/questions/:mappingId/restore",
+  ...mapQuestions,
+  validate(mappingIdParamSchema),
+  curriculumController.restoreQuestionCurriculumMapping
+);
 
 // Question <-> Exam Mappings
 router.get(
@@ -171,11 +178,23 @@ router.post(
   validate(mapQuestionExamSchema),
   curriculumController.mapQuestionToExam
 );
+router.patch(
+  "/mappings/exams/:mappingId",
+  ...verifyMappings,
+  validate(updateQuestionExamMappingSchema),
+  curriculumController.updateQuestionExamMapping
+);
 router.delete(
   "/mappings/exams/:mappingId",
   ...mapQuestions,
   validate(mappingIdParamSchema),
   curriculumController.unmapQuestionFromExam
+);
+router.post(
+  "/mappings/exams/:mappingId/restore",
+  ...mapQuestions,
+  validate(mappingIdParamSchema),
+  curriculumController.restoreQuestionExamMapping
 );
 
 export default router;

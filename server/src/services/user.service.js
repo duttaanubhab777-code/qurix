@@ -5,6 +5,9 @@ import { BLUEPRINT_STATUSES } from "../constants/pattern.constants.js";
 import { ATTEMPT_STATES } from "../constants/status.constants.js";
 import bcrypt from "bcryptjs";
 import { User } from "../models/user.model.js";
+import { Board } from "../models/board.model.js";
+import { GradeClass } from "../models/grade-class.model.js";
+import { AcademicSession } from "../models/academic-session.model.js";
 import { CurriculumVersion } from "../models/curriculum-version.model.js";
 import { CURRICULUM_VERSION_STATUSES } from "../constants/curriculum.constants.js";
 import { ROLES, normalizeRole } from "../constants/roles.constants.js";
@@ -53,16 +56,76 @@ export const updateUserProfile = async (userId, payload) => {
       if (cv.status !== CURRICULUM_VERSION_STATUSES.PUBLISHED) {
         throw ApiError.badRequest("Selected curriculum version is not published");
       }
+      // Enforce strict internal consistency between board, class, academic session, and curriculum version
+      if (cp.boardId && String(cp.boardId) !== String(cv.boardId)) {
+        throw ApiError.badRequest(
+          "Selected board does not match the selected curriculum version's board"
+        );
+      }
+      if (cp.classId && String(cp.classId) !== String(cv.classId)) {
+        throw ApiError.badRequest(
+          "Selected class does not match the selected curriculum version's class"
+        );
+      }
+      if (cp.academicSessionId && String(cp.academicSessionId) !== String(cv.academicSessionId)) {
+        throw ApiError.badRequest(
+          "Selected academic session does not match the selected curriculum version's academic session"
+        );
+      }
       updates["curriculumProfile.curriculumVersionId"] = cv._id;
-      updates["curriculumProfile.boardId"] = cp.boardId || cv.boardId;
-      updates["curriculumProfile.classId"] = cp.classId || cv.classId;
-      updates["curriculumProfile.academicSessionId"] = cp.academicSessionId || cv.academicSessionId;
+      updates["curriculumProfile.boardId"] = cv.boardId;
+      updates["curriculumProfile.classId"] = cv.classId;
+      updates["curriculumProfile.academicSessionId"] = cv.academicSessionId;
       updates["curriculumProfile.assignedAt"] = new Date();
     } else {
-      if (cp.boardId !== undefined) updates["curriculumProfile.boardId"] = cp.boardId || null;
-      if (cp.classId !== undefined) updates["curriculumProfile.classId"] = cp.classId || null;
-      if (cp.academicSessionId !== undefined) updates["curriculumProfile.academicSessionId"] = cp.academicSessionId || null;
-      if (cp.curriculumVersionId === null) updates["curriculumProfile.curriculumVersionId"] = null;
+      const [existingUser, boardExists, classExists, sessionExists] = await Promise.all([
+        User.findById(userId).select("curriculumProfile").lean(),
+        cp.boardId ? Board.exists({ _id: cp.boardId }) : Promise.resolve(true),
+        cp.classId ? GradeClass.exists({ _id: cp.classId }) : Promise.resolve(true),
+        cp.academicSessionId
+          ? AcademicSession.exists({ _id: cp.academicSessionId })
+          : Promise.resolve(true),
+      ]);
+      if (!boardExists) throw ApiError.notFound("Selected board not found");
+      if (!classExists) throw ApiError.notFound("Selected class not found");
+      if (!sessionExists) throw ApiError.notFound("Selected academic session not found");
+
+      const nextBoardId =
+        cp.boardId !== undefined
+          ? cp.boardId || null
+          : existingUser?.curriculumProfile?.boardId || null;
+      const nextClassId =
+        cp.classId !== undefined
+          ? cp.classId || null
+          : existingUser?.curriculumProfile?.classId || null;
+      const nextSessionId =
+        cp.academicSessionId !== undefined
+          ? cp.academicSessionId || null
+          : existingUser?.curriculumProfile?.academicSessionId || null;
+
+      if (cp.boardId !== undefined) updates["curriculumProfile.boardId"] = nextBoardId;
+      if (cp.classId !== undefined) updates["curriculumProfile.classId"] = nextClassId;
+      if (cp.academicSessionId !== undefined) updates["curriculumProfile.academicSessionId"] = nextSessionId;
+
+      if (cp.curriculumVersionId === null) {
+        updates["curriculumProfile.curriculumVersionId"] = null;
+      } else if (existingUser?.curriculumProfile?.curriculumVersionId) {
+        // Never silently retain a stale curriculumVersionId after board/class/session changes
+        const prevCv = await CurriculumVersion.findById(
+          existingUser.curriculumProfile.curriculumVersionId
+        )
+          .select("boardId classId academicSessionId status")
+          .lean();
+        const stillMatches =
+          prevCv &&
+          prevCv.status === CURRICULUM_VERSION_STATUSES.PUBLISHED &&
+          (!nextBoardId || String(prevCv.boardId) === String(nextBoardId)) &&
+          (!nextClassId || String(prevCv.classId) === String(nextClassId)) &&
+          (!nextSessionId || String(prevCv.academicSessionId) === String(nextSessionId));
+        if (!stillMatches) {
+          updates["curriculumProfile.curriculumVersionId"] = null;
+        }
+      }
       updates["curriculumProfile.assignedAt"] = new Date();
     }
   }

@@ -271,6 +271,7 @@ describe("Multi-Board Curriculum, Version Lifecycle & Central Question Bank", ()
         curriculumVersionId: wbbseVer._id,
         curriculumSubjectId: wbbseSub._id,
         curriculumChapterId: wbbseCh._id,
+        verificationStatus: "VERIFIED",
       });
     expect(mapWbbse.status).toBe(201);
 
@@ -294,6 +295,7 @@ describe("Multi-Board Curriculum, Version Lifecycle & Central Question Bank", ()
         curriculumVersionId: wbbseVer._id,
         curriculumSubjectId: wbbseSub._id,
         curriculumChapterId: wbbseCh._id,
+        verificationStatus: "VERIFIED",
       });
     expect(dupMap.status).toBe(409);
 
@@ -322,12 +324,25 @@ describe("Multi-Board Curriculum, Version Lifecycle & Central Question Bank", ()
     expect(testRes.body.data.test.questionSnapshots).toHaveLength(1);
     expect(testRes.body.data.test.questionSnapshots[0].questionId).toBe(q1._id.toString());
 
-    // Unmapping q1 from WBBSE preserves canonical question q1 AND its CBSE mapping
+    // Unmapping q1 from WBBSE archives mapping history (never hard-deletes) and preserves canonical q1
     const unmapRes = await apiRequest()
       .delete(`/api/v1/curriculum/mappings/questions/${mapWbbse.body.data.mapping._id}`)
       .set("Authorization", admin.authHeader);
     expect(unmapRes.status).toBe(200);
+    expect(unmapRes.body.data.archived).toBe(true);
     expect(await Question.exists({ _id: q1._id })).toBeTruthy();
+
+    const archivedDoc = await QuestionCurriculumMapping.findById(mapWbbse.body.data.mapping._id).lean();
+    expect(archivedDoc).toBeTruthy();
+    expect(archivedDoc.mappingStatus).toBe("ARCHIVED");
+    expect(archivedDoc.archivedAt).toBeTruthy();
+
+    // Restore archived mapping cleanly
+    const restoreRes = await apiRequest()
+      .post(`/api/v1/curriculum/mappings/questions/${mapWbbse.body.data.mapping._id}/restore`)
+      .set("Authorization", admin.authHeader);
+    expect(restoreRes.status).toBe(200);
+    expect(restoreRes.body.data.mapping.mappingStatus).toBe("ACTIVE");
 
     // Competitive exam mapping works independently without any school-board curriculum
     const compMap = await apiRequest()
@@ -337,6 +352,7 @@ describe("Multi-Board Curriculum, Version Lifecycle & Central Question Bank", ()
         questionId: q2._id,
         examId: jeeExam._id,
         role: "COMPETITIVE_TAG",
+        verificationStatus: "VERIFIED",
       });
     expect(compMap.status).toBe(201);
 
@@ -351,5 +367,17 @@ describe("Multi-Board Curriculum, Version Lifecycle & Central Question Bank", ()
       });
     expect(jeeTestRes.status).toBe(201);
     expect(jeeTestRes.body.data.test.questionSnapshots[0].questionId).toBe(q2._id.toString());
+
+    // Student profile rejects mismatched boardId vs curriculumVersionId
+    const mismatchRes = await apiRequest()
+      .patch("/api/v1/users/me")
+      .set("Authorization", student.authHeader)
+      .send({
+        curriculumProfile: {
+          boardId: cbseBoard._id,
+          curriculumVersionId: wbbseV1._id,
+        },
+      });
+    expect(mismatchRes.status).toBe(400);
   });
 });

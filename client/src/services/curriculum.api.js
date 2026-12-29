@@ -52,14 +52,24 @@ export const curriculumApi = {
     api.post("/curriculum/mappings/questions/bulk", payload).then((r) => r.data),
   updateQuestionMapping: (mappingId, payload) =>
     api.patch(`/curriculum/mappings/questions/${mappingId}`, payload).then((r) => r.data),
-  unmapQuestion: (mappingId) =>
-    api.delete(`/curriculum/mappings/questions/${mappingId}`).then((r) => r.data),
+  unmapQuestion: (mappingId, reason = "") =>
+    api
+      .delete(`/curriculum/mappings/questions/${mappingId}`, { params: reason ? { reason } : {} })
+      .then((r) => r.data),
+  restoreQuestionMapping: (mappingId) =>
+    api.post(`/curriculum/mappings/questions/${mappingId}/restore`).then((r) => r.data),
 
   // Question <-> Exam Mappings
   listExamMappings: (params = {}) =>
     api.get("/curriculum/mappings/exams", { params }).then((r) => r.data),
   mapQuestionToExam: (payload) =>
     api.post("/curriculum/mappings/exams", payload).then((r) => r.data),
-  unmapQuestionFromExam: (mappingId) =>
-    api.delete(`/curriculum/mappings/exams/${mappingId}`).then((r) => r.data),
+  updateExamMapping: (mappingId, payload) =>
+    api.patch(`/curriculum/mappings/exams/${mappingId}`, payload).then((r) => r.data),
+  unmapQuestionFromExam: (mappingId, reason = "") =>
+    api
+      .delete(`/curriculum/mappings/exams/${mappingId}`, { params: reason ? { reason } : {} })
+      .then((r) => r.data),
+  restoreExamMapping: (mappingId) =>
+    api.post(`/curriculum/mappings/exams/${mappingId}/restore`).then((r) => r.data),
 };

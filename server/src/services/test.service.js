@@ -4,7 +4,12 @@ import { Exam } from "../models/exam.model.js";
 import { CurriculumVersion } from "../models/curriculum-version.model.js";
 import { QuestionCurriculumMapping } from "../models/question-curriculum-mapping.model.js";
 import { QuestionExamMapping } from "../models/question-exam-mapping.model.js";
-import { CURRICULUM_VERSION_STATUSES, MAPPING_STATUSES } from "../constants/curriculum.constants.js";
+import {
+  CURRICULUM_VERSION_STATUSES,
+  MAPPING_STATUSES,
+  VERIFICATION_STATUSES,
+  QUESTION_EXAM_ROLES,
+} from "../constants/curriculum.constants.js";
 import { Chapter } from "../models/chapter.model.js";
 import { Question } from "../models/question.model.js";
 import { Passage } from "../models/passage.model.js";
@@ -31,6 +36,62 @@ import { selectQuestionsForSection, shuffleArray, deduplicateByTranslationGroup 
 import { recordAuditLog } from "../utils/audit.js";
 
 const isAdminRole = (role) => role === ROLES.ADMIN || role === ROLES.SUPER_ADMIN;
+
+/**
+ * Resolves QuestionExamMapping precedence for a given examId:
+ * - Active + Verified mappings are explicitly eligible (strictly PAST_PAPER when isPyqOnly=true).
+ * - Questions with explicit REJECTED/ARCHIVED/UNVERIFIED mappings (and no active+verified mapping
+ *   for this exam) are explicitly excluded so stale legacy academic.examIds cannot resurrect them.
+ * - Legacy academic.examIds / source.examCode remain supported for unmigrated questions.
+ */
+const resolveExamMappingClause = async ({
+  examId,
+  examCode = null,
+  isPyqOnly = false,
+  years = [],
+}) => {
+  const allMappings = await QuestionExamMapping.find({ examId })
+    .select("questionId role status verificationStatus examYear")
+    .lean();
+
+  const eligibleIdSet = new Set();
+  const mappedIdSet = new Set();
+
+  for (const m of allMappings) {
+    const qid = m.questionId.toString();
+    mappedIdSet.add(qid);
+
+    const isActiveVerified =
+      m.status === MAPPING_STATUSES.ACTIVE &&
+      m.verificationStatus === VERIFICATION_STATUSES.VERIFIED;
+    if (!isActiveVerified) continue;
+
+    if (isPyqOnly && m.role !== QUESTION_EXAM_ROLES.PAST_PAPER) continue;
+    if (years.length > 0 && m.examYear && !years.includes(Number(m.examYear))) continue;
+
+    eligibleIdSet.add(qid);
+  }
+
+  const excludedIds = [];
+  for (const qid of mappedIdSet) {
+    if (!eligibleIdSet.has(qid)) excludedIds.push(qid);
+  }
+
+  const eligibleIds = [...eligibleIdSet];
+  const examOr = [{ "academic.examIds": examId }];
+  if (examCode) {
+    examOr.push({ "source.examCode": String(examCode).toUpperCase() });
+  }
+  if (eligibleIds.length > 0) {
+    examOr.push({ _id: { $in: eligibleIds } });
+  }
+
+  const clauses = [{ $or: examOr }];
+  if (excludedIds.length > 0) {
+    clauses.push({ _id: { $nin: excludedIds } });
+  }
+  return { clauses, eligibleIds, excludedIds };
+};
 
 const getUserIntelligenceSignals = async (userId, avoidDays = 30) => {
   const sinceDate =
@@ -256,15 +317,38 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
         type: { $in: rules.questionTypes },
       };
 
+      const bpAndClauses = [];
+      if (
+        blueprint.domain === QUESTION_DOMAINS.ACADEMIC &&
+        Array.isArray(blueprint.curriculumVersionIds) &&
+        blueprint.curriculumVersionIds.length > 0
+      ) {
+        const publishedBpVersions = await CurriculumVersion.find({
+          _id: { $in: blueprint.curriculumVersionIds },
+          status: CURRICULUM_VERSION_STATUSES.PUBLISHED,
+        })
+          .select("_id")
+          .lean();
+        const validVerIds = publishedBpVersions.map((v) => v._id);
+        const currMappedQIds =
+          validVerIds.length > 0
+            ? await QuestionCurriculumMapping.distinct("questionId", {
+                curriculumVersionId: { $in: validVerIds },
+                mappingStatus: MAPPING_STATUSES.ACTIVE,
+                verificationStatus: VERIFICATION_STATUSES.VERIFIED,
+              })
+            : [];
+        bpAndClauses.push({ _id: { $in: currMappedQIds } });
+      }
       if (blueprint.domain === QUESTION_DOMAINS.ACADEMIC && blueprint.examId) {
-        if (blueprintExam?.code) {
-          qFilter.$or = [
-            { "academic.examIds": blueprint.examId },
-            { "source.examCode": blueprintExam.code.toUpperCase() },
-          ];
-        } else {
-          qFilter["academic.examIds"] = blueprint.examId;
-        }
+        const { clauses } = await resolveExamMappingClause({
+          examId: blueprint.examId,
+          examCode: blueprintExam?.code || null,
+        });
+        bpAndClauses.push(...clauses);
+      }
+      if (bpAndClauses.length > 0) {
+        qFilter.$and = [...(qFilter.$and || []), ...bpAndClauses];
       }
       if (rules.subjectIds?.length > 0) {
         qFilter.subjectId = { $in: rules.subjectIds };
@@ -461,6 +545,7 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
       const mapFilter = {
         curriculumVersionId: activeCurriculumVersion._id,
         mappingStatus: MAPPING_STATUSES.ACTIVE,
+        verificationStatus: VERIFICATION_STATUSES.VERIFIED,
       };
       if (payload.curriculumSubjectIds?.length > 0) {
         mapFilter.curriculumSubjectId = { $in: payload.curriculumSubjectIds };
@@ -495,22 +580,13 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
 
     if (payload.examId) {
       selectedExam = await Exam.findById(payload.examId).select("name code isCurriculumBound").lean();
-      const examMappings = await QuestionExamMapping.find({
+      const { clauses } = await resolveExamMappingClause({
         examId: payload.examId,
-        status: MAPPING_STATUSES.ACTIVE,
-      })
-        .select("questionId")
-        .lean();
-      const examMappedQIds = examMappings.map((m) => m.questionId);
-
-      const examOr = [{ "academic.examIds": payload.examId }];
-      if (selectedExam?.code) {
-        examOr.push({ "source.examCode": selectedExam.code.toUpperCase() });
-      }
-      if (examMappedQIds.length > 0) {
-        examOr.push({ _id: { $in: examMappedQIds } });
-      }
-      customAndClauses.push({ $or: examOr });
+        examCode: selectedExam?.code || null,
+        isPyqOnly: payload.isPyq === true,
+        years: payload.years || [],
+      });
+      customAndClauses.push(...clauses);
     }
     if (payload.classLevels?.length > 0) {
       customAndClauses.push({

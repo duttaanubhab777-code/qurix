@@ -2,13 +2,27 @@ import mongoose from "mongoose";
 import {
   CURRICULUM_VERSION_STATUSES,
   CURRICULUM_VERSION_STATUS_VALUES,
+  VERIFICATION_STATUSES,
+  VERIFICATION_STATUS_VALUES,
 } from "../constants/curriculum.constants.js";
 
 const sourceReferenceSchema = new mongoose.Schema(
   {
     title: { type: String, required: true, trim: true },
     url: { type: String, trim: true, default: "" },
+    issuingAuthority: { type: String, trim: true, default: "" },
+    sourceType: {
+      type: String,
+      enum: ["SYLLABUS", "NOTIFICATION", "CORRIGENDUM", "CLARIFICATION", "OTHER"],
+      default: "SYLLABUS",
+    },
+    verificationStatus: {
+      type: String,
+      enum: VERIFICATION_STATUS_VALUES,
+      default: VERIFICATION_STATUSES.UNVERIFIED,
+    },
     documentCode: { type: String, trim: true, default: "" },
+    documentAssetUrl: { type: String, trim: true, default: "" },
     publishedDate: { type: Date, default: null },
     effectiveDate: { type: Date, default: null },
     notes: { type: String, trim: true, default: "" },

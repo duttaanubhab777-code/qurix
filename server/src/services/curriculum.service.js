@@ -698,18 +698,33 @@ export const compareCurriculumVersions = async (baseVersionId, targetVersionId) 
           toOrder: tc.order,
         });
       }
-      const baseTopics = (bc.topics || []).map((t) => t.slug).sort().join(",");
-      const targetTopics = (tc.topics || []).map((t) => t.slug).sort().join(",");
+      const baseTopicList = bc.topics || [];
+      const targetTopicList = tc.topics || [];
+      const baseTopicMap = new Map(baseTopicList.map((t) => [t.slug, t]));
+      const targetTopicMap = new Map(targetTopicList.map((t) => [t.slug, t]));
+      const addedTopics = targetTopicList.filter((t) => !baseTopicMap.has(t.slug)).map((t) => t.title);
+      const removedTopics = baseTopicList.filter((t) => !targetTopicMap.has(t.slug)).map((t) => t.title);
+      const reorderedTopics = targetTopicList
+        .filter((t) => baseTopicMap.has(t.slug) && (baseTopicMap.get(t.slug).order ?? 0) !== (t.order ?? 0))
+        .map((t) => ({ title: t.title, fromOrder: baseTopicMap.get(t.slug).order, toOrder: t.order }));
+
       if (
         bc.marksWeightage !== tc.marksWeightage ||
         bc.term !== tc.term ||
-        baseTopics !== targetTopics
+        addedTopics.length > 0 ||
+        removedTopics.length > 0 ||
+        reorderedTopics.length > 0
       ) {
         chapterChanges.modified.push({
           subjectCode: subCode,
           title: tc.title,
-          before: { term: bc.term, marksWeightage: bc.marksWeightage, topicCount: (bc.topics || []).length },
-          after: { term: tc.term, marksWeightage: tc.marksWeightage, topicCount: (tc.topics || []).length },
+          before: { term: bc.term, marksWeightage: bc.marksWeightage, topicCount: baseTopicList.length },
+          after: { term: tc.term, marksWeightage: tc.marksWeightage, topicCount: targetTopicList.length },
+          topicChanges: {
+            added: addedTopics,
+            removed: removedTopics,
+            reordered: reorderedTopics,
+          },
         });
       }
     }

@@ -56,6 +56,11 @@ const questionExamMappingSchema = new mongoose.Schema(
       default: null,
       min: 1,
     },
+    marksInPaper: {
+      type: Number,
+      default: null,
+      min: 0,
+    },
     sourceReference: {
       type: String,
       trim: true,
@@ -78,7 +83,17 @@ const questionExamMappingSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    verificationNote: {
+      type: String,
+      trim: true,
+      default: "",
+    },
     createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    updatedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       default: null,
@@ -88,18 +103,48 @@ const questionExamMappingSchema = new mongoose.Schema(
       ref: "User",
       default: null,
     },
+    verifiedAt: {
+      type: Date,
+      default: null,
+    },
+    rejectedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    rejectedAt: {
+      type: Date,
+      default: null,
+    },
+    archivedAt: {
+      type: Date,
+      default: null,
+    },
+    archivedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    archiveReason: {
+      type: String,
+      trim: true,
+      default: "",
+    },
   },
   { timestamps: true }
 );
 
-// Prevent accidental duplicate exam/past-paper occurrence mappings
+// Prevent accidental duplicate ACTIVE exam/past-paper occurrence mappings while retaining archived history
 questionExamMappingSchema.index(
   { questionId: 1, examId: 1, role: 1, examYear: 1, paperCode: 1, shift: 1 },
-  { unique: true }
+  {
+    unique: true,
+    partialFilterExpression: { status: MAPPING_STATUSES.ACTIVE },
+  }
 );
 
-questionExamMappingSchema.index({ examId: 1, role: 1, status: 1, examYear: -1 });
-questionExamMappingSchema.index({ questionId: 1, status: 1 });
+questionExamMappingSchema.index({ examId: 1, role: 1, status: 1, verificationStatus: 1, examYear: -1 });
+questionExamMappingSchema.index({ questionId: 1, status: 1, verificationStatus: 1 });
 
 export const QuestionExamMapping =
   mongoose.models.QuestionExamMapping ||

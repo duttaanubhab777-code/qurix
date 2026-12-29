@@ -275,10 +275,17 @@ export default function ProfilePage() {
         phone: phone.trim() || null,
         classLevels,
         targetExamIds,
-        curriculumProfile: {
-          boardId: boardId || null,
-          curriculumVersionId: curriculumVersionId || null,
-        },
+        curriculumProfile: (() => {
+          const matchedVer = publishedVersions.find(
+            (v) => extractId(v) === String(curriculumVersionId)
+          );
+          return {
+            boardId: extractId(matchedVer?.boardId) || boardId || null,
+            classId: extractId(matchedVer?.classId) || null,
+            academicSessionId: extractId(matchedVer?.academicSessionId) || null,
+            curriculumVersionId: curriculumVersionId || null,
+          };
+        })(),
         leaderboardOptOut,
         preferences: { language, theme, motion: motionPref },
       });

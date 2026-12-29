@@ -9,9 +9,67 @@ import {
   MAPPING_STATUSES,
   VERIFICATION_STATUSES,
 } from "../constants/curriculum.constants.js";
+import { PERMISSIONS, roleHasPermission } from "../constants/permissions.constants.js";
 import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { recordAuditLog } from "../utils/audit.js";
+
+const normalizeActor = (actorOrId) => {
+  if (!actorOrId) return { id: null, role: null };
+  if (typeof actorOrId === "string") return { id: actorOrId, role: null };
+  return {
+    id: actorOrId.id || actorOrId._id?.toString?.() || null,
+    role: actorOrId.role || null,
+  };
+};
+
+const canVerifyMappings = (actor) =>
+  Boolean(actor?.role && roleHasPermission(actor.role, PERMISSIONS.QUESTION_MAP_VERIFY));
+
+/**
+ * Resolves verificationStatus safely on the server so clients can NEVER forge VERIFIED/REJECTED
+ * without holding PERMISSIONS.QUESTION_MAP_VERIFY.
+ */
+const resolveInitialVerification = (requestedStatus, actor) => {
+  const actorId = actor?.id || null;
+  if (!requestedStatus || requestedStatus === VERIFICATION_STATUSES.UNVERIFIED) {
+    return {
+      verificationStatus: VERIFICATION_STATUSES.UNVERIFIED,
+      verifiedBy: null,
+      verifiedAt: null,
+      rejectedBy: null,
+      rejectedAt: null,
+    };
+  }
+
+  if (!canVerifyMappings(actor)) {
+    throw ApiError.forbidden(
+      "You do not have permission to set mapping verification status. New mappings must start as UNVERIFIED."
+    );
+  }
+
+  if (requestedStatus === VERIFICATION_STATUSES.VERIFIED) {
+    return {
+      verificationStatus: VERIFICATION_STATUSES.VERIFIED,
+      verifiedBy: actorId,
+      verifiedAt: new Date(),
+      rejectedBy: null,
+      rejectedAt: null,
+    };
+  }
+
+  if (requestedStatus === VERIFICATION_STATUSES.REJECTED) {
+    return {
+      verificationStatus: VERIFICATION_STATUSES.REJECTED,
+      verifiedBy: null,
+      verifiedAt: null,
+      rejectedBy: actorId,
+      rejectedAt: new Date(),
+    };
+  }
+
+  throw ApiError.badRequest(`Invalid verificationStatus: ${requestedStatus}`);
+};
 
 /**
  * Validates that curriculumVersionId, curriculumSubjectId, curriculumChapterId, and optional topicSlug
@@ -69,7 +127,8 @@ const validateCurriculumHierarchy = async ({
 // ---------------------------------------------------------------------------
 // 1. QUESTION <-> CURRICULUM MAPPINGS
 // ---------------------------------------------------------------------------
-export const mapQuestionToCurriculum = async (payload, actorId, auditCtx = {}) => {
+export const mapQuestionToCurriculum = async (payload, actorOrId, auditCtx = {}) => {
+  const actor = normalizeActor(actorOrId);
   const qExists = await Question.exists({ _id: payload.questionId });
   if (!qExists) throw ApiError.notFound("Canonical question not found");
 
@@ -80,16 +139,19 @@ export const mapQuestionToCurriculum = async (payload, actorId, auditCtx = {}) =
     topicSlug: payload.topicSlug,
   });
 
-  const existing = await QuestionCurriculumMapping.findOne({
+  const verificationFields = resolveInitialVerification(payload.verificationStatus, actor);
+
+  const existingActive = await QuestionCurriculumMapping.findOne({
     questionId: payload.questionId,
     curriculumVersionId: payload.curriculumVersionId,
     curriculumChapterId: payload.curriculumChapterId,
     topicSlug: normalizedTopic,
+    mappingStatus: MAPPING_STATUSES.ACTIVE,
   }).lean();
 
-  if (existing) {
+  if (existingActive) {
     throw ApiError.conflict(
-      "This question is already mapped to the selected curriculum version, chapter, and topic"
+      "This question already has an active mapping to the selected curriculum version, chapter, and topic"
     );
   }
 
@@ -99,17 +161,17 @@ export const mapQuestionToCurriculum = async (payload, actorId, auditCtx = {}) =
     curriculumSubjectId: payload.curriculumSubjectId,
     curriculumChapterId: payload.curriculumChapterId,
     topicSlug: normalizedTopic,
-    mappingStatus: payload.mappingStatus || MAPPING_STATUSES.ACTIVE,
-    verificationStatus: payload.verificationStatus || VERIFICATION_STATUSES.UNVERIFIED,
+    mappingStatus: MAPPING_STATUSES.ACTIVE,
+    ...verificationFields,
     mappingSource: payload.mappingSource || "MANUAL",
     notes: payload.notes || "",
-    createdBy: actorId || null,
-    updatedBy: actorId || null,
+    createdBy: actor.id,
+    updatedBy: actor.id,
   });
 
   await recordAuditLog({
     ...auditCtx,
-    actorId,
+    actorId: actor.id,
     action: "QUESTION_CURRICULUM_MAPPED",
     resourceType: "QuestionCurriculumMapping",
     resourceId: mapping._id,
@@ -117,21 +179,22 @@ export const mapQuestionToCurriculum = async (payload, actorId, auditCtx = {}) =
       questionId: payload.questionId,
       curriculumVersionId: payload.curriculumVersionId,
       curriculumChapterId: payload.curriculumChapterId,
+      verificationStatus: mapping.verificationStatus,
     },
   });
 
   return mapping.toObject();
 };
 
-export const bulkMapQuestionsToCurriculum = async (payload, actorId, auditCtx = {}) => {
+export const bulkMapQuestionsToCurriculum = async (payload, actorOrId, auditCtx = {}) => {
+  const actor = normalizeActor(actorOrId);
   const {
     questionIds = [],
     curriculumVersionId,
     curriculumSubjectId,
     curriculumChapterId,
     topicSlug = "",
-    mappingStatus = MAPPING_STATUSES.ACTIVE,
-    verificationStatus = VERIFICATION_STATUSES.UNVERIFIED,
+    verificationStatus,
     notes = "",
   } = payload;
 
@@ -142,33 +205,43 @@ export const bulkMapQuestionsToCurriculum = async (payload, actorId, auditCtx = 
     topicSlug,
   });
 
+  const verificationFields = resolveInitialVerification(verificationStatus, actor);
+
   const uniqueQIds = [...new Set(questionIds.map(String))];
   const existingQuestions = await Question.find({ _id: { $in: uniqueQIds } })
     .select("_id")
     .lean();
   const validQSet = new Set(existingQuestions.map((q) => q._id.toString()));
 
-  const existingMappings = await QuestionCurriculumMapping.find({
+  const existingActiveMappings = await QuestionCurriculumMapping.find({
     questionId: { $in: [...validQSet] },
     curriculumVersionId,
     curriculumChapterId,
     topicSlug: normalizedTopic,
+    mappingStatus: MAPPING_STATUSES.ACTIVE,
   })
     .select("questionId")
     .lean();
-  const alreadyMappedSet = new Set(existingMappings.map((m) => m.questionId.toString()));
+  const alreadyMappedSet = new Set(existingActiveMappings.map((m) => m.questionId.toString()));
 
   const toInsert = [];
   const skipped = [];
   const invalid = [];
+  const results = [];
 
   for (const qid of uniqueQIds) {
     if (!validQSet.has(qid)) {
       invalid.push(qid);
+      results.push({ questionId: qid, status: "INVALID", reason: "Question not found" });
       continue;
     }
     if (alreadyMappedSet.has(qid)) {
       skipped.push(qid);
+      results.push({
+        questionId: qid,
+        status: "SKIPPED",
+        reason: "Already has an active mapping to this chapter/topic",
+      });
       continue;
     }
     toInsert.push({
@@ -177,12 +250,17 @@ export const bulkMapQuestionsToCurriculum = async (payload, actorId, auditCtx = 
       curriculumSubjectId,
       curriculumChapterId,
       topicSlug: normalizedTopic,
-      mappingStatus,
-      verificationStatus,
+      mappingStatus: MAPPING_STATUSES.ACTIVE,
+      ...verificationFields,
       mappingSource: "BULK_IMPORT",
       notes,
-      createdBy: actorId || null,
-      updatedBy: actorId || null,
+      createdBy: actor.id,
+      updatedBy: actor.id,
+    });
+    results.push({
+      questionId: qid,
+      status: "CREATED",
+      verificationStatus: verificationFields.verificationStatus,
     });
   }
 
@@ -194,7 +272,7 @@ export const bulkMapQuestionsToCurriculum = async (payload, actorId, auditCtx = 
 
   await recordAuditLog({
     ...auditCtx,
-    actorId,
+    actorId: actor.id,
     action: "QUESTION_CURRICULUM_BULK_MAPPED",
     resourceType: "QuestionCurriculumMapping",
     after: {
@@ -203,6 +281,7 @@ export const bulkMapQuestionsToCurriculum = async (payload, actorId, auditCtx = 
       createdCount,
       skippedCount: skipped.length,
       invalidCount: invalid.length,
+      verificationStatus: verificationFields.verificationStatus,
     },
   });
 
@@ -211,6 +290,7 @@ export const bulkMapQuestionsToCurriculum = async (payload, actorId, auditCtx = 
     skippedCount: skipped.length,
     invalidCount: invalid.length,
     invalidQuestionIds: invalid,
+    results,
   };
 };
 
@@ -238,6 +318,8 @@ export const listQuestionCurriculumMappings = async (query = {}) => {
       .populate("curriculumSubjectId", "name code slug category")
       .populate("curriculumChapterId", "title slug chapterNumber order")
       .populate("questionId", "type difficulty language status content.text")
+      .populate("verifiedBy", "fullName username role")
+      .populate("archivedBy", "fullName username role")
       .sort({ createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -251,16 +333,75 @@ export const listQuestionCurriculumMappings = async (query = {}) => {
 export const updateQuestionCurriculumMapping = async (
   mappingId,
   payload,
-  actorId,
+  actorOrId,
   auditCtx = {}
 ) => {
+  const actor = normalizeActor(actorOrId);
   const existing = await QuestionCurriculumMapping.findById(mappingId).lean();
   if (!existing) throw ApiError.notFound("Question curriculum mapping not found");
 
-  const updates = { ...payload, updatedBy: actorId || null };
-  if (payload.verificationStatus === VERIFICATION_STATUSES.VERIFIED) {
-    updates.verifiedBy = actorId || null;
-    updates.verifiedAt = new Date();
+  const updates = { updatedBy: actor.id };
+  if (payload.notes !== undefined) updates.notes = payload.notes;
+  if (payload.verificationNote !== undefined) updates.verificationNote = payload.verificationNote;
+
+  if (payload.verificationStatus !== undefined) {
+    if (!canVerifyMappings(actor)) {
+      throw ApiError.forbidden("You do not have permission to verify or reject mappings");
+    }
+    if (
+      existing.mappingStatus === MAPPING_STATUSES.ARCHIVED &&
+      payload.mappingStatus !== MAPPING_STATUSES.ACTIVE
+    ) {
+      throw ApiError.badRequest(
+        "Cannot change verification status of an archived mapping. Restore it first."
+      );
+    }
+    updates.verificationStatus = payload.verificationStatus;
+    if (payload.verificationStatus === VERIFICATION_STATUSES.VERIFIED) {
+      updates.verifiedBy = actor.id;
+      updates.verifiedAt = new Date();
+      updates.rejectedBy = null;
+      updates.rejectedAt = null;
+    } else if (payload.verificationStatus === VERIFICATION_STATUSES.REJECTED) {
+      updates.rejectedBy = actor.id;
+      updates.rejectedAt = new Date();
+      updates.verifiedBy = null;
+      updates.verifiedAt = null;
+    } else if (payload.verificationStatus === VERIFICATION_STATUSES.UNVERIFIED) {
+      updates.verifiedBy = null;
+      updates.verifiedAt = null;
+      updates.rejectedBy = null;
+      updates.rejectedAt = null;
+    }
+  }
+
+  if (payload.mappingStatus !== undefined && payload.mappingStatus !== existing.mappingStatus) {
+    if (payload.mappingStatus === MAPPING_STATUSES.ARCHIVED) {
+      updates.mappingStatus = MAPPING_STATUSES.ARCHIVED;
+      updates.archivedAt = new Date();
+      updates.archivedBy = actor.id;
+      updates.archiveReason = payload.archiveReason || payload.notes || "Archived by admin";
+    } else if (payload.mappingStatus === MAPPING_STATUSES.ACTIVE) {
+      const conflict = await QuestionCurriculumMapping.exists({
+        _id: { $ne: existing._id },
+        questionId: existing.questionId,
+        curriculumVersionId: existing.curriculumVersionId,
+        curriculumChapterId: existing.curriculumChapterId,
+        topicSlug: existing.topicSlug || "",
+        mappingStatus: MAPPING_STATUSES.ACTIVE,
+      });
+      if (conflict) {
+        throw ApiError.conflict(
+          "An active mapping already exists for this question, curriculum version, chapter, and topic"
+        );
+      }
+      updates.mappingStatus = MAPPING_STATUSES.ACTIVE;
+      updates.archivedAt = null;
+      updates.archivedBy = null;
+      updates.archiveReason = "";
+    } else {
+      updates.mappingStatus = payload.mappingStatus;
+    }
   }
 
   const updated = await QuestionCurriculumMapping.findByIdAndUpdate(
@@ -271,7 +412,7 @@ export const updateQuestionCurriculumMapping = async (
 
   await recordAuditLog({
     ...auditCtx,
-    actorId,
+    actorId: actor.id,
     action: "QUESTION_CURRICULUM_MAPPING_UPDATED",
     resourceType: "QuestionCurriculumMapping",
     resourceId: updated._id,
@@ -289,38 +430,138 @@ export const updateQuestionCurriculumMapping = async (
 };
 
 /**
- * Removing a mapping NEVER deletes the canonical Question.
+ * Unmapping archives the mapping to preserve historical audit/attempt integrity.
+ * It NEVER deletes the canonical Question and NEVER affects other mappings.
  */
-export const unmapQuestionFromCurriculum = async (mappingId, actorId, auditCtx = {}) => {
-  const deleted = await QuestionCurriculumMapping.findByIdAndDelete(mappingId).lean();
-  if (!deleted) throw ApiError.notFound("Question curriculum mapping not found");
+export const unmapQuestionFromCurriculum = async (
+  mappingId,
+  actorOrId,
+  auditCtx = {},
+  { reason = "" } = {}
+) => {
+  const actor = normalizeActor(actorOrId);
+  const existing = await QuestionCurriculumMapping.findById(mappingId).lean();
+  if (!existing) throw ApiError.notFound("Question curriculum mapping not found");
+
+  if (existing.mappingStatus === MAPPING_STATUSES.ARCHIVED) {
+    return {
+      archived: true,
+      unmapped: true,
+      alreadyArchived: true,
+      mappingId: existing._id,
+      questionId: existing.questionId,
+    };
+  }
+
+  const archived = await QuestionCurriculumMapping.findByIdAndUpdate(
+    mappingId,
+    {
+      $set: {
+        mappingStatus: MAPPING_STATUSES.ARCHIVED,
+        archivedAt: new Date(),
+        archivedBy: actor.id,
+        archiveReason: reason || "Unmapped by admin",
+        updatedBy: actor.id,
+      },
+    },
+    { returnDocument: "after" }
+  ).lean();
 
   await recordAuditLog({
     ...auditCtx,
-    actorId,
-    action: "QUESTION_CURRICULUM_UNMAPPED",
+    actorId: actor.id,
+    action: "QUESTION_CURRICULUM_ARCHIVED",
     resourceType: "QuestionCurriculumMapping",
-    resourceId: deleted._id,
+    resourceId: archived._id,
     before: {
-      questionId: deleted.questionId,
-      curriculumVersionId: deleted.curriculumVersionId,
-      curriculumChapterId: deleted.curriculumChapterId,
+      mappingStatus: existing.mappingStatus,
+      verificationStatus: existing.verificationStatus,
+      questionId: existing.questionId,
+      curriculumVersionId: existing.curriculumVersionId,
+      curriculumChapterId: existing.curriculumChapterId,
+    },
+    after: {
+      mappingStatus: archived.mappingStatus,
+      archivedAt: archived.archivedAt,
+      archiveReason: archived.archiveReason,
     },
   });
 
-  return { unmapped: true, questionId: deleted.questionId };
+  return {
+    archived: true,
+    unmapped: true,
+    mapping: archived,
+    questionId: archived.questionId,
+  };
+};
+
+export const restoreQuestionCurriculumMapping = async (mappingId, actorOrId, auditCtx = {}) => {
+  const actor = normalizeActor(actorOrId);
+  const existing = await QuestionCurriculumMapping.findById(mappingId).lean();
+  if (!existing) throw ApiError.notFound("Question curriculum mapping not found");
+
+  if (existing.mappingStatus !== MAPPING_STATUSES.ARCHIVED) {
+    throw ApiError.badRequest("Only archived mappings can be restored");
+  }
+
+  const conflict = await QuestionCurriculumMapping.exists({
+    _id: { $ne: existing._id },
+    questionId: existing.questionId,
+    curriculumVersionId: existing.curriculumVersionId,
+    curriculumChapterId: existing.curriculumChapterId,
+    topicSlug: existing.topicSlug || "",
+    mappingStatus: MAPPING_STATUSES.ACTIVE,
+  });
+
+  if (conflict) {
+    throw ApiError.conflict(
+      "Cannot restore: another active mapping already exists for this question, curriculum version, chapter, and topic"
+    );
+  }
+
+  const restored = await QuestionCurriculumMapping.findByIdAndUpdate(
+    mappingId,
+    {
+      $set: {
+        mappingStatus: MAPPING_STATUSES.ACTIVE,
+        archivedAt: null,
+        archivedBy: null,
+        archiveReason: "",
+        updatedBy: actor.id,
+      },
+    },
+    { returnDocument: "after" }
+  ).lean();
+
+  await recordAuditLog({
+    ...auditCtx,
+    actorId: actor.id,
+    action: "QUESTION_CURRICULUM_RESTORED",
+    resourceType: "QuestionCurriculumMapping",
+    resourceId: restored._id,
+    before: { mappingStatus: MAPPING_STATUSES.ARCHIVED },
+    after: {
+      mappingStatus: restored.mappingStatus,
+      verificationStatus: restored.verificationStatus,
+    },
+  });
+
+  return restored;
 };
 
 // ---------------------------------------------------------------------------
 // 2. QUESTION <-> EXAM MAPPINGS (PAST PAPERS, COMPETITIVE TAGS, PRACTICE POOL)
 // ---------------------------------------------------------------------------
-export const mapQuestionToExam = async (payload, actorId, auditCtx = {}) => {
+export const mapQuestionToExam = async (payload, actorOrId, auditCtx = {}) => {
+  const actor = normalizeActor(actorOrId);
   const [qExists, examExists] = await Promise.all([
     Question.exists({ _id: payload.questionId }),
     Exam.exists({ _id: payload.examId }),
   ]);
   if (!qExists) throw ApiError.notFound("Canonical question not found");
   if (!examExists) throw ApiError.notFound("Exam not found");
+
+  const verificationFields = resolveInitialVerification(payload.verificationStatus, actor);
 
   const normalized = {
     questionId: payload.questionId,
@@ -331,25 +572,30 @@ export const mapQuestionToExam = async (payload, actorId, auditCtx = {}) => {
     shift: String(payload.shift || "").trim(),
   };
 
-  const dup = await QuestionExamMapping.exists(normalized);
+  const dup = await QuestionExamMapping.exists({
+    ...normalized,
+    status: MAPPING_STATUSES.ACTIVE,
+  });
   if (dup) {
-    throw ApiError.conflict("This question-exam mapping already exists");
+    throw ApiError.conflict("An active question-exam mapping already exists for these details");
   }
 
   const mapping = await QuestionExamMapping.create({
     ...normalized,
     examSession: payload.examSession || "",
     questionNumberInPaper: payload.questionNumberInPaper ?? null,
+    marksInPaper: payload.marksInPaper ?? null,
     sourceReference: payload.sourceReference || "",
-    status: payload.status || MAPPING_STATUSES.ACTIVE,
-    verificationStatus: payload.verificationStatus || VERIFICATION_STATUSES.UNVERIFIED,
+    status: MAPPING_STATUSES.ACTIVE,
+    ...verificationFields,
     notes: payload.notes || "",
-    createdBy: actorId || null,
+    createdBy: actor.id,
+    updatedBy: actor.id,
   });
 
   await recordAuditLog({
     ...auditCtx,
-    actorId,
+    actorId: actor.id,
     action: "QUESTION_EXAM_MAPPED",
     resourceType: "QuestionExamMapping",
     resourceId: mapping._id,
@@ -358,10 +604,89 @@ export const mapQuestionToExam = async (payload, actorId, auditCtx = {}) => {
       examId: payload.examId,
       role: payload.role,
       examYear: payload.examYear ?? null,
+      verificationStatus: mapping.verificationStatus,
     },
   });
 
   return mapping.toObject();
+};
+
+export const updateQuestionExamMapping = async (mappingId, payload, actorOrId, auditCtx = {}) => {
+  const actor = normalizeActor(actorOrId);
+  const existing = await QuestionExamMapping.findById(mappingId).lean();
+  if (!existing) throw ApiError.notFound("Question exam mapping not found");
+
+  const updates = { updatedBy: actor.id };
+  if (payload.notes !== undefined) updates.notes = payload.notes;
+  if (payload.verificationNote !== undefined) updates.verificationNote = payload.verificationNote;
+
+  if (payload.verificationStatus !== undefined) {
+    if (!canVerifyMappings(actor)) {
+      throw ApiError.forbidden("You do not have permission to verify or reject exam mappings");
+    }
+    updates.verificationStatus = payload.verificationStatus;
+    if (payload.verificationStatus === VERIFICATION_STATUSES.VERIFIED) {
+      updates.verifiedBy = actor.id;
+      updates.verifiedAt = new Date();
+      updates.rejectedBy = null;
+      updates.rejectedAt = null;
+    } else if (payload.verificationStatus === VERIFICATION_STATUSES.REJECTED) {
+      updates.rejectedBy = actor.id;
+      updates.rejectedAt = new Date();
+      updates.verifiedBy = null;
+      updates.verifiedAt = null;
+    } else {
+      updates.verifiedBy = null;
+      updates.verifiedAt = null;
+      updates.rejectedBy = null;
+      updates.rejectedAt = null;
+    }
+  }
+
+  if (payload.status !== undefined && payload.status !== existing.status) {
+    if (payload.status === MAPPING_STATUSES.ARCHIVED) {
+      updates.status = MAPPING_STATUSES.ARCHIVED;
+      updates.archivedAt = new Date();
+      updates.archivedBy = actor.id;
+      updates.archiveReason = payload.archiveReason || payload.notes || "Archived by admin";
+    } else if (payload.status === MAPPING_STATUSES.ACTIVE) {
+      const conflict = await QuestionExamMapping.exists({
+        _id: { $ne: existing._id },
+        questionId: existing.questionId,
+        examId: existing.examId,
+        role: existing.role,
+        examYear: existing.examYear ?? null,
+        paperCode: existing.paperCode || "",
+        shift: existing.shift || "",
+        status: MAPPING_STATUSES.ACTIVE,
+      });
+      if (conflict) {
+        throw ApiError.conflict("An active exam mapping already exists for this occurrence");
+      }
+      updates.status = MAPPING_STATUSES.ACTIVE;
+      updates.archivedAt = null;
+      updates.archivedBy = null;
+      updates.archiveReason = "";
+    }
+  }
+
+  const updated = await QuestionExamMapping.findByIdAndUpdate(
+    mappingId,
+    { $set: updates },
+    { returnDocument: "after", runValidators: true }
+  ).lean();
+
+  await recordAuditLog({
+    ...auditCtx,
+    actorId: actor.id,
+    action: "QUESTION_EXAM_MAPPING_UPDATED",
+    resourceType: "QuestionExamMapping",
+    resourceId: updated._id,
+    before: { status: existing.status, verificationStatus: existing.verificationStatus },
+    after: { status: updated.status, verificationStatus: updated.verificationStatus },
+  });
+
+  return updated;
 };
 
 export const listQuestionExamMappings = async (query = {}) => {
@@ -372,11 +697,14 @@ export const listQuestionExamMappings = async (query = {}) => {
   if (query.role) filter.role = query.role;
   if (query.examYear) filter.examYear = Number(query.examYear);
   if (query.status) filter.status = query.status;
+  if (query.verificationStatus) filter.verificationStatus = query.verificationStatus;
 
   const [mappings, total] = await Promise.all([
     QuestionExamMapping.find(filter)
       .populate("examId", "name code category examType")
       .populate("questionId", "type difficulty language status content.text")
+      .populate("verifiedBy", "fullName username role")
+      .populate("archivedBy", "fullName username role")
       .sort({ examYear: -1, createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -387,22 +715,113 @@ export const listQuestionExamMappings = async (query = {}) => {
   return { mappings, meta: buildPaginationMeta({ page, limit, total }) };
 };
 
-export const unmapQuestionFromExam = async (mappingId, actorId, auditCtx = {}) => {
-  const deleted = await QuestionExamMapping.findByIdAndDelete(mappingId).lean();
-  if (!deleted) throw ApiError.notFound("Question exam mapping not found");
+export const unmapQuestionFromExam = async (
+  mappingId,
+  actorOrId,
+  auditCtx = {},
+  { reason = "" } = {}
+) => {
+  const actor = normalizeActor(actorOrId);
+  const existing = await QuestionExamMapping.findById(mappingId).lean();
+  if (!existing) throw ApiError.notFound("Question exam mapping not found");
+
+  if (existing.status === MAPPING_STATUSES.ARCHIVED) {
+    return {
+      archived: true,
+      unmapped: true,
+      alreadyArchived: true,
+      mappingId: existing._id,
+      questionId: existing.questionId,
+    };
+  }
+
+  const archived = await QuestionExamMapping.findByIdAndUpdate(
+    mappingId,
+    {
+      $set: {
+        status: MAPPING_STATUSES.ARCHIVED,
+        archivedAt: new Date(),
+        archivedBy: actor.id,
+        archiveReason: reason || "Unmapped by admin",
+        updatedBy: actor.id,
+      },
+    },
+    { returnDocument: "after" }
+  ).lean();
 
   await recordAuditLog({
     ...auditCtx,
-    actorId,
-    action: "QUESTION_EXAM_UNMAPPED",
+    actorId: actor.id,
+    action: "QUESTION_EXAM_ARCHIVED",
     resourceType: "QuestionExamMapping",
-    resourceId: deleted._id,
+    resourceId: archived._id,
     before: {
-      questionId: deleted.questionId,
-      examId: deleted.examId,
-      role: deleted.role,
+      questionId: existing.questionId,
+      examId: existing.examId,
+      role: existing.role,
+      status: existing.status,
+    },
+    after: {
+      status: archived.status,
+      archivedAt: archived.archivedAt,
     },
   });
 
-  return { unmapped: true, questionId: deleted.questionId };
+  return {
+    archived: true,
+    unmapped: true,
+    mapping: archived,
+    questionId: archived.questionId,
+  };
+};
+
+export const restoreQuestionExamMapping = async (mappingId, actorOrId, auditCtx = {}) => {
+  const actor = normalizeActor(actorOrId);
+  const existing = await QuestionExamMapping.findById(mappingId).lean();
+  if (!existing) throw ApiError.notFound("Question exam mapping not found");
+
+  if (existing.status !== MAPPING_STATUSES.ARCHIVED) {
+    throw ApiError.badRequest("Only archived exam mappings can be restored");
+  }
+
+  const conflict = await QuestionExamMapping.exists({
+    _id: { $ne: existing._id },
+    questionId: existing.questionId,
+    examId: existing.examId,
+    role: existing.role,
+    examYear: existing.examYear ?? null,
+    paperCode: existing.paperCode || "",
+    shift: existing.shift || "",
+    status: MAPPING_STATUSES.ACTIVE,
+  });
+
+  if (conflict) {
+    throw ApiError.conflict("Cannot restore: another active exam mapping already exists");
+  }
+
+  const restored = await QuestionExamMapping.findByIdAndUpdate(
+    mappingId,
+    {
+      $set: {
+        status: MAPPING_STATUSES.ACTIVE,
+        archivedAt: null,
+        archivedBy: null,
+        archiveReason: "",
+        updatedBy: actor.id,
+      },
+    },
+    { returnDocument: "after" }
+  ).lean();
+
+  await recordAuditLog({
+    ...auditCtx,
+    actorId: actor.id,
+    action: "QUESTION_EXAM_RESTORED",
+    resourceType: "QuestionExamMapping",
+    resourceId: restored._id,
+    before: { status: MAPPING_STATUSES.ARCHIVED },
+    after: { status: restored.status, verificationStatus: restored.verificationStatus },
+  });
+
+  return restored;
 };

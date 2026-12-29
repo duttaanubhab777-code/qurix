@@ -198,7 +198,7 @@ export const listQuestionCurriculumMappings = async (req, res) => {
 export const mapQuestionToCurriculum = async (req, res) => {
   const mapping = await mappingService.mapQuestionToCurriculum(
     req.validated.body,
-    req.user.id,
+    req.user,
     extractAuditContext(req)
   );
   return ApiResponse.send(res, 201, "Question mapped to curriculum", { mapping });
@@ -207,7 +207,7 @@ export const mapQuestionToCurriculum = async (req, res) => {
 export const bulkMapQuestionsToCurriculum = async (req, res) => {
   const result = await mappingService.bulkMapQuestionsToCurriculum(
     req.validated.body,
-    req.user.id,
+    req.user,
     extractAuditContext(req)
   );
   return ApiResponse.send(res, 201, "Bulk curriculum mapping completed", result);
@@ -217,7 +217,7 @@ export const updateQuestionCurriculumMapping = async (req, res) => {
   const mapping = await mappingService.updateQuestionCurriculumMapping(
     req.validated.params.mappingId,
     req.validated.body,
-    req.user.id,
+    req.user,
     extractAuditContext(req)
   );
   return ApiResponse.send(res, 200, "Question curriculum mapping updated", { mapping });
@@ -226,10 +226,25 @@ export const updateQuestionCurriculumMapping = async (req, res) => {
 export const unmapQuestionFromCurriculum = async (req, res) => {
   const result = await mappingService.unmapQuestionFromCurriculum(
     req.validated.params.mappingId,
-    req.user.id,
+    req.user,
+    extractAuditContext(req),
+    { reason: req.body?.reason || req.query?.reason || "" }
+  );
+  return ApiResponse.send(
+    res,
+    200,
+    "Question mapping archived (canonical question and mapping history preserved)",
+    result
+  );
+};
+
+export const restoreQuestionCurriculumMapping = async (req, res) => {
+  const mapping = await mappingService.restoreQuestionCurriculumMapping(
+    req.validated.params.mappingId,
+    req.user,
     extractAuditContext(req)
   );
-  return ApiResponse.send(res, 200, "Question unmapped from curriculum (canonical question preserved)", result);
+  return ApiResponse.send(res, 200, "Question curriculum mapping restored", { mapping });
 };
 
 // --- Question-Exam Mappings ---
@@ -243,17 +258,42 @@ export const listQuestionExamMappings = async (req, res) => {
 export const mapQuestionToExam = async (req, res) => {
   const mapping = await mappingService.mapQuestionToExam(
     req.validated.body,
-    req.user.id,
+    req.user,
     extractAuditContext(req)
   );
   return ApiResponse.send(res, 201, "Question mapped to exam", { mapping });
 };
 
+export const updateQuestionExamMapping = async (req, res) => {
+  const mapping = await mappingService.updateQuestionExamMapping(
+    req.validated.params.mappingId,
+    req.validated.body,
+    req.user,
+    extractAuditContext(req)
+  );
+  return ApiResponse.send(res, 200, "Question exam mapping updated", { mapping });
+};
+
 export const unmapQuestionFromExam = async (req, res) => {
   const result = await mappingService.unmapQuestionFromExam(
     req.validated.params.mappingId,
-    req.user.id,
+    req.user,
+    extractAuditContext(req),
+    { reason: req.body?.reason || req.query?.reason || "" }
+  );
+  return ApiResponse.send(
+    res,
+    200,
+    "Question exam mapping archived (canonical question and mapping history preserved)",
+    result
+  );
+};
+
+export const restoreQuestionExamMapping = async (req, res) => {
+  const mapping = await mappingService.restoreQuestionExamMapping(
+    req.validated.params.mappingId,
+    req.user,
     extractAuditContext(req)
   );
-  return ApiResponse.send(res, 200, "Question unmapped from exam", result);
+  return ApiResponse.send(res, 200, "Question exam mapping restored", { mapping });
 };

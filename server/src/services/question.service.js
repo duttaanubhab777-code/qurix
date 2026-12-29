@@ -547,6 +547,9 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   const curriculumChapterOid = toObjectId(query.curriculumChapterId);
   if (curriculumVersionOid || curriculumSubjectOid || curriculumChapterOid) {
     const mapFilter = { mappingStatus: "ACTIVE" };
+    if (!canSeeAllStatuses) {
+      mapFilter.verificationStatus = "VERIFIED";
+    }
     if (curriculumVersionOid) mapFilter.curriculumVersionId = curriculumVersionOid;
     if (curriculumSubjectOid) mapFilter.curriculumSubjectId = curriculumSubjectOid;
     if (curriculumChapterOid) mapFilter.curriculumChapterId = curriculumChapterOid;
@@ -555,11 +558,15 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   }
 
   if (query.examRole && examOid) {
-    const roleMappedIds = await QuestionExamMapping.distinct("questionId", {
+    const examMapFilter = {
       examId: examOid,
       role: query.examRole,
       status: "ACTIVE",
-    });
+    };
+    if (!canSeeAllStatuses) {
+      examMapFilter.verificationStatus = "VERIFIED";
+    }
+    const roleMappedIds = await QuestionExamMapping.distinct("questionId", examMapFilter);
     delete filter["academic.examIds"];
     filter._id = filter._id
       ? { $in: filter._id.$in.filter((id) => roleMappedIds.some((r) => r.equals(id))) }

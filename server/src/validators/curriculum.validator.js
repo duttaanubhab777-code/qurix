@@ -125,7 +125,14 @@ export const updateSessionSchema = z.object({
 const sourceReferenceSchema = z.object({
   title: z.string().trim().min(2).max(200),
   url: z.string().trim().max(1000).optional().default(""),
+  issuingAuthority: z.string().trim().max(160).optional().default(""),
+  sourceType: z
+    .enum(["SYLLABUS", "NOTIFICATION", "CORRIGENDUM", "CLARIFICATION", "OTHER"])
+    .optional()
+    .default("SYLLABUS"),
+  verificationStatus: z.enum(VERIFICATION_STATUS_VALUES).optional().default("UNVERIFIED"),
   documentCode: z.string().trim().max(100).optional().default(""),
+  documentAssetUrl: z.string().trim().max(1000).optional().default(""),
   publishedDate: z.coerce.date().nullable().optional().default(null),
   effectiveDate: z.coerce.date().nullable().optional().default(null),
   notes: z.string().trim().max(500).optional().default(""),
@@ -342,5 +349,16 @@ export const listQuestionExamMappingsSchema = z.object({
     examYear: z.coerce.number().int().min(1950).max(2100).optional(),
     status: z.enum(MAPPING_STATUS_VALUES).optional(),
     ...paginationQueryFields,
+  }),
+});
+
+export const updateQuestionExamMappingSchema = z.object({
+  params: z.object({ mappingId: objectIdSchema }),
+  body: z.object({
+    status: z.enum(MAPPING_STATUS_VALUES).optional(),
+    verificationStatus: z.enum(VERIFICATION_STATUS_VALUES).optional(),
+    notes: z.string().trim().max(500).optional(),
+    verificationNote: z.string().trim().max(500).optional(),
+    archiveReason: z.string().trim().max(300).optional(),
   }),
 });
