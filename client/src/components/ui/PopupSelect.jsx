@@ -65,7 +65,7 @@ export default function PopupSelect({
   const isDisabled = disabled || loading;
 
   return (
-    <div className={className}>
+    <div className={`min-w-0 ${className}`}>
       {label && (
         <label className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-muted">
           {label}
@@ -75,14 +75,14 @@ export default function PopupSelect({
         type="button"
         disabled={isDisabled}
         onClick={() => !isDisabled && setOpen(true)}
-        className={`flex min-h-[46px] w-full items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-left text-[15px] font-medium transition-[transform,border-color,background-color] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/25 ${
+        className={`flex min-h-[46px] w-full min-w-0 items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-left text-[15px] font-medium transition-[transform,border-color,background-color] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-primary/25 ${
           isDisabled
             ? "cursor-not-allowed border-line bg-surface-2 text-subtle"
             : "border-line-strong bg-surface text-fg shadow-2xs hover:border-primary"
         }`}
       >
         <span
-          className={`truncate ${
+          className={`min-w-0 flex-1 truncate ${
             selectedOption ? "font-semibold text-fg" : "text-subtle"
           }`}
         >

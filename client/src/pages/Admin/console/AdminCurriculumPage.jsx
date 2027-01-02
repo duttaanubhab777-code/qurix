@@ -681,7 +681,7 @@ export default function AdminCurriculumPage() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 max-w-full space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight text-fg">
@@ -693,20 +693,23 @@ export default function AdminCurriculumPage() {
         </div>
       </div>
 
-      <Tabs
-        value={tab}
-        onChange={setTab}
-        items={[
-          { value: "versions", label: `Curriculum Versions (${versions.length})` },
-          { value: "mapper", label: "Central Question Mapper" },
-          { value: "setup", label: `Boards & Sessions (${boards.length})` },
-        ]}
-      />
+      <div className="w-full overflow-x-auto pb-1">
+        <Tabs
+          value={tab}
+          onChange={setTab}
+          className="min-w-max sm:min-w-0"
+          options={[
+            { value: "versions", label: `Versions (${versions.length})` },
+            { value: "mapper", label: "Question Mapper" },
+            { value: "setup", label: `Boards & Sessions (${boards.length})` },
+          ]}
+        />
+      </div>
 
       {/* TAB 1: CURRICULUM VERSIONS & DIFF */}
       {tab === "versions" && (
         <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-5 lg:col-span-5">
+          <div className="min-w-0 space-y-5 lg:col-span-5">
             <Card className="p-5 space-y-4">
               <div className="flex items-center gap-2">
                 <LayersIcon className="h-5 w-5 text-primary" />
@@ -725,7 +728,7 @@ export default function AdminCurriculumPage() {
                   placeholder="Select board..."
                   searchable
                 />
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <PopupSelect
                     label="Class / Grade"
                     value={versionForm.classId}
@@ -811,7 +814,7 @@ export default function AdminCurriculumPage() {
             </Card>
           </div>
 
-          <div className="space-y-5 lg:col-span-7">
+          <div className="min-w-0 space-y-5 lg:col-span-7">
             <Card className="p-5 space-y-4">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div className="min-w-[240px] flex-1">
@@ -1104,7 +1107,7 @@ export default function AdminCurriculumPage() {
       {/* TAB 2: CENTRAL QUESTION MAPPER */}
       {tab === "mapper" && (
         <div className="grid gap-6 lg:grid-cols-12">
-          <Card className="p-5 space-y-3 lg:col-span-5">
+          <Card className="min-w-0 p-4 sm:p-5 space-y-3 lg:col-span-5">
             <h2 className="text-base font-extrabold text-fg">1. Pick Canonical Question</h2>
             <div className="flex gap-2">
               <Input
@@ -1186,7 +1189,7 @@ export default function AdminCurriculumPage() {
             </div>
           </Card>
 
-          <Card className="p-5 space-y-5 lg:col-span-7">
+          <Card className="min-w-0 p-4 sm:p-5 space-y-5 lg:col-span-7">
             <h2 className="text-base font-extrabold text-fg">
               2. Map to Curricula &amp; Exams (Zero Duplication)
             </h2>
@@ -1479,7 +1482,7 @@ export default function AdminCurriculumPage() {
                 value={boardForm.name}
                 onChange={(e) => setBoardForm((p) => ({ ...p, name: e.target.value }))}
               />
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Input
                   required
                   placeholder="Unique Code (e.g. ICSE)"
@@ -1533,7 +1536,7 @@ export default function AdminCurriculumPage() {
               <h3 className="text-xs font-extrabold uppercase tracking-wider text-muted">
                 Add Academic Session
               </h3>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Input
                   required
                   placeholder="Name (e.g. 2027-28)"
@@ -1547,7 +1550,7 @@ export default function AdminCurriculumPage() {
                   onChange={(e) => setSessionForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
                 />
               </div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <Input
                   type="date"
                   required
