@@ -15,6 +15,7 @@ import {
   BOARD_STATUSES,
   ACADEMIC_SESSION_STATUSES,
   CURRICULUM_VERSION_STATUSES,
+  VERIFICATION_STATUSES,
   SUBJECT_CATEGORIES,
   EXAM_TYPES,
 } from "../../constants/curriculum.constants.js";
@@ -102,6 +103,8 @@ const seedVersionFromLegacyCatalogue = async ({
   });
 
   if (!version) {
+    // Keep legacy-derived curricula in DRAFT until board-specific chapters and official
+    // syllabus source documents are independently verified and published by an admin.
     version = await CurriculumVersion.create({
       boardId: boardDoc._id,
       classId: classDoc._id,
@@ -110,9 +113,21 @@ const seedVersionFromLegacyCatalogue = async ({
       versionLabel,
       effectiveFrom: sessionDoc.startDate,
       effectiveTo: sessionDoc.endDate,
-      status: CURRICULUM_VERSION_STATUSES.PUBLISHED,
-      changeSummary: "Initial baseline curriculum seeded from existing Qurix Class 11-12 syllabus.",
-      publishedAt: new Date(),
+      status: CURRICULUM_VERSION_STATUSES.DRAFT,
+      sourceReferences: [
+        {
+          title: `${boardDoc.shortName || boardDoc.code} Class ${classCode} Official Syllabus (Pending Verification)`,
+          url: boardDoc.websiteUrl || "",
+          issuingAuthority: boardDoc.name,
+          sourceType: "SYLLABUS",
+          verificationStatus: VERIFICATION_STATUSES.UNVERIFIED,
+          notes:
+            "Seeded from shared legacy Class 11-12 catalogue. Verify board-specific subjects/chapters against the official syllabus document and attach circular/PDF metadata before publishing.",
+        },
+      ],
+      changeSummary:
+        "Draft baseline curriculum seeded from shared legacy Class 11-12 catalogue; requires board-specific official syllabus verification before publishing.",
+      publishedAt: null,
     });
   }
 
@@ -233,7 +248,8 @@ export const seedCurriculumBaseline = async () => {
     );
   }
 
-  // Seed initial published v1 curriculum versions for existing Class 11-12 syllabuses
+  // Seed initial DRAFT v1 curriculum versions for existing Class 11-12 legacy syllabuses
+  // (never auto-published until independently verified against official board documents)
   const defaultSession = sessionMap.get("2026_27");
   const legacySubjects = await Subject.find({
     code: { $in: [...ACADEMIC_SUBJECT_CODES] },
@@ -257,17 +273,17 @@ export const seedCurriculumBaseline = async () => {
     {
       boardCode: "WBCHSE",
       classCode: "11",
-      versionLabel: "WBCHSE Class 11 (2026-27) v1",
+      versionLabel: "WBCHSE Class 11 (2026-27) v1 [Legacy Draft]",
     },
     {
       boardCode: "WBCHSE",
       classCode: "12",
-      versionLabel: "WBCHSE Class 12 (2026-27) v1",
+      versionLabel: "WBCHSE Class 12 (2026-27) v1 [Legacy Draft]",
     },
     {
       boardCode: "CBSE",
       classCode: "12",
-      versionLabel: "CBSE Class 12 (2026-27) v1",
+      versionLabel: "CBSE Class 12 (2026-27) v1 [Legacy Draft]",
     },
   ];
 
@@ -339,12 +355,13 @@ export const seedCurriculumBaseline = async () => {
               url: target.sourceUrl,
               issuingAuthority: target.issuingAuthority,
               sourceType: "SYLLABUS",
-              verificationStatus: "UNVERIFIED",
+              verificationStatus: VERIFICATION_STATUSES.UNVERIFIED,
               notes: "Draft scaffolding — attach verified official syllabus PDF/circular and add subjects/chapters before publishing.",
             },
           ],
           changeSummary:
             "Draft scaffolding created by baseline seed. Official Class 10 subjects and chapters must be added and verified by an admin before publishing.",
+          publishedAt: null,
         });
         draftClass10Scaffolded += 1;
       }

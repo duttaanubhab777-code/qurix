@@ -32,6 +32,94 @@ const EDITABLE_VERSION_STATUSES = new Set([
   CURRICULUM_VERSION_STATUSES.UNDER_REVIEW,
 ]);
 
+const isSafeHttpUrl = (val) => {
+  if (!val) return true;
+  try {
+    const parsed = new URL(String(val).trim());
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+const pickAllowed = (source = {}, allowedKeys = []) => {
+  const out = {};
+  for (const key of allowedKeys) {
+    if (source[key] !== undefined) out[key] = source[key];
+  }
+  return out;
+};
+
+const sanitizeSourceReferences = (refs = []) => {
+  if (!Array.isArray(refs)) return [];
+  return refs.map((ref) => {
+    const url = String(ref?.url || "").trim();
+    const documentAssetUrl = String(ref?.documentAssetUrl || "").trim();
+    if (!isSafeHttpUrl(url)) {
+      throw ApiError.badRequest(`Invalid or unsafe source reference URL: '${url}'`);
+    }
+    if (!isSafeHttpUrl(documentAssetUrl)) {
+      throw ApiError.badRequest(
+        `Invalid or unsafe source documentAssetUrl: '${documentAssetUrl}'`
+      );
+    }
+    return {
+      title: String(ref?.title || "").trim(),
+      url,
+      issuingAuthority: String(ref?.issuingAuthority || "").trim(),
+      sourceType: ref?.sourceType || "SYLLABUS",
+      verificationStatus: ref?.verificationStatus || "UNVERIFIED",
+      documentCode: String(ref?.documentCode || "").trim(),
+      documentAssetUrl,
+      publishedDate: ref?.publishedDate || null,
+      effectiveDate: ref?.effectiveDate || null,
+      retrievedAt: ref?.retrievedAt || null,
+      notes: String(ref?.notes || "").trim(),
+    };
+  });
+};
+
+export const evaluateCurriculumPublishReadiness = ({
+  version,
+  subjectCount = 0,
+  chapterCount = 0,
+}) => {
+  const errors = [];
+  if (subjectCount < 1) {
+    errors.push("At least one active curriculum subject is required before publishing.");
+  }
+  if (chapterCount < 1) {
+    errors.push("At least one active curriculum chapter is required before publishing.");
+  }
+
+  const refs = Array.isArray(version?.sourceReferences) ? version.sourceReferences : [];
+  const validOfficialRefs = refs.filter((sr) => {
+    const hasTitle = Boolean(String(sr?.title || "").trim());
+    const hasAuthority = Boolean(String(sr?.issuingAuthority || "").trim());
+    const hasLocator = Boolean(
+      (sr?.url && isSafeHttpUrl(sr.url)) ||
+        String(sr?.documentCode || "").trim() ||
+        (sr?.documentAssetUrl && isSafeHttpUrl(sr.documentAssetUrl))
+    );
+    return hasTitle && hasAuthority && hasLocator;
+  });
+
+  if (validOfficialRefs.length < 1) {
+    errors.push(
+      "At least one official source reference with title, issuingAuthority, and a valid http(s) URL, documentCode, or documentAssetUrl is required before publishing."
+    );
+  }
+
+  return {
+    isReady: errors.length === 0,
+    errors,
+    subjectCount,
+    chapterCount,
+    sourceReferenceCount: refs.length,
+    validSourceReferenceCount: validOfficialRefs.length,
+  };
+};
+
 // ---------------------------------------------------------------------------
 // 1. BOARDS
 // ---------------------------------------------------------------------------
@@ -55,15 +143,29 @@ export const listBoards = async (query = {}) => {
 
 export const createBoard = async (payload, actorId, auditCtx = {}) => {
   const code = String(payload.code).trim().toUpperCase();
+  if (payload.websiteUrl && !isSafeHttpUrl(payload.websiteUrl)) {
+    throw ApiError.badRequest("Board websiteUrl must be a valid http:// or https:// URL");
+  }
+
   const exists = await Board.exists({ code });
   if (exists) {
     throw ApiError.conflict(`Board with code '${code}' already exists`);
   }
 
+  const safeData = pickAllowed(payload, [
+    "name",
+    "shortName",
+    "country",
+    "state",
+    "boardType",
+    "websiteUrl",
+    "description",
+  ]);
+
   const board = await Board.create({
-    ...payload,
+    ...safeData,
     code,
-    shortName: payload.shortName || code,
+    shortName: safeData.shortName || code,
     createdBy: actorId || null,
     updatedBy: actorId || null,
   });
@@ -84,14 +186,33 @@ export const updateBoard = async (boardId, payload, actorId, auditCtx = {}) => {
   const existing = await Board.findById(boardId).lean();
   if (!existing) throw ApiError.notFound("Board not found");
 
-  if (payload.code && payload.code.toUpperCase() !== existing.code) {
-    const dup = await Board.exists({ code: payload.code.toUpperCase(), _id: { $ne: boardId } });
-    if (dup) throw ApiError.conflict(`Board code '${payload.code.toUpperCase()}' already exists`);
+  if (payload.websiteUrl && !isSafeHttpUrl(payload.websiteUrl)) {
+    throw ApiError.badRequest("Board websiteUrl must be a valid http:// or https:// URL");
+  }
+
+  const safeUpdates = pickAllowed(payload, [
+    "name",
+    "shortName",
+    "code",
+    "country",
+    "state",
+    "boardType",
+    "websiteUrl",
+    "description",
+    "status",
+  ]);
+
+  if (safeUpdates.code) {
+    safeUpdates.code = String(safeUpdates.code).trim().toUpperCase();
+    if (safeUpdates.code !== existing.code) {
+      const dup = await Board.exists({ code: safeUpdates.code, _id: { $ne: boardId } });
+      if (dup) throw ApiError.conflict(`Board code '${safeUpdates.code}' already exists`);
+    }
   }
 
   const updated = await Board.findByIdAndUpdate(
     boardId,
-    { $set: { ...payload, updatedBy: actorId || null } },
+    { $set: { ...safeUpdates, updatedBy: actorId || null } },
     { returnDocument: "after", runValidators: true }
   ).lean();
 
@@ -99,7 +220,7 @@ export const updateBoard = async (boardId, payload, actorId, auditCtx = {}) => {
     ...auditCtx,
     actorId,
     action:
-      payload.status === BOARD_STATUSES.ARCHIVED ? "BOARD_ARCHIVED" : "BOARD_UPDATED",
+      safeUpdates.status === BOARD_STATUSES.ARCHIVED ? "BOARD_ARCHIVED" : "BOARD_UPDATED",
     resourceType: "Board",
     resourceId: updated._id,
     before: { name: existing.name, status: existing.status },
@@ -124,7 +245,8 @@ export const createGradeClass = async (payload, actorId, auditCtx = {}) => {
   const exists = await GradeClass.exists({ code });
   if (exists) throw ApiError.conflict(`Class with code '${code}' already exists`);
 
-  const gradeClass = await GradeClass.create({ ...payload, code });
+  const safeData = pickAllowed(payload, ["name", "level", "description", "status"]);
+  const gradeClass = await GradeClass.create({ ...safeData, code });
 
   await recordAuditLog({
     ...auditCtx,
@@ -139,9 +261,10 @@ export const createGradeClass = async (payload, actorId, auditCtx = {}) => {
 };
 
 export const updateGradeClass = async (classId, payload, actorId, auditCtx = {}) => {
+  const safeUpdates = pickAllowed(payload, ["name", "level", "description", "status"]);
   const updated = await GradeClass.findByIdAndUpdate(
     classId,
-    { $set: payload },
+    { $set: safeUpdates },
     { returnDocument: "after", runValidators: true }
   ).lean();
   if (!updated) throw ApiError.notFound("Class not found");
@@ -183,8 +306,17 @@ export const createAcademicSession = async (payload, actorId, auditCtx = {}) => 
     await AcademicSession.updateMany({ isDefault: true }, { $set: { isDefault: false } });
   }
 
+  const safeData = pickAllowed(payload, [
+    "name",
+    "startDate",
+    "endDate",
+    "status",
+    "isDefault",
+    "notes",
+  ]);
+
   const session = await AcademicSession.create({
-    ...payload,
+    ...safeData,
     code,
     createdBy: actorId || null,
   });
@@ -218,9 +350,18 @@ export const updateAcademicSession = async (sessionId, payload, actorId, auditCt
     );
   }
 
+  const safeUpdates = pickAllowed(payload, [
+    "name",
+    "startDate",
+    "endDate",
+    "status",
+    "isDefault",
+    "notes",
+  ]);
+
   const updated = await AcademicSession.findByIdAndUpdate(
     sessionId,
-    { $set: payload },
+    { $set: safeUpdates },
     { returnDocument: "after", runValidators: true }
   ).lean();
 
@@ -247,18 +388,9 @@ export const listCurriculumVersions = async (query = {}, user = null) => {
   if (query.classId) filter.classId = query.classId;
   if (query.academicSessionId) filter.academicSessionId = query.academicSessionId;
 
-  // Never expose DRAFT or UNDER_REVIEW curriculum versions to ordinary students
+  // Never expose DRAFT, UNDER_REVIEW, SUPERSEDED, or ARCHIVED versions to ordinary students
   if (!user || !isStaffRole(user.role)) {
-    filter.status =
-      query.includeArchived === true
-        ? {
-            $in: [
-              CURRICULUM_VERSION_STATUSES.PUBLISHED,
-              CURRICULUM_VERSION_STATUSES.SUPERSEDED,
-              CURRICULUM_VERSION_STATUSES.ARCHIVED,
-            ],
-          }
-        : CURRICULUM_VERSION_STATUSES.PUBLISHED;
+    filter.status = CURRICULUM_VERSION_STATUSES.PUBLISHED;
   } else if (query.status) {
     filter.status = query.status;
   }
@@ -288,10 +420,8 @@ export const getCurriculumVersionDetail = async (versionId, user = null) => {
 
   if (!version) throw ApiError.notFound("Curriculum version not found");
 
-  if (
-    (!user || !isStaffRole(user.role)) &&
-    version.status !== CURRICULUM_VERSION_STATUSES.PUBLISHED
-  ) {
+  const staff = Boolean(user && isStaffRole(user.role));
+  if (!staff && version.status !== CURRICULUM_VERSION_STATUSES.PUBLISHED) {
     throw ApiError.forbidden("Unpublished curriculum version is not accessible");
   }
 
@@ -317,7 +447,16 @@ export const getCurriculumVersionDetail = async (versionId, user = null) => {
     chapters: chaptersBySub.get(sub._id.toString()) || [],
   }));
 
-  return { version, subjects: tree };
+  const detail = { version, subjects: tree };
+  if (staff) {
+    detail.publishValidation = evaluateCurriculumPublishReadiness({
+      version,
+      subjectCount: subjects.length,
+      chapterCount: chapters.length,
+    });
+  }
+
+  return detail;
 };
 
 export const createCurriculumVersion = async (payload, actorId, auditCtx = {}) => {
@@ -330,6 +469,14 @@ export const createCurriculumVersion = async (payload, actorId, auditCtx = {}) =
   if (!board) throw ApiError.notFound("Referenced board not found");
   if (!gradeClass) throw ApiError.notFound("Referenced class not found");
   if (!session) throw ApiError.notFound("Referenced academic session not found");
+
+  const effectiveFrom = payload.effectiveFrom || session.startDate || null;
+  const effectiveTo = payload.effectiveTo || session.endDate || null;
+  if (effectiveFrom && effectiveTo && new Date(effectiveTo) <= new Date(effectiveFrom)) {
+    throw ApiError.badRequest("Curriculum version effectiveTo must be after effectiveFrom");
+  }
+
+  const sourceReferences = sanitizeSourceReferences(payload.sourceReferences || []);
 
   // Auto-calculate next version if omitted
   let versionNum = payload.version;
@@ -363,6 +510,11 @@ export const createCurriculumVersion = async (payload, actorId, auditCtx = {}) =
     if (!previousVersion) {
       throw ApiError.notFound("Source curriculum version to clone from was not found");
     }
+  } else if (payload.previousVersionId) {
+    const prevExists = await CurriculumVersion.exists({ _id: payload.previousVersionId });
+    if (!prevExists) {
+      throw ApiError.notFound("Referenced previousVersionId not found");
+    }
   }
 
   const created = await CurriculumVersion.create({
@@ -373,10 +525,13 @@ export const createCurriculumVersion = async (payload, actorId, auditCtx = {}) =
     versionLabel:
       payload.versionLabel ||
       `${board.shortName || board.code} ${gradeClass.name} (${session.name}) v${versionNum}`,
-    effectiveFrom: payload.effectiveFrom || session.startDate || null,
-    effectiveTo: payload.effectiveTo || session.endDate || null,
+    effectiveFrom,
+    effectiveTo,
     status: CURRICULUM_VERSION_STATUSES.DRAFT, // Never auto-publish on creation
-    sourceReferences: payload.sourceReferences || [],
+    sourceReferences:
+      sourceReferences.length > 0
+        ? sourceReferences
+        : previousVersion?.sourceReferences || [],
     changeSummary: payload.changeSummary || "",
     previousVersionId: previousVersion?._id || payload.previousVersionId || null,
     createdBy: actorId || null,
@@ -479,9 +634,27 @@ export const updateCurriculumVersion = async (versionId, payload, actorId, audit
     );
   }
 
+  const safeUpdates = pickAllowed(payload, [
+    "versionLabel",
+    "effectiveFrom",
+    "effectiveTo",
+    "changeSummary",
+  ]);
+  if (payload.sourceReferences !== undefined) {
+    safeUpdates.sourceReferences = sanitizeSourceReferences(payload.sourceReferences);
+  }
+
+  const nextFrom =
+    safeUpdates.effectiveFrom !== undefined ? safeUpdates.effectiveFrom : existing.effectiveFrom;
+  const nextTo =
+    safeUpdates.effectiveTo !== undefined ? safeUpdates.effectiveTo : existing.effectiveTo;
+  if (nextFrom && nextTo && new Date(nextTo) <= new Date(nextFrom)) {
+    throw ApiError.badRequest("Curriculum version effectiveTo must be after effectiveFrom");
+  }
+
   const updated = await CurriculumVersion.findByIdAndUpdate(
     versionId,
-    { $set: payload },
+    { $set: safeUpdates },
     { returnDocument: "after", runValidators: true }
   ).lean();
 
@@ -512,7 +685,9 @@ export const transitionCurriculumVersionStatus = async (
 
   if (targetStatus === CURRICULUM_VERSION_STATUSES.UNDER_REVIEW) {
     if (from !== CURRICULUM_VERSION_STATUSES.DRAFT) {
-      throw ApiError.badRequest(`Only DRAFT versions can be submitted for review (current: ${from})`);
+      throw ApiError.badRequest(
+        `Only DRAFT versions can be submitted for review (current: ${from})`
+      );
     }
     existing.status = CURRICULUM_VERSION_STATUSES.UNDER_REVIEW;
     existing.reviewedBy = actorId || null;
@@ -525,6 +700,24 @@ export const transitionCurriculumVersionStatus = async (
     ) {
       throw ApiError.badRequest(
         `Only DRAFT or UNDER_REVIEW versions can be published (current: ${from})`
+      );
+    }
+
+    // Enforce completeness and official source verification metadata before publication
+    const [subjectCount, chapterCount] = await Promise.all([
+      CurriculumSubject.countDocuments({ curriculumVersionId: existing._id, isActive: true }),
+      CurriculumChapter.countDocuments({ curriculumVersionId: existing._id, isActive: true }),
+    ]);
+
+    const readiness = evaluateCurriculumPublishReadiness({
+      version: existing,
+      subjectCount,
+      chapterCount,
+    });
+    if (!readiness.isReady) {
+      throw ApiError.badRequest(
+        `Curriculum version cannot be published: ${readiness.errors.join(" ")}`,
+        readiness.errors
       );
     }
 
@@ -550,7 +743,16 @@ export const transitionCurriculumVersionStatus = async (
     existing.publishedAt = new Date();
     existing.approvedBy = actorId || null;
     if (reviewNotes) existing.changeSummary = reviewNotes;
-    await existing.save();
+    try {
+      await existing.save();
+    } catch (err) {
+      if (err?.code === 11000) {
+        throw ApiError.conflict(
+          "Another curriculum version was concurrently published for this board, class, and session. Please refresh and retry."
+        );
+      }
+      throw err;
+    }
   } else if (targetStatus === CURRICULUM_VERSION_STATUSES.ARCHIVED) {
     if (from === CURRICULUM_VERSION_STATUSES.ARCHIVED) {
       throw ApiError.badRequest("Curriculum version is already archived");
@@ -559,6 +761,11 @@ export const transitionCurriculumVersionStatus = async (
     existing.archivedAt = new Date();
     await existing.save();
   } else if (targetStatus === CURRICULUM_VERSION_STATUSES.DRAFT) {
+    if (existing.publishedAt) {
+      throw ApiError.badRequest(
+        "A previously published curriculum version cannot be moved back to DRAFT. Clone a new draft revision instead."
+      );
+    }
     if (
       from !== CURRICULUM_VERSION_STATUSES.UNDER_REVIEW &&
       from !== CURRICULUM_VERSION_STATUSES.ARCHIVED
@@ -568,6 +775,7 @@ export const transitionCurriculumVersionStatus = async (
       );
     }
     existing.status = CURRICULUM_VERSION_STATUSES.DRAFT;
+    existing.archivedAt = null;
     await existing.save();
   } else {
     throw ApiError.badRequest(`Unsupported status transition to ${targetStatus}`);
@@ -623,7 +831,7 @@ export const compareCurriculumVersions = async (baseVersionId, targetVersionId) 
       .lean(),
   ]);
 
-  // Subject diff by code/slug
+  // Subject diff by code
   const baseSubByCode = new Map(baseSubjects.map((s) => [s.code, s]));
   const targetSubByCode = new Map(targetSubjects.map((s) => [s.code, s]));
 
@@ -633,6 +841,7 @@ export const compareCurriculumVersions = async (baseVersionId, targetVersionId) 
     renamed: [],
     reordered: [],
     modified: [],
+    needsManualReview: [],
   };
 
   for (const ts of targetSubjects) {
@@ -644,9 +853,18 @@ export const compareCurriculumVersions = async (baseVersionId, targetVersionId) 
         subjectChanges.renamed.push({ code: ts.code, from: bs.name, to: ts.name });
       }
       if ((bs.order ?? 0) !== (ts.order ?? 0)) {
-        subjectChanges.reordered.push({ code: ts.code, name: ts.name, fromOrder: bs.order, toOrder: ts.order });
+        subjectChanges.reordered.push({
+          code: ts.code,
+          name: ts.name,
+          fromOrder: bs.order,
+          toOrder: ts.order,
+        });
       }
-      if (bs.category !== ts.category || bs.maxMarks !== ts.maxMarks || bs.subjectGroup !== ts.subjectGroup) {
+      if (
+        bs.category !== ts.category ||
+        bs.maxMarks !== ts.maxMarks ||
+        bs.subjectGroup !== ts.subjectGroup
+      ) {
         subjectChanges.modified.push({
           code: ts.code,
           name: ts.name,
@@ -659,6 +877,22 @@ export const compareCurriculumVersions = async (baseVersionId, targetVersionId) 
   for (const bs of baseSubjects) {
     if (!targetSubByCode.has(bs.code)) {
       subjectChanges.removed.push({ code: bs.code, name: bs.name, category: bs.category });
+    }
+  }
+
+  // Flag ambiguous subject code replacements for manual review rather than guessing renames
+  if (subjectChanges.added.length > 0 && subjectChanges.removed.length > 0) {
+    for (const a of subjectChanges.added) {
+      subjectChanges.needsManualReview.push({
+        addedCode: a.code,
+        addedName: a.name,
+        possibleReplacedSubjects: subjectChanges.removed.map((r) => ({
+          code: r.code,
+          name: r.name,
+        })),
+        reason:
+          "Subject code added while another subject code was removed; verify manually if renamed or replaced.",
+      });
     }
   }
 
@@ -685,10 +919,20 @@ export const compareCurriculumVersions = async (baseVersionId, targetVersionId) 
     const bc = baseChMap.get(key);
     const subCode = targetSubIdToCode.get(tc.curriculumSubjectId.toString()) || "";
     if (!bc) {
-      chapterChanges.added.push({ subjectCode: subCode, title: tc.title, slug: tc.slug, order: tc.order });
+      chapterChanges.added.push({
+        subjectCode: subCode,
+        title: tc.title,
+        slug: tc.slug,
+        order: tc.order,
+      });
     } else {
       if (bc.title !== tc.title) {
-        chapterChanges.renamed.push({ subjectCode: subCode, slug: tc.slug, from: bc.title, to: tc.title });
+        chapterChanges.renamed.push({
+          subjectCode: subCode,
+          slug: tc.slug,
+          from: bc.title,
+          to: tc.title,
+        });
       }
       if ((bc.order ?? 0) !== (tc.order ?? 0)) {
         chapterChanges.reordered.push({
@@ -702,27 +946,58 @@ export const compareCurriculumVersions = async (baseVersionId, targetVersionId) 
       const targetTopicList = tc.topics || [];
       const baseTopicMap = new Map(baseTopicList.map((t) => [t.slug, t]));
       const targetTopicMap = new Map(targetTopicList.map((t) => [t.slug, t]));
-      const addedTopics = targetTopicList.filter((t) => !baseTopicMap.has(t.slug)).map((t) => t.title);
-      const removedTopics = baseTopicList.filter((t) => !targetTopicMap.has(t.slug)).map((t) => t.title);
+      const addedTopics = targetTopicList
+        .filter((t) => !baseTopicMap.has(t.slug))
+        .map((t) => t.title);
+      const removedTopics = baseTopicList
+        .filter((t) => !targetTopicMap.has(t.slug))
+        .map((t) => t.title);
+      const renamedTopics = targetTopicList
+        .filter((t) => baseTopicMap.has(t.slug) && baseTopicMap.get(t.slug).title !== t.title)
+        .map((t) => ({
+          slug: t.slug,
+          from: baseTopicMap.get(t.slug).title,
+          to: t.title,
+        }));
       const reorderedTopics = targetTopicList
-        .filter((t) => baseTopicMap.has(t.slug) && (baseTopicMap.get(t.slug).order ?? 0) !== (t.order ?? 0))
-        .map((t) => ({ title: t.title, fromOrder: baseTopicMap.get(t.slug).order, toOrder: t.order }));
+        .filter(
+          (t) =>
+            baseTopicMap.has(t.slug) && (baseTopicMap.get(t.slug).order ?? 0) !== (t.order ?? 0)
+        )
+        .map((t) => ({
+          title: t.title,
+          fromOrder: baseTopicMap.get(t.slug).order,
+          toOrder: t.order,
+        }));
 
       if (
         bc.marksWeightage !== tc.marksWeightage ||
         bc.term !== tc.term ||
+        bc.chapterNumber !== tc.chapterNumber ||
         addedTopics.length > 0 ||
         removedTopics.length > 0 ||
+        renamedTopics.length > 0 ||
         reorderedTopics.length > 0
       ) {
         chapterChanges.modified.push({
           subjectCode: subCode,
           title: tc.title,
-          before: { term: bc.term, marksWeightage: bc.marksWeightage, topicCount: baseTopicList.length },
-          after: { term: tc.term, marksWeightage: tc.marksWeightage, topicCount: targetTopicList.length },
+          before: {
+            chapterNumber: bc.chapterNumber || "",
+            term: bc.term,
+            marksWeightage: bc.marksWeightage,
+            topicCount: baseTopicList.length,
+          },
+          after: {
+            chapterNumber: tc.chapterNumber || "",
+            term: tc.term,
+            marksWeightage: tc.marksWeightage,
+            topicCount: targetTopicList.length,
+          },
           topicChanges: {
             added: addedTopics,
             removed: removedTopics,
+            renamed: renamedTopics,
             reordered: reorderedTopics,
           },
         });
@@ -732,7 +1007,12 @@ export const compareCurriculumVersions = async (baseVersionId, targetVersionId) 
   for (const [key, bc] of baseChMap.entries()) {
     if (!targetChMap.has(key)) {
       const subCode = baseSubIdToCode.get(bc.curriculumSubjectId.toString()) || "";
-      chapterChanges.removed.push({ subjectCode: subCode, title: bc.title, slug: bc.slug, order: bc.order });
+      chapterChanges.removed.push({
+        subjectCode: subCode,
+        title: bc.title,
+        slug: bc.slug,
+        order: bc.order,
+      });
     }
   }
 
@@ -757,8 +1037,12 @@ export const compareCurriculumVersions = async (baseVersionId, targetVersionId) 
     }
   }
 
-  const baseSources = (baseVersion.sourceReferences || []).map((s) => `${s.title}|${s.url}`);
-  const targetSources = (targetVersion.sourceReferences || []).map((s) => `${s.title}|${s.url}`);
+  const baseSources = (baseVersion.sourceReferences || []).map(
+    (s) => `${s.title}|${s.url}|${s.documentCode || ""}|${s.verificationStatus || ""}`
+  );
+  const targetSources = (targetVersion.sourceReferences || []).map(
+    (s) => `${s.title}|${s.url}|${s.documentCode || ""}|${s.verificationStatus || ""}`
+  );
   const sourceChanged = baseSources.join("||") !== targetSources.join("||");
 
   return {
@@ -778,6 +1062,9 @@ export const compareCurriculumVersions = async (baseVersionId, targetVersionId) 
       subjectsAdded: subjectChanges.added.length,
       subjectsRemoved: subjectChanges.removed.length,
       subjectsRenamed: subjectChanges.renamed.length,
+      subjectsReordered: subjectChanges.reordered.length,
+      subjectsModified: subjectChanges.modified.length,
+      subjectsNeedsManualReview: subjectChanges.needsManualReview.length,
       chaptersAdded: chapterChanges.added.length,
       chaptersRemoved: chapterChanges.removed.length,
       chaptersRenamed: chapterChanges.renamed.length,
@@ -843,11 +1130,22 @@ export const createCurriculumSubject = async (versionId, payload, actorId, audit
     throw ApiError.conflict(`Subject '${payload.name}' already exists in this curriculum version`);
   }
 
+  const safeData = pickAllowed(payload, [
+    "subjectId",
+    "name",
+    "category",
+    "subjectGroup",
+    "order",
+    "maxMarks",
+    "notes",
+  ]);
+
   const created = await CurriculumSubject.create({
-    ...payload,
+    ...safeData,
     curriculumVersionId: versionId,
     slug,
     code,
+    isActive: true,
   });
 
   await recordAuditLog({
@@ -977,7 +1275,15 @@ export const updateCurriculumChapter = async (chapterId, payload, actorId, audit
     );
   }
 
-  const next = { ...payload };
+  const next = pickAllowed(payload, [
+    "title",
+    "chapterNumber",
+    "order",
+    "term",
+    "marksWeightage",
+    "notes",
+    "isActive",
+  ]);
   if (Array.isArray(payload.topics)) {
     next.topics = payload.topics.map((t, idx) => ({
       title: String(t.title || t).trim(),

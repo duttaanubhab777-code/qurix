@@ -7,8 +7,14 @@ import {
 import { Subject } from "../models/subject.model.js";
 import { Chapter } from "../models/chapter.model.js";
 import { Exam } from "../models/exam.model.js";
+import { CurriculumVersion } from "../models/curriculum-version.model.js";
 import { QuestionCurriculumMapping } from "../models/question-curriculum-mapping.model.js";
 import { QuestionExamMapping } from "../models/question-exam-mapping.model.js";
+import {
+  CURRICULUM_VERSION_STATUSES,
+  MAPPING_STATUSES,
+  VERIFICATION_STATUSES,
+} from "../constants/curriculum.constants.js";
 import { Passage } from "../models/passage.model.js";
 import { BulkIdempotency } from "../models/bulk-idempotency.model.js";
 import {
@@ -537,8 +543,6 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   }
 
   const examOid = toObjectId(query.examId);
-  if (examOid) filter["academic.examIds"] = examOid;
-
   const boardOid = toObjectId(query.boardId);
   if (boardOid) filter["academic.boardIds"] = boardOid;
 
@@ -546,31 +550,80 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   const curriculumSubjectOid = toObjectId(query.curriculumSubjectId);
   const curriculumChapterOid = toObjectId(query.curriculumChapterId);
   if (curriculumVersionOid || curriculumSubjectOid || curriculumChapterOid) {
-    const mapFilter = { mappingStatus: "ACTIVE" };
-    if (!canSeeAllStatuses) {
-      mapFilter.verificationStatus = "VERIFIED";
+    const mapFilter = { mappingStatus: MAPPING_STATUSES.ACTIVE };
+    let blockedByUnpublishedVersion = false;
+
+    if (!isPrivileged) {
+      mapFilter.verificationStatus = VERIFICATION_STATUSES.VERIFIED;
+      if (curriculumVersionOid) {
+        const isPublished = await CurriculumVersion.exists({
+          _id: curriculumVersionOid,
+          status: CURRICULUM_VERSION_STATUSES.PUBLISHED,
+        });
+        if (!isPublished) {
+          blockedByUnpublishedVersion = true;
+        } else {
+          mapFilter.curriculumVersionId = curriculumVersionOid;
+        }
+      } else {
+        const publishedVersionIds = await CurriculumVersion.distinct("_id", {
+          status: CURRICULUM_VERSION_STATUSES.PUBLISHED,
+        });
+        mapFilter.curriculumVersionId = { $in: publishedVersionIds };
+      }
+    } else if (curriculumVersionOid) {
+      mapFilter.curriculumVersionId = curriculumVersionOid;
     }
-    if (curriculumVersionOid) mapFilter.curriculumVersionId = curriculumVersionOid;
+
     if (curriculumSubjectOid) mapFilter.curriculumSubjectId = curriculumSubjectOid;
     if (curriculumChapterOid) mapFilter.curriculumChapterId = curriculumChapterOid;
-    const mappedIds = await QuestionCurriculumMapping.distinct("questionId", mapFilter);
+
+    const mappedIds = blockedByUnpublishedVersion
+      ? []
+      : await QuestionCurriculumMapping.distinct("questionId", mapFilter);
     filter._id = { $in: mappedIds };
   }
 
-  if (query.examRole && examOid) {
+  const extraAndConditions = [];
+  if (examOid && query.examRole) {
     const examMapFilter = {
       examId: examOid,
       role: query.examRole,
-      status: "ACTIVE",
+      status: MAPPING_STATUSES.ACTIVE,
     };
-    if (!canSeeAllStatuses) {
-      examMapFilter.verificationStatus = "VERIFIED";
+    if (!isPrivileged) {
+      examMapFilter.verificationStatus = VERIFICATION_STATUSES.VERIFIED;
     }
     const roleMappedIds = await QuestionExamMapping.distinct("questionId", examMapFilter);
-    delete filter["academic.examIds"];
     filter._id = filter._id
       ? { $in: filter._id.$in.filter((id) => roleMappedIds.some((r) => r.equals(id))) }
       : { $in: roleMappedIds };
+  } else if (examOid) {
+    const examMappings = await QuestionExamMapping.find({ examId: examOid })
+      .select("questionId status verificationStatus")
+      .lean();
+    const mappedSet = new Set();
+    const eligibleSet = new Set();
+    for (const m of examMappings) {
+      const qid = m.questionId.toString();
+      mappedSet.add(qid);
+      const isEligible = isPrivileged
+        ? m.status === MAPPING_STATUSES.ACTIVE
+        : m.status === MAPPING_STATUSES.ACTIVE &&
+          m.verificationStatus === VERIFICATION_STATUSES.VERIFIED;
+      if (isEligible) eligibleSet.add(qid);
+    }
+    const eligibleIds = [...eligibleSet].map((id) => new mongoose.Types.ObjectId(id));
+    const excludedIds = [...mappedSet]
+      .filter((id) => !eligibleSet.has(id))
+      .map((id) => new mongoose.Types.ObjectId(id));
+
+    const examOr = [{ "academic.examIds": examOid }];
+    if (eligibleIds.length > 0) examOr.push({ _id: { $in: eligibleIds } });
+    extraAndConditions.push({ $or: examOr });
+    if (excludedIds.length > 0) {
+      extraAndConditions.push({ _id: { $nin: excludedIds } });
+    }
   }
 
   if (query.classLevel) filter["academic.classLevels"] = query.classLevel;
@@ -578,7 +631,7 @@ export const listQuestions = async (query = {}, { isPrivileged = false } = {}) =
   if (query.categorySlug) filter.categorySlug = query.categorySlug;
   if (query.tag) filter.tags = query.tag;
 
-  const andConditions = [];
+  const andConditions = [...extraAndConditions];
   if (query.topicSlug === "__unsorted__") {
     andConditions.push({
       $or: [

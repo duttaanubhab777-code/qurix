@@ -25,6 +25,13 @@ const sourceReferenceSchema = new mongoose.Schema(
     documentAssetUrl: { type: String, trim: true, default: "" },
     publishedDate: { type: Date, default: null },
     effectiveDate: { type: Date, default: null },
+    retrievedAt: { type: Date, default: null },
+    verifiedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    verifiedAt: { type: Date, default: null },
     notes: { type: String, trim: true, default: "" },
   },
   { _id: false }

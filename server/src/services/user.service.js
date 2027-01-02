@@ -9,7 +9,11 @@ import { Board } from "../models/board.model.js";
 import { GradeClass } from "../models/grade-class.model.js";
 import { AcademicSession } from "../models/academic-session.model.js";
 import { CurriculumVersion } from "../models/curriculum-version.model.js";
-import { CURRICULUM_VERSION_STATUSES } from "../constants/curriculum.constants.js";
+import {
+  BOARD_STATUSES,
+  ACADEMIC_SESSION_STATUSES,
+  CURRICULUM_VERSION_STATUSES,
+} from "../constants/curriculum.constants.js";
 import { ROLES, normalizeRole } from "../constants/roles.constants.js";
 import { getPermissionsForRole } from "../constants/permissions.constants.js";
 import { ApiError } from "../utils/ApiError.js";
@@ -80,10 +84,13 @@ export const updateUserProfile = async (userId, payload) => {
     } else {
       const [existingUser, boardExists, classExists, sessionExists] = await Promise.all([
         User.findById(userId).select("curriculumProfile").lean(),
-        cp.boardId ? Board.exists({ _id: cp.boardId }) : Promise.resolve(true),
-        cp.classId ? GradeClass.exists({ _id: cp.classId }) : Promise.resolve(true),
+        cp.boardId ? Board.exists({ _id: cp.boardId, status: BOARD_STATUSES.ACTIVE }) : Promise.resolve(true),
+        cp.classId ? GradeClass.exists({ _id: cp.classId, status: BOARD_STATUSES.ACTIVE }) : Promise.resolve(true),
         cp.academicSessionId
-          ? AcademicSession.exists({ _id: cp.academicSessionId })
+          ? AcademicSession.exists({
+              _id: cp.academicSessionId,
+              status: { $in: [ACADEMIC_SESSION_STATUSES.ACTIVE, ACADEMIC_SESSION_STATUSES.UPCOMING] },
+            })
           : Promise.resolve(true),
       ]);
       if (!boardExists) throw ApiError.notFound("Selected board not found");

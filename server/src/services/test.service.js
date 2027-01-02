@@ -2,6 +2,8 @@ import { Test } from "../models/test.model.js";
 import { Blueprint } from "../models/blueprint.model.js";
 import { Exam } from "../models/exam.model.js";
 import { CurriculumVersion } from "../models/curriculum-version.model.js";
+import { CurriculumSubject } from "../models/curriculum-subject.model.js";
+import { CurriculumChapter } from "../models/curriculum-chapter.model.js";
 import { QuestionCurriculumMapping } from "../models/question-curriculum-mapping.model.js";
 import { QuestionExamMapping } from "../models/question-exam-mapping.model.js";
 import {
@@ -48,6 +50,7 @@ const resolveExamMappingClause = async ({
   examId,
   examCode = null,
   isPyqOnly = false,
+  isPyqFilter = undefined,
   years = [],
 }) => {
   const allMappings = await QuestionExamMapping.find({ examId })
@@ -67,7 +70,8 @@ const resolveExamMappingClause = async ({
     if (!isActiveVerified) continue;
 
     if (isPyqOnly && m.role !== QUESTION_EXAM_ROLES.PAST_PAPER) continue;
-    if (years.length > 0 && m.examYear && !years.includes(Number(m.examYear))) continue;
+    if (isPyqFilter === false && m.role === QUESTION_EXAM_ROLES.PAST_PAPER) continue;
+    if (years.length > 0 && (!m.examYear || !years.includes(Number(m.examYear)))) continue;
 
     eligibleIdSet.add(qid);
   }
@@ -78,15 +82,32 @@ const resolveExamMappingClause = async ({
   }
 
   const eligibleIds = [...eligibleIdSet];
-  const examOr = [{ "academic.examIds": examId }];
+  const mappedIds = [...mappedIdSet];
+
+  // Legacy branch applies ONLY to questions that have NO QuestionExamMapping for this exam.
+  const legacyExamOr = [{ "academic.examIds": examId }];
   if (examCode) {
-    examOr.push({ "source.examCode": String(examCode).toUpperCase() });
+    legacyExamOr.push({ "source.examCode": String(examCode).toUpperCase() });
   }
-  if (eligibleIds.length > 0) {
-    examOr.push({ _id: { $in: eligibleIds } });
+  const legacyBranch = { $or: legacyExamOr };
+  if (mappedIds.length > 0) {
+    legacyBranch._id = { $nin: mappedIds };
+  }
+  if (isPyqOnly) {
+    legacyBranch["source.isPyq"] = true;
+  } else if (isPyqFilter === false) {
+    legacyBranch["source.isPyq"] = false;
+  }
+  if (years.length > 0) {
+    legacyBranch["source.year"] = { $in: years };
   }
 
-  const clauses = [{ $or: examOr }];
+  const topOr = [legacyBranch];
+  if (eligibleIds.length > 0) {
+    topOr.push({ _id: { $in: eligibleIds } });
+  }
+
+  const clauses = [{ $or: topOr }];
   if (excludedIds.length > 0) {
     clauses.push({ _id: { $nin: excludedIds } });
   }
@@ -219,6 +240,7 @@ const buildSnapshotsForQuestions = async ({
       subjectId: q.subjectId || null,
       chapterId: q.chapterId || null,
       topicSlug: q.topicSlug || null,
+      curriculumMappingId: item.curriculumMappingId || null,
       numericConfig: q.numericConfig || {
         allowDecimal: false,
         decimalPlaces: 0,
@@ -431,6 +453,7 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
         ) {
           const baseWithoutExam = { ...qFilter };
           delete baseWithoutExam.$or;
+          delete baseWithoutExam.$and;
           delete baseWithoutExam["academic.examIds"];
           const untaggedExcluded = await Question.countDocuments({
             ...baseWithoutExam,
@@ -523,6 +546,16 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
   let activeCurriculumVersion = null;
   let curriculumMappingByQId = new Map();
   if (payload.domain === QUESTION_DOMAINS.ACADEMIC) {
+    if (
+      !payload.curriculumVersionId &&
+      ((payload.curriculumSubjectIds?.length || 0) > 0 ||
+        (payload.curriculumChapterIds?.length || 0) > 0)
+    ) {
+      throw ApiError.badRequest(
+        "curriculumVersionId is required when filtering by curriculumSubjectIds or curriculumChapterIds"
+      );
+    }
+
     // Strict curriculum-constrained test generation: never silently fall back to another board's questions
     if (payload.curriculumVersionId) {
       activeCurriculumVersion = await CurriculumVersion.findById(payload.curriculumVersionId)
@@ -540,6 +573,63 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
         throw ApiError.badRequest(
           "Selected curriculum version is not published and cannot be used for practice tests"
         );
+      }
+
+      if (
+        payload.boardId &&
+        String(payload.boardId) !== String(activeCurriculumVersion.boardId?._id)
+      ) {
+        throw ApiError.badRequest(
+          "Selected boardId does not match the selected curriculum version"
+        );
+      }
+      if (
+        payload.classId &&
+        String(payload.classId) !== String(activeCurriculumVersion.classId?._id)
+      ) {
+        throw ApiError.badRequest(
+          "Selected classId does not match the selected curriculum version"
+        );
+      }
+      if (
+        payload.academicSessionId &&
+        String(payload.academicSessionId) !== String(activeCurriculumVersion.academicSessionId?._id)
+      ) {
+        throw ApiError.badRequest(
+          "Selected academicSessionId does not match the selected curriculum version"
+        );
+      }
+
+      if (payload.curriculumSubjectIds?.length > 0) {
+        const uniqueSubIds = [...new Set(payload.curriculumSubjectIds.map(String))];
+        const validSubCount = await CurriculumSubject.countDocuments({
+          _id: { $in: uniqueSubIds },
+          curriculumVersionId: activeCurriculumVersion._id,
+          isActive: true,
+        });
+        if (validSubCount !== uniqueSubIds.length) {
+          throw ApiError.badRequest(
+            "One or more curriculumSubjectIds do not belong to the selected curriculum version"
+          );
+        }
+      }
+
+      if (payload.curriculumChapterIds?.length > 0) {
+        const uniqueChIds = [...new Set(payload.curriculumChapterIds.map(String))];
+        const chFilter = {
+          _id: { $in: uniqueChIds },
+          curriculumVersionId: activeCurriculumVersion._id,
+          isActive: true,
+        };
+        if (payload.curriculumSubjectIds?.length > 0) {
+          chFilter.curriculumSubjectId = { $in: payload.curriculumSubjectIds };
+        }
+        const validChCount = await CurriculumChapter.countDocuments(chFilter);
+        if (validChCount !== uniqueChIds.length) {
+          throw ApiError.badRequest(
+            "One or more curriculumChapterIds do not belong to the selected curriculum version/subjects"
+          );
+        }
       }
 
       const mapFilter = {
@@ -584,6 +674,7 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
         examId: payload.examId,
         examCode: selectedExam?.code || null,
         isPyqOnly: payload.isPyq === true,
+        isPyqFilter: payload.isPyq,
         years: payload.years || [],
       });
       customAndClauses.push(...clauses);
@@ -599,9 +690,13 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
     }
     if (payload.subjectIds?.length > 0) qFilter.subjectId = { $in: payload.subjectIds };
     if (payload.chapterIds?.length > 0) qFilter.chapterId = { $in: payload.chapterIds };
-    if (payload.topicSlugs?.length > 0) qFilter.topicSlug = { $in: payload.topicSlugs };
-    if (typeof payload.isPyq === "boolean") qFilter["source.isPyq"] = payload.isPyq;
-    if (payload.years?.length > 0) qFilter["source.year"] = { $in: payload.years };
+    if (payload.topicSlugs?.length > 0 && !payload.curriculumVersionId) {
+      qFilter.topicSlug = { $in: payload.topicSlugs };
+    }
+    if (!payload.examId) {
+      if (typeof payload.isPyq === "boolean") qFilter["source.isPyq"] = payload.isPyq;
+      if (payload.years?.length > 0) qFilter["source.year"] = { $in: payload.years };
+    }
   } else {
     const arenas =
       payload.categorySlugs?.length > 0
@@ -709,6 +804,7 @@ export const generateAutoTest = async (payload, user, auditCtx = {}) => {
     sectionKey: "PRACTICE_MAIN",
     markingOverride: null,
     shuffleOptions: false,
+    curriculumMappingId: curriculumMappingByQId.get(q._id.toString()) || null,
   }));
 
   const { questionSnapshots, passageSnapshots } = await buildSnapshotsForQuestions({

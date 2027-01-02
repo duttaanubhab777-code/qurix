@@ -14,6 +14,13 @@ import { ApiError } from "../utils/ApiError.js";
 import { parsePagination, buildPaginationMeta } from "../utils/pagination.js";
 import { recordAuditLog } from "../utils/audit.js";
 
+const handleDuplicateKeyError = (err, conflictMessage) => {
+  if (err?.code === 11000) {
+    throw ApiError.conflict(conflictMessage);
+  }
+  throw err;
+};
+
 const normalizeActor = (actorOrId) => {
   if (!actorOrId) return { id: null, role: null };
   if (typeof actorOrId === "string") return { id: actorOrId, role: null };
@@ -155,19 +162,27 @@ export const mapQuestionToCurriculum = async (payload, actorOrId, auditCtx = {})
     );
   }
 
-  const mapping = await QuestionCurriculumMapping.create({
-    questionId: payload.questionId,
-    curriculumVersionId: payload.curriculumVersionId,
-    curriculumSubjectId: payload.curriculumSubjectId,
-    curriculumChapterId: payload.curriculumChapterId,
-    topicSlug: normalizedTopic,
-    mappingStatus: MAPPING_STATUSES.ACTIVE,
-    ...verificationFields,
-    mappingSource: payload.mappingSource || "MANUAL",
-    notes: payload.notes || "",
-    createdBy: actor.id,
-    updatedBy: actor.id,
-  });
+  let mapping;
+  try {
+    mapping = await QuestionCurriculumMapping.create({
+      questionId: payload.questionId,
+      curriculumVersionId: payload.curriculumVersionId,
+      curriculumSubjectId: payload.curriculumSubjectId,
+      curriculumChapterId: payload.curriculumChapterId,
+      topicSlug: normalizedTopic,
+      mappingStatus: MAPPING_STATUSES.ACTIVE,
+      ...verificationFields,
+      mappingSource: payload.mappingSource || "MANUAL",
+      notes: payload.notes || "",
+      createdBy: actor.id,
+      updatedBy: actor.id,
+    });
+  } catch (err) {
+    handleDuplicateKeyError(
+      err,
+      "This question already has an active mapping to the selected curriculum version, chapter, and topic"
+    );
+  }
 
   await recordAuditLog({
     ...auditCtx,
@@ -404,11 +419,19 @@ export const updateQuestionCurriculumMapping = async (
     }
   }
 
-  const updated = await QuestionCurriculumMapping.findByIdAndUpdate(
-    mappingId,
-    { $set: updates },
-    { returnDocument: "after", runValidators: true }
-  ).lean();
+  let updated;
+  try {
+    updated = await QuestionCurriculumMapping.findByIdAndUpdate(
+      mappingId,
+      { $set: updates },
+      { returnDocument: "after", runValidators: true }
+    ).lean();
+  } catch (err) {
+    handleDuplicateKeyError(
+      err,
+      "An active mapping already exists for this question, curriculum version, chapter, and topic"
+    );
+  }
 
   await recordAuditLog({
     ...auditCtx,
@@ -519,19 +542,27 @@ export const restoreQuestionCurriculumMapping = async (mappingId, actorOrId, aud
     );
   }
 
-  const restored = await QuestionCurriculumMapping.findByIdAndUpdate(
-    mappingId,
-    {
-      $set: {
-        mappingStatus: MAPPING_STATUSES.ACTIVE,
-        archivedAt: null,
-        archivedBy: null,
-        archiveReason: "",
-        updatedBy: actor.id,
+  let restored;
+  try {
+    restored = await QuestionCurriculumMapping.findByIdAndUpdate(
+      mappingId,
+      {
+        $set: {
+          mappingStatus: MAPPING_STATUSES.ACTIVE,
+          archivedAt: null,
+          archivedBy: null,
+          archiveReason: "",
+          updatedBy: actor.id,
+        },
       },
-    },
-    { returnDocument: "after" }
-  ).lean();
+      { returnDocument: "after" }
+    ).lean();
+  } catch (err) {
+    handleDuplicateKeyError(
+      err,
+      "Cannot restore: another active mapping already exists for this question, curriculum version, chapter, and topic"
+    );
+  }
 
   await recordAuditLog({
     ...auditCtx,
@@ -580,18 +611,27 @@ export const mapQuestionToExam = async (payload, actorOrId, auditCtx = {}) => {
     throw ApiError.conflict("An active question-exam mapping already exists for these details");
   }
 
-  const mapping = await QuestionExamMapping.create({
-    ...normalized,
-    examSession: payload.examSession || "",
-    questionNumberInPaper: payload.questionNumberInPaper ?? null,
-    marksInPaper: payload.marksInPaper ?? null,
-    sourceReference: payload.sourceReference || "",
-    status: MAPPING_STATUSES.ACTIVE,
-    ...verificationFields,
-    notes: payload.notes || "",
-    createdBy: actor.id,
-    updatedBy: actor.id,
-  });
+  let mapping;
+  try {
+    mapping = await QuestionExamMapping.create({
+      ...normalized,
+      examSession: payload.examSession || "",
+      questionNumberInPaper: payload.questionNumberInPaper ?? null,
+      marksInPaper: payload.marksInPaper ?? null,
+      sourceReference: payload.sourceReference || "",
+      mappingSource: payload.mappingSource || "MANUAL",
+      status: MAPPING_STATUSES.ACTIVE,
+      ...verificationFields,
+      notes: payload.notes || "",
+      createdBy: actor.id,
+      updatedBy: actor.id,
+    });
+  } catch (err) {
+    handleDuplicateKeyError(
+      err,
+      "An active question-exam mapping already exists for these details"
+    );
+  }
 
   await recordAuditLog({
     ...auditCtx,
@@ -623,6 +663,14 @@ export const updateQuestionExamMapping = async (mappingId, payload, actorOrId, a
   if (payload.verificationStatus !== undefined) {
     if (!canVerifyMappings(actor)) {
       throw ApiError.forbidden("You do not have permission to verify or reject exam mappings");
+    }
+    if (
+      existing.status === MAPPING_STATUSES.ARCHIVED &&
+      payload.status !== MAPPING_STATUSES.ACTIVE
+    ) {
+      throw ApiError.badRequest(
+        "Cannot change verification status of an archived exam mapping. Restore it first."
+      );
     }
     updates.verificationStatus = payload.verificationStatus;
     if (payload.verificationStatus === VERIFICATION_STATUSES.VERIFIED) {
@@ -670,11 +718,19 @@ export const updateQuestionExamMapping = async (mappingId, payload, actorOrId, a
     }
   }
 
-  const updated = await QuestionExamMapping.findByIdAndUpdate(
-    mappingId,
-    { $set: updates },
-    { returnDocument: "after", runValidators: true }
-  ).lean();
+  let updated;
+  try {
+    updated = await QuestionExamMapping.findByIdAndUpdate(
+      mappingId,
+      { $set: updates },
+      { returnDocument: "after", runValidators: true }
+    ).lean();
+  } catch (err) {
+    handleDuplicateKeyError(
+      err,
+      "An active exam mapping already exists for this occurrence"
+    );
+  }
 
   await recordAuditLog({
     ...auditCtx,
@@ -799,19 +855,27 @@ export const restoreQuestionExamMapping = async (mappingId, actorOrId, auditCtx 
     throw ApiError.conflict("Cannot restore: another active exam mapping already exists");
   }
 
-  const restored = await QuestionExamMapping.findByIdAndUpdate(
-    mappingId,
-    {
-      $set: {
-        status: MAPPING_STATUSES.ACTIVE,
-        archivedAt: null,
-        archivedBy: null,
-        archiveReason: "",
-        updatedBy: actor.id,
+  let restored;
+  try {
+    restored = await QuestionExamMapping.findByIdAndUpdate(
+      mappingId,
+      {
+        $set: {
+          status: MAPPING_STATUSES.ACTIVE,
+          archivedAt: null,
+          archivedBy: null,
+          archiveReason: "",
+          updatedBy: actor.id,
+        },
       },
-    },
-    { returnDocument: "after" }
-  ).lean();
+      { returnDocument: "after" }
+    ).lean();
+  } catch (err) {
+    handleDuplicateKeyError(
+      err,
+      "Cannot restore: another active exam mapping already exists"
+    );
+  }
 
   await recordAuditLog({
     ...auditCtx,

@@ -23,7 +23,7 @@ This guide explains how Qurix organizes multiple education boards (WBBSE, WBCHSE
 
 - **Zero Duplication**: Fixing a typo, diagram, or LaTeX formula updates the question everywhere it is used.
 - **Cross-Board Reuse**: One question can belong to WBBSE Class 10, CBSE Class 10, and Olympiad practice at the same time—even under different subject and chapter names.
-- **Historical Safety**: Removing a chapter in a newer syllabus version or unmapping a question **never deletes** the canonical question or breaks historical student attempts and results.
+- **Historical Safety**: Removing a chapter in a newer syllabus version or unmapping a question **never deletes** the canonical question or breaks historical student attempts, test snapshots, and results.
 - **Competitive Exam Independence**: JEE, NEET, WBJEE, and Olympiad questions use `QuestionExamMapping` and are never forced into a school-board curriculum.
 
 ---
@@ -45,89 +45,121 @@ Exam (Board / School / Competitive) ───► QuestionExamMapping ───�
 
 ---
 
-## 4. Day-to-Day Admin Workflows (`/admin/curriculum`)
+## 4. Curriculum Version Lifecycle & Official Source Requirements
 
-### How to Add a New Board
-1. Go to **Admin Console → Boards & Curriculum → Boards & Sessions**.
-2. Fill in Full Board Name, Unique Code (e.g., `ICSE`), State (leave blank for national boards), and Board Type.
-3. Click **Create Board**. No code change is required.
+Every `CurriculumVersion` follows a strict state machine enforced on the server:
 
-### How to Add a New Class, Session, or Curriculum Version
-1. Add the **Academic Session** (e.g., `2027-28`) under **Boards & Sessions**.
-2. Under **Curriculum Versions**, choose **Board + Class + Academic Session**.
-3. Optionally choose **Clone Subjects & Chapters From** to copy an existing version into a new **Draft**.
-4. Add or update **Curriculum Subjects** and **Curriculum Chapters** (with topics) inside the Draft.
+- **`DRAFT`**: Editable working revision. Hidden from students.
+- **`UNDER_REVIEW`**: Submitted for academic review via `POST /api/v1/curriculum/versions/:id/status` (or **Submit for Review** in `/admin/curriculum`). Hidden from students.
+- **`PUBLISHED`**: Active student-visible syllabus. **Immutable**—subjects, chapters, and metadata cannot be edited in place. Publishing a newer version for the same `Board + Class + Academic Session` automatically marks the prior `PUBLISHED` version as `SUPERSEDED`.
+- **`SUPERSEDED`**: Replaced by a newer published version. Preserved for historical tests, attempts, and audits.
+- **`ARCHIVED`**: Retired version. A version that has ever been published (`publishedAt != null`) **cannot** transition back to `DRAFT`; admins must clone a new draft revision instead.
 
-### How to Revise a Syllabus Without Deleting Old Data
-1. Published curriculum versions are **immutable**—you can never silently overwrite them.
-2. Create a new **Draft** version for the same Board + Class + Session (cloning from the active version).
-3. Edit subjects/chapters in the Draft.
-4. Use **Compare Versions** to review added, removed, renamed, reordered, and manual-review items.
-5. Click **Publish**. Qurix automatically marks the older published version as **Superseded** while preserving all historical attempts, tests, and mappings.
+### Mandatory Publish Readiness Checks
 
-### How to Map One Question to Multiple Boards
-1. Open **Admin Console → Boards & Curriculum → Central Question Mapper**.
-2. Search and select a canonical question on the left.
-3. Select a **Curriculum Version → Subject → Chapter** and click **Map to Selected Curriculum**.
-4. Repeat for any additional board/class. Removing a mapping via **Unmap** never deletes the canonical question.
+Before a `CurriculumVersion` can move to `PUBLISHED`, `evaluateCurriculumPublishReadiness` requires:
+1. At least **one active `CurriculumSubject`**.
+2. At least **one active `CurriculumChapter`**.
+3. At least **one official `sourceReferences` entry** with a non-empty `title`, `issuingAuthority`, and at least one verifiable locator (`http://`/`https://` `url`, `documentCode`, or `http://`/`https://` `documentAssetUrl`).
+4. Unsafe URL schemes (`javascript:`, `data:`, etc.) are rejected by both backend Zod validation and the Admin UI.
+5. `seed:curriculum` never auto-publishes legacy-derived or empty scaffold versions—all seeded versions start in `DRAFT` with `UNVERIFIED` source references until an Admin attaches official evidence and publishes. See `docs/CURRICULUM_COVERAGE_REPORT.md` for the current board/class inventory.
 
 ---
 
-## 5. Safe Migration for Existing 200+ Questions
+## 5. Verification Lifecycle & Permissions (RBAC)
 
-Run the idempotent migration script from the `server` directory:
+- `mappingStatus` (`ACTIVE`, `ARCHIVED`) and `verificationStatus` (`UNVERIFIED`, `VERIFIED`, `REJECTED`) are tracked independently on both `QuestionCurriculumMapping` and `QuestionExamMapping`.
+- Every mapping records `mappingSource` (`MANUAL`, `MIGRATION`, or `BULK_IMPORT`), `verificationNote`, `verifiedBy`, and `verifiedAt`.
+- **Who can create mappings**: Users with `PERMISSIONS.QUESTION_MAP_MANAGE` (Teachers/Admins). New mappings default to `UNVERIFIED`.
+- **Who can approve/reject mappings**: Only users with `PERMISSIONS.QUESTION_MAP_VERIFY` (Admins/Super Admins). Client payloads attempting to forge `VERIFIED` or `REJECTED` without this permission receive `403 Forbidden`.
+- **Archived mappings**: Unmapping soft-archives the record (`mappingStatus: ARCHIVED`, `archivedAt`, `archivedBy`, `archiveReason`) without hard-deleting or touching the canonical `Question`. Changing `verificationStatus` on an archived mapping is blocked unless it is restored first. Partial unique indexes enforce uniqueness only among `ACTIVE` mappings so historical archived mappings stay intact.
+- **Student eligibility**: Student-facing test generation (`test.service.js`) and question queries (`question.service.js`) strictly require:
+  - `Question.status === "APPROVED"` (non-deleted),
+  - `mappingStatus === "ACTIVE"`,
+  - `verificationStatus === "VERIFIED"`, and
+  - `CurriculumVersion.status === "PUBLISHED"`.
+
+---
+
+## 6. Day-to-Day Admin Workflows (`/admin/curriculum`)
+
+### How to Add a New Board, Class, Session, or Curriculum Version Safely
+1. Open **Admin Console → Boards & Curriculum → Boards & Sessions** to create a Board (full name, unique code, state/national type, `http(s)` website URL) or Academic Session (`2027-28`). No code change is required.
+2. Under **Curriculum Versions**, select **Board + Class + Academic Session** (and optionally clone from an existing version) to create a new **`DRAFT`**.
+3. Attach official `sourceReferences` (title, issuing authority, official `http(s)` URL / circular code, retrieved date).
+4. Add or refine **Curriculum Subjects** and **Curriculum Chapters** (with topics) inside the Draft.
+5. Use **Compare Versions** to inspect added, removed, renamed, reordered subjects/chapters/topics (including `topicChanges.renamed` and `subjectChanges.needsManualReview` flags).
+6. Click **Submit for Review**, confirm all **Publish Readiness** checks pass, and click **Publish**.
+
+### How to Map One Question to Multiple Boards Without Duplicating It
+1. Open **Admin Console → Boards & Curriculum → Central Question Mapper**.
+2. Search and select a canonical question on the left.
+3. Select a **Curriculum Version → Subject → Chapter** (and optional topic) and click **Map to Selected Curriculum**.
+4. Repeat for any additional board/class or add an **Exam Mapping** (`SYLLABUS_ELIGIBLE`, `PAST_PAPER` with `examYear`/`shift`, `PRACTICE_POOL`, `COMPETITIVE_TAG`).
+5. A staff member with `QUESTION_MAP_VERIFY` verifies the mapping (`VERIFIED`) to make it eligible for student tests.
+
+> **CLI-Only Operations**: Bulk legacy migration (`migrate-curriculum-question-bank.js`) and database index synchronization (`sync:indexes`) are intentionally CLI-only so operators can run dry-runs, inspect JSON reports, and take MongoDB backups before writing to production.
+
+---
+
+## 7. Legacy Compatibility & Test-Generation Precedence
+
+Both blueprint-based and custom test generation (`server/src/services/test.service.js`) and question listing (`server/src/services/question.service.js`) follow an explicit precedence policy:
+
+1. **Curriculum-scoped tests (`curriculumVersionId` provided)**:
+   - Strictly require a `PUBLISHED` `CurriculumVersion` (for non-staff) and validate that `boardId`, `classId`, `academicSessionId`, `curriculumSubjectIds`, and `curriculumChapterIds` belong to that version.
+   - Only `ACTIVE` + `VERIFIED` `QuestionCurriculumMapping` records are eligible. Generated `Test.questionSnapshots` preserve `curriculumMappingId` alongside `questionId`.
+2. **Exam & Blueprint tests (`resolveExamMappingClause`)**:
+   - **Eligible mapped branch**: Questions with an `ACTIVE` + `VERIFIED` `QuestionExamMapping` matching `examId` (and `examRole: PAST_PAPER` when `isPyq: true`, plus `examYear` when `years` are specified—never matching `examYear: null`).
+   - **Explicit override**: If a question has any `QuestionExamMapping` for that exam that is `REJECTED`, `ARCHIVED`, or solely `UNVERIFIED`, it is **blocked** from falling back to stale legacy `academic.examIds` / `source.examCode`.
+   - **Legacy fallback**: Unmigrated questions with **zero** `QuestionExamMapping` records for that exam continue to match legacy `academic.examIds` / `source.examCode` (and `source.isPyq` / `source.year` for PYQ filters), preserving 100% compatibility for existing Class 11–12 tests, attempts, results, and Fun Arenas.
+3. **Student Profile Consistency**:
+   - `PATCH /api/v1/users/me` enforces `ACTIVE` board/class, `ACTIVE`/`UPCOMING` session, and strict `boardId`/`classId`/`academicSessionId` agreement with any chosen `PUBLISHED` `CurriculumVersion`.
+
+---
+
+## 8. Safe Migration, Backup & Recovery Procedure
+
+### Mandatory Pre-Migration Precautions
+1. **Take a full MongoDB backup (`mongodump` or Atlas snapshot)** before running any write migration on staging or production.
+2. **Never run a live migration without a clean `--dry-run` first.**
+3. **Environment requirements**: `MONGODB_URI` pointing to the target database (no extra curriculum-specific env vars are required).
+
+### Execution Steps (Run from Repository Root or `server/`)
 
 ```bash
-# 1. Sync MongoDB indexes for all models (including the 8 new curriculum models)
+# 1. Sync MongoDB indexes for all models (including partial unique indexes on mappings)
 pnpm --filter server run sync:indexes
 
-# 2. Preview migration counts without writing anything
+# 2. Preview migration counts & unresolved items (GUARANTEED ZERO DB WRITES)
 node server/scripts/migrate-curriculum-question-bank.js --dry-run
 
-# 3. Execute idempotent migration (seeds WBBSE/WBCHSE/CBSE/CISCE, Classes 6-12, 2026-27,
-#    and maps existing WBCHSE 11/12, CBSE 12, JEE/WBJEE/NEET questions non-destructively)
+# 3. Execute idempotent migration after reviewing dry-run output and taking a DB backup
 pnpm --filter server run migrate:curriculum
 ```
 
-- Legacy fields (`subjectId`, `chapterId`, `academic.classLevels`, `academic.examIds`, `source.*`) are **100% preserved**.
-- Existing Class 11–12 tests, blueprints, attempts, results, and Fun Arenas continue to work unchanged.
-- Any untagged or ambiguous question is flagged in the migration report for manual admin review rather than guessed.
+### Migration Safety Guarantees
+- **No Auto-Trust (`UNVERIFIED` Policy)**: All auto-migrated `QuestionCurriculumMapping` and `QuestionExamMapping` records are created with `verificationStatus: "UNVERIFIED"`, `verifiedBy: null`, `verifiedAt: null`, `mappingSource: "MIGRATION"`, and legacy provenance notes.
+- **Preserves Existing Verified Mappings**: Re-running the migration is idempotent and never downgrades or overwrites already-`VERIFIED` mappings.
+- **Zero Legacy Destruction**: Existing `Question` fields (`subjectId`, `chapterId`, `academic.*`, `source.*`), `Test` snapshots, `Attempt`, and `Result` documents are untouched.
+- **Structured Reporting & Error Isolation**: The JSON report includes `unresolvedByReason`, `sampleUnresolved`, `skippedCount`, `failedCount`, and `sampleFailures`. Per-record errors are isolated and set a non-zero exit code (`process.exitCode = 1`) if `failedCount > 0`.
+
+### Rollback / Recovery Plan
+- Because the migration only creates new `DRAFT` curriculum structures and `UNVERIFIED` mappings with `mappingSource: "MIGRATION"` (without mutating `Question`, `Test`, `Attempt`, or `Result`), rollback is non-destructive:
+  1. Restore from the pre-migration MongoDB snapshot, **or**
+  2. Delete only `mappingSource: "MIGRATION"` + `verificationStatus: "UNVERIFIED"` records from `questioncurriculummappings` and `questionexammappings` (leaving any manually created or verified mappings intact).
 
 ---
 
-## 6. Key API Endpoints (`/api/v1/curriculum`)
+## 9. Key API Endpoints (`/api/v1/curriculum`)
 
-- `GET /catalog` — Student-safe published Boards, Classes, Sessions, and Published Curriculum Versions.
+- `GET /catalog` — Student-safe active Boards, Classes, Sessions, and `PUBLISHED` Curriculum Versions.
 - `GET/POST/PATCH /boards` — Manage education boards.
 - `GET/POST/PATCH /classes` — Manage reusable classes (Classes 6–12+).
 - `GET/POST/PATCH /sessions` — Manage academic sessions.
-- `GET/POST/PATCH /versions`, `GET /versions/:id` — Manage curriculum versions (drafts hidden from students).
+- `GET/POST/PATCH /versions`, `GET /versions/:id` — Manage curriculum versions (staff receive `publishValidation`; students only see `PUBLISHED`).
 - `POST /versions/:id/status` — Safe lifecycle transitions (`UNDER_REVIEW`, `PUBLISHED`, `ARCHIVED`).
-- `GET /versions/compare?baseVersionId=...&targetVersionId=...` — Structural diff between two versions.
+- `GET /versions/compare?baseVersionId=...&targetVersionId=...` — Structural diff (subjects, chapters, topics, renames, manual-review flags).
 - `GET/POST /versions/:id/subjects`, `GET/POST /versions/:id/chapters`, `PATCH /chapters/:chapterId` — Version-scoped syllabus tree.
-- `GET/POST/DELETE /mappings/questions`, `POST /mappings/questions/bulk`, `PATCH /mappings/questions/:mappingId` — Canonical Question ↔ Curriculum mappings.
-- `GET/POST/DELETE /mappings/exams` — Canonical Question ↔ Exam / Past-Paper mappings.
-
-
-## Post-Audit Security & Lifecycle Guarantees
-
-### Mapping Verification & Authorization
-- `mappingStatus` (`ACTIVE`, `ARCHIVED`) and `verificationStatus` (`UNVERIFIED`, `VERIFIED`, `REJECTED`) are enforced independently on the backend.
-- Creating a curriculum or exam mapping defaults to `UNVERIFIED`. Client payloads cannot forge `VERIFIED` or `REJECTED` unless the authenticated user holds `PERMISSIONS.QUESTION_MAP_VERIFY` (otherwise `403 Forbidden`).
-- Student-facing practice queries (`test.service.js` and `question.service.js`) strictly require `mappingStatus: ACTIVE`, `verificationStatus: VERIFIED`, and a `PUBLISHED` curriculum version.
-
-### Archival & History Retention (Zero Hard-Deletes)
-- Unmapping a question (`DELETE /api/v1/curriculum/mappings/questions/:mappingId` or `/mappings/exams/:mappingId`) soft-archives the mapping (`ARCHIVED`, `archivedAt`, `archivedBy`, `archiveReason`) instead of deleting the record, preserving audit history and never touching the canonical `Question`.
-- Partial unique indexes enforce uniqueness only on `ACTIVE` mappings so archived history stays intact while `POST .../restore` safely restores archived mappings.
-
-### Student Profile Session & Curriculum Consistency
-- `PATCH /api/v1/users/me` validates that `boardId`, `classId`, and `academicSessionId` strictly match the chosen `PUBLISHED` `CurriculumVersion`. Mismatched combinations or unpublished versions are rejected (`400`), and changing board/class/session automatically clears any stale `curriculumVersionId`.
-
-### Blueprint & Competitive Exam Mapping Precedence
-- Both blueprint-based and custom test generation use `resolveExamMappingClause`:
-  1. `ACTIVE` + `VERIFIED` `QuestionExamMapping` records are eligible (`PAST_PAPER` enforced when `isPyq: true`).
-  2. Explicitly `REJECTED`, `ARCHIVED`, or solely `UNVERIFIED` exam mappings override stale legacy `academic.examIds` / `source.examCode` so ineligible questions cannot leak into tests.
-  3. Unmigrated questions without `QuestionExamMapping` records remain backward-compatible via legacy `academic.examIds` / `source.examCode`.
-
-### Safe Class 10 Scaffolding
-- `pnpm --filter server run seed:curriculum` creates idempotent **DRAFT** scaffolding for `WBBSE Class 10` and `CBSE Class 10` (`status: DRAFT`, zero invented chapters). Admins attach verified official syllabus documents in `/admin/curriculum` and add official subjects/chapters before publishing.
+- `GET/POST/DELETE /mappings/questions`, `POST /mappings/questions/bulk`, `PATCH /mappings/questions/:mappingId`, `POST /mappings/questions/:mappingId/restore` — Canonical Question ↔ Curriculum mappings.
+- `GET/POST/DELETE /mappings/exams`, `PATCH /mappings/exams/:mappingId`, `POST /mappings/exams/:mappingId/restore` — Canonical Question ↔ Exam / Past-Paper mappings.

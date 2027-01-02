@@ -578,6 +578,19 @@ export default function AdminCurriculumPage() {
   const handleAddOfficialSource = async (e) => {
     e.preventDefault();
     if (!selectedVersionId || !sourceForm.title.trim()) return;
+    const trimmedUrl = sourceForm.url.trim();
+    if (trimmedUrl) {
+      try {
+        const parsed = new URL(trimmedUrl);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          toast.error("Official source URL must start with http:// or https://");
+          return;
+        }
+      } catch {
+        toast.error("Enter a valid http:// or https:// URL for the official source");
+        return;
+      }
+    }
     setBusy(true);
     try {
       const existingRefs = versionDetail?.version?.sourceReferences || [];
@@ -816,11 +829,28 @@ export default function AdminCurriculumPage() {
                     <Badge tone={STATUS_TONE[versionDetail.version.status] || "neutral"}>
                       {versionDetail.version.status}
                     </Badge>
+                    {versionDetail.version.status === "DRAFT" && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() =>
+                          setConfirmState({
+                            versionId: versionDetail.version._id,
+                            targetStatus: "UNDER_REVIEW",
+                            title: "Submit Curriculum Version for Review?",
+                            body: "Marks this draft as UNDER_REVIEW while keeping it hidden from students until an authorized admin publishes it.",
+                          })
+                        }
+                      >
+                        Submit for Review
+                      </Button>
+                    )}
                     {isSelectedEditable && (
                       <Button
                         size="sm"
                         variant="primary"
                         icon={CheckCircleIcon}
+                        disabled={versionDetail.publishValidation && !versionDetail.publishValidation.isReady}
                         onClick={() =>
                           setConfirmState({
                             versionId: versionDetail.version._id,
@@ -862,6 +892,18 @@ export default function AdminCurriculumPage() {
                 />
               ) : (
                 <div className="space-y-4">
+                  {isSelectedEditable &&
+                    versionDetail.publishValidation &&
+                    !versionDetail.publishValidation.isReady && (
+                      <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-fg">
+                        <p className="font-semibold">Publish requirements pending:</p>
+                        <ul className="mt-1 list-disc space-y-0.5 pl-4 text-muted">
+                          {versionDetail.publishValidation.errors.map((errMsg, idx) => (
+                            <li key={idx}>{errMsg}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                   <div className="rounded-xl border border-line bg-surface-2/50 p-3 text-xs text-muted">
                     <strong className="text-fg">
                       {versionDetail.version.boardId?.name} · {versionDetail.version.classId?.name} · Session {versionDetail.version.academicSessionId?.name}
@@ -1231,9 +1273,13 @@ export default function AdminCurriculumPage() {
                             >
                               {m.verificationStatus}
                             </Badge>
+                            {m.mappingSource && (
+                              <Badge tone="neutral">{m.mappingSource}</Badge>
+                            )}
                           </div>
                           <p className="text-muted">
                             {m.curriculumSubjectId?.name} → {m.curriculumChapterId?.title}
+                            {m.verifiedBy?.fullName ? ` · Verified by ${m.verifiedBy.fullName}` : ""}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-1">

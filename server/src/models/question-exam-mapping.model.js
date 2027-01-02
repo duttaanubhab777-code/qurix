@@ -66,6 +66,11 @@ const questionExamMappingSchema = new mongoose.Schema(
       trim: true,
       default: "",
     },
+    mappingSource: {
+      type: String,
+      trim: true,
+      default: "MANUAL", // MANUAL | MIGRATION | BULK_IMPORT
+    },
     status: {
       type: String,
       enum: MAPPING_STATUS_VALUES,

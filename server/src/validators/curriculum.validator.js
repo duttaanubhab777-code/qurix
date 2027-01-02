@@ -11,6 +11,25 @@ import {
 } from "../constants/curriculum.constants.js";
 import { objectIdSchema, booleanQuerySchema, paginationQueryFields } from "./common.validator.js";
 
+const isSafeHttpUrl = (val) => {
+  if (!val) return true;
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+};
+
+const safeHttpUrlSchema = (maxLen = 1000) =>
+  z
+    .string()
+    .trim()
+    .max(maxLen)
+    .refine(isSafeHttpUrl, {
+      message: "URL must be a valid http:// or https:// address",
+    });
+
 // --- Boards ---
 export const listBoardsSchema = z.object({
   query: z.object({
@@ -35,7 +54,7 @@ export const createBoardSchema = z.object({
     country: z.string().trim().max(80).optional().default("India"),
     state: z.string().trim().max(80).nullable().optional().default(null),
     boardType: z.enum(BOARD_TYPE_VALUES).optional().default("STATE"),
-    websiteUrl: z.string().trim().max(500).optional().default(""),
+    websiteUrl: safeHttpUrlSchema(500).optional().default(""),
     description: z.string().trim().max(600).optional().default(""),
   }),
 });
@@ -57,7 +76,7 @@ export const updateBoardSchema = z.object({
       country: z.string().trim().max(80).optional(),
       state: z.string().trim().max(80).nullable().optional(),
       boardType: z.enum(BOARD_TYPE_VALUES).optional(),
-      websiteUrl: z.string().trim().max(500).optional(),
+      websiteUrl: safeHttpUrlSchema(500).optional(),
       description: z.string().trim().max(600).optional(),
       status: z.enum(BOARD_STATUS_VALUES).optional(),
     })
@@ -82,12 +101,14 @@ export const createClassSchema = z.object({
 
 export const updateClassSchema = z.object({
   params: z.object({ id: objectIdSchema }),
-  body: z.object({
-    name: z.string().trim().min(2).max(60).optional(),
-    level: z.coerce.number().int().min(1).max(20).optional(),
-    description: z.string().trim().max(300).optional(),
-    status: z.enum(BOARD_STATUS_VALUES).optional(),
-  }),
+  body: z
+    .object({
+      name: z.string().trim().min(2).max(60).optional(),
+      level: z.coerce.number().int().min(1).max(20).optional(),
+      description: z.string().trim().max(300).optional(),
+      status: z.enum(BOARD_STATUS_VALUES).optional(),
+    })
+    .refine((obj) => Object.keys(obj).length > 0, { message: "At least one field is required" }),
 });
 
 // --- Academic Sessions ---
@@ -111,20 +132,22 @@ export const createSessionSchema = z.object({
 
 export const updateSessionSchema = z.object({
   params: z.object({ id: objectIdSchema }),
-  body: z.object({
-    name: z.string().trim().min(4).max(40).optional(),
-    startDate: z.coerce.date().optional(),
-    endDate: z.coerce.date().optional(),
-    status: z.enum(ACADEMIC_SESSION_STATUS_VALUES).optional(),
-    isDefault: z.boolean().optional(),
-    notes: z.string().trim().max(500).optional(),
-  }),
+  body: z
+    .object({
+      name: z.string().trim().min(4).max(40).optional(),
+      startDate: z.coerce.date().optional(),
+      endDate: z.coerce.date().optional(),
+      status: z.enum(ACADEMIC_SESSION_STATUS_VALUES).optional(),
+      isDefault: z.boolean().optional(),
+      notes: z.string().trim().max(500).optional(),
+    })
+    .refine((obj) => Object.keys(obj).length > 0, { message: "At least one field is required" }),
 });
 
 // --- Curriculum Versions ---
 const sourceReferenceSchema = z.object({
   title: z.string().trim().min(2).max(200),
-  url: z.string().trim().max(1000).optional().default(""),
+  url: safeHttpUrlSchema(1000).optional().default(""),
   issuingAuthority: z.string().trim().max(160).optional().default(""),
   sourceType: z
     .enum(["SYLLABUS", "NOTIFICATION", "CORRIGENDUM", "CLARIFICATION", "OTHER"])
@@ -132,9 +155,10 @@ const sourceReferenceSchema = z.object({
     .default("SYLLABUS"),
   verificationStatus: z.enum(VERIFICATION_STATUS_VALUES).optional().default("UNVERIFIED"),
   documentCode: z.string().trim().max(100).optional().default(""),
-  documentAssetUrl: z.string().trim().max(1000).optional().default(""),
+  documentAssetUrl: safeHttpUrlSchema(1000).optional().default(""),
   publishedDate: z.coerce.date().nullable().optional().default(null),
   effectiveDate: z.coerce.date().nullable().optional().default(null),
+  retrievedAt: z.coerce.date().nullable().optional().default(null),
   notes: z.string().trim().max(500).optional().default(""),
 });
 
@@ -315,6 +339,8 @@ export const updateQuestionCurriculumMappingSchema = z.object({
       mappingStatus: z.enum(MAPPING_STATUS_VALUES).optional(),
       verificationStatus: z.enum(VERIFICATION_STATUS_VALUES).optional(),
       notes: z.string().trim().max(500).optional(),
+      verificationNote: z.string().trim().max(500).optional(),
+      archiveReason: z.string().trim().max(300).optional(),
     })
     .refine((obj) => Object.keys(obj).length > 0, { message: "At least one field is required" }),
 });
@@ -348,17 +374,20 @@ export const listQuestionExamMappingsSchema = z.object({
     role: z.enum(QUESTION_EXAM_ROLE_VALUES).optional(),
     examYear: z.coerce.number().int().min(1950).max(2100).optional(),
     status: z.enum(MAPPING_STATUS_VALUES).optional(),
+    verificationStatus: z.enum(VERIFICATION_STATUS_VALUES).optional(),
     ...paginationQueryFields,
   }),
 });
 
 export const updateQuestionExamMappingSchema = z.object({
   params: z.object({ mappingId: objectIdSchema }),
-  body: z.object({
-    status: z.enum(MAPPING_STATUS_VALUES).optional(),
-    verificationStatus: z.enum(VERIFICATION_STATUS_VALUES).optional(),
-    notes: z.string().trim().max(500).optional(),
-    verificationNote: z.string().trim().max(500).optional(),
-    archiveReason: z.string().trim().max(300).optional(),
-  }),
+  body: z
+    .object({
+      status: z.enum(MAPPING_STATUS_VALUES).optional(),
+      verificationStatus: z.enum(VERIFICATION_STATUS_VALUES).optional(),
+      notes: z.string().trim().max(500).optional(),
+      verificationNote: z.string().trim().max(500).optional(),
+      archiveReason: z.string().trim().max(300).optional(),
+    })
+    .refine((obj) => Object.keys(obj).length > 0, { message: "At least one field is required" }),
 });
