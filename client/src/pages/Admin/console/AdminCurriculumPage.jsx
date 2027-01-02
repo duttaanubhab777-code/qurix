@@ -156,7 +156,7 @@ export default function AdminCurriculumPage() {
         curriculumApi.listBoards({ limit: 100 }),
         curriculumApi.listClasses(),
         curriculumApi.listSessions(),
-        curriculumApi.listVersions({ limit: 200 }),
+        curriculumApi.listVersions({ limit: 100 }),
         catalogueApi.listExams({ limit: 100 }),
       ]);
       const bList = bRes?.data?.boards || [];

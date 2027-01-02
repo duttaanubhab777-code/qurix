@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { connectDatabase, disconnectDatabase } from "../../config/database.js";
 import { logger } from "../../config/logger.js";
@@ -379,7 +380,8 @@ export const seedCurriculumBaseline = async () => {
   };
 };
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+const isDirectRun = process.argv[1] && [process.argv[1], (() => { try { return realpathSync(process.argv[1]); } catch { return process.argv[1]; } })()].some((p) => import.meta.url === pathToFileURL(p).href);
+if (isDirectRun) {
   (async () => {
     try {
       await connectDatabase();
